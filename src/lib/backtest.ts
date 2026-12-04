@@ -2,7 +2,7 @@
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, generateCandidates, labelCandidate, FEATURE_NAMES } from './levels';
+import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, labelCandidate, FEATURE_NAMES } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { recentWeekdays } from './nse';
 
@@ -63,11 +63,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     if (!snap || !snap.nextFut || snap.prevClose <= 0) continue;
     const nearCandidates = generateCandidates(snap)
       .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
-    const nearest = (side: 'S' | 'R') => nearCandidates
-      .filter((c) => c.side === side)
-      .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close))
-      .slice(0, MAX_CANDS_PER_SIDE);
-    const cands = [...nearest('S'), ...nearest('R')];
+    const cands = selectNearestCandidates(snap, nearCandidates, MAX_CANDS_PER_SIDE);
     if (cands.length < 3) continue;
     if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) continue;
     daysUsed.push(day.tradeDate);
