@@ -98,7 +98,7 @@ def main():
 
             def handle_route(route):
                 url = route.request.url
-                if any(h in url for h in ("corsproxy.io", "allorigins", "codetabs")):
+                if any(h in url for h in ("proxy.cors.dev", "allorigins", "codetabs")):
                     proxy_requests.append(url)
                     m = re.search(r"BhavCopy_NSE_FO_0_0_0_(\d{8})", url)
                     if m:
@@ -138,7 +138,7 @@ def main():
                 raise
 
             assert len(proxy_matches) >= 2, f"proxy fallback was not exercised: {proxy_requests}"
-            assert "corsproxy.io" in proxy_requests[0] and "allorigins.win" in proxy_requests[1], f"unexpected proxy fallback order: {proxy_requests}"
+            assert "proxy.cors.dev" in proxy_requests[0] and "allorigins.win" in proxy_requests[1], f"unexpected proxy fallback order: {proxy_requests}"
             print("invalid first proxy response was rejected; second proxy fallback succeeded")
 
             # Step 2: expiry auto-selected with nearest
