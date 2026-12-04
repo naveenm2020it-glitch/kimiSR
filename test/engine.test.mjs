@@ -4,7 +4,7 @@ import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
-import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
+import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
 
 function synthDay(dateISO, close, drift) {
@@ -196,6 +196,14 @@ async function main() {
 
   const lab = labelCandidate(cands[0], snap.nextFut);
   console.log('sample label:', lab);
+
+  // Ridge threshold calibration must include the all-negative and all-positive classifiers.
+  const allNegativeRidge = new RidgeModel();
+  allNegativeRidge.fit([[0], [1], [2], [3]], [0, 0, 0, 0]);
+  if ([[0], [1], [2], [3]].some((x) => allNegativeRidge.predictProba(x) >= 0.5)) throw new Error('ridge threshold calibration failed to consider the all-negative classifier');
+  const allPositiveRidge = new RidgeModel();
+  allPositiveRidge.fit([[0], [1], [2], [3]], [1, 1, 1, 1]);
+  if ([[0], [1], [2], [3]].some((x) => allPositiveRidge.predictProba(x) < 0.5)) throw new Error('ridge threshold calibration failed to consider the all-positive classifier');
 
   // model sanity: separable synthetic problem
   const X = [], y = [];
