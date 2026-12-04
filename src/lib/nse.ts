@@ -45,10 +45,10 @@ async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
 /** Try to fetch a binary resource through the chain of free CORS proxies. */
 export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
   const targets: { full: string; via: string; expectsZip: boolean }[] = [];
-  const candidates = /\\.zip$/i.test(url) ? [url] : [url, `${url}.zip`];
+  const candidates = /\.zip$/i.test(url) ? [url] : [url, `${url}.zip`];
   for (const build of PROXY_BUILDERS) {
     for (const candidate of candidates) {
-      targets.push({ full: build(candidate), via: new URL(build(candidate)).host, expectsZip: /\\.zip$/i.test(candidate) });
+      targets.push({ full: build(candidate), via: new URL(build(candidate)).host, expectsZip: /\.zip$/i.test(candidate) });
     }
   }
   let lastErr = 'all proxies failed';
@@ -63,8 +63,7 @@ export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
       const isZip = head[0] === 0x50 && head[1] === 0x4b;
       const isText = !isZip;
       if (t.expectsZip && !isZip) { lastErr = `expected zip via ${t.via}`; continue; }
-      if (!t.viaZip && !isText) { lastErr = `unexpected binary via ${t.via}`; continue; }
-      if (isText) {
+            if (isText) {
         const sample = new TextDecoder().decode(buf.slice(0, 512));
         if (/<html|<!doctype|error|denied|blocked|forbidden|cloudflare|attention required/i.test(sample)) {
           lastErr = `proxy error page via ${t.via}`; continue;
