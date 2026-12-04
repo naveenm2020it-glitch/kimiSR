@@ -6,7 +6,7 @@ import { buildSnapshot, extractFeatures, generateCandidates, labelCandidate, FEA
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { recentWeekdays } from './nse';
 
-const MODEL_KEY_PREFIX = 'nsr.chosenModel.v3';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v4';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
@@ -32,8 +32,22 @@ interface Dataset {
 }
 
 /** Build feature/label rows from consecutive trading days; all rows retain their source session date. */
-export function buildDataset(days: DayData[], symbol: string): Dataset {
+function hasUnavailableWeekdayBetween(startDate: string, endDate: string, unavailableDates: Set<string>): boolean {
+  const date = new Date(startDate + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + 1);
+  while (date.toISOString().slice(0, 10) < endDate) {
+    const day = date.getUTCDay();
+    const iso = date.toISOString().slice(0, 10);
+    if (day !== 0 && day !== 6 && unavailableDates.has(iso)) return true;
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return false;
+}
+
+/** Build feature/label rows from consecutive trading days; all rows retain their source session date. */
+export function buildDataset(days: DayData[], symbol: string, unavailableDates: string[] = []): Dataset {
   const sorted = [...days].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
+  const unavailable = new Set(unavailableDates);
   const X: number[][] = [];
   const y: number[] = [];
   const rowDates: string[] = [];
@@ -41,14 +55,19 @@ export function buildDataset(days: DayData[], symbol: string): Dataset {
   const daysUsed: string[] = [];
   for (let i = 1; i < sorted.length - 1; i++) {
     const day = sorted[i];
-    const snap = buildSnapshot(day, sorted[i - 1], sorted[i + 1], symbol, null);
-    if (!snap || !snap.nextFut) continue;
+    const prevDay = sorted[i - 1];
+    const nextDay = sorted[i + 1];
+    if (hasUnavailableWeekdayBetween(prevDay.tradeDate, day.tradeDate, unavailable) ||
+      hasUnavailableWeekdayBetween(day.tradeDate, nextDay.tradeDate, unavailable)) continue;
+    const snap = buildSnapshot(day, prevDay, nextDay, symbol, null);
+    if (!snap || !snap.nextFut || snap.prevClose <= 0) continue;
     const nearCandidates = generateCandidates(snap)
       .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
-    const cands = [
-      ...nearCandidates.filter((c) => c.side === 'S').slice(0, MAX_CANDS_PER_SIDE),
-      ...nearCandidates.filter((c) => c.side === 'R').slice(0, MAX_CANDS_PER_SIDE),
-    ];
+    const nearest = (side: 'S' | 'R') => nearCandidates
+      .filter((c) => c.side === side)
+      .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close))
+      .slice(0, MAX_CANDS_PER_SIDE);
+    const cands = [...nearest('S'), ...nearest('R')];
     if (cands.length < 3) continue;
     if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) continue;
     daysUsed.push(day.tradeDate);
@@ -103,6 +122,7 @@ export async function runBacktest(
   ensureCurrent();
   const dates = recentWeekdays(endDateISO, windowDays + 12);
   const days: DayData[] = [];
+  const unavailableDates: string[] = [];
   let failures = 0;
   for (let i = 0; i < dates.length; i++) {
     ensureCurrent();
@@ -112,10 +132,11 @@ export async function runBacktest(
       const day = await provideDay(d);
       ensureCurrent();
       if (day) days.push(day);
-      else failures++;
+      else { failures++; unavailableDates.push(d); }
     } catch {
       ensureCurrent();
       failures++;
+      unavailableDates.push(d);
     }
     if (days.length >= windowDays) break;
     if (failures > 15 && days.length < 15) {
@@ -128,7 +149,7 @@ export async function runBacktest(
 
   ensureCurrent();
   onProgress({ phase: 'training', done: 0, total: 1, message: 'Building labelled dataset…' });
-  const ds = buildDataset(days, symbol);
+  const ds = buildDataset(days, symbol, unavailableDates);
   if (ds.X.length < 40) {
     throw new Error(`Dataset too small (${ds.X.length} samples). Try a longer window.`);
   }
@@ -193,7 +214,7 @@ export async function runBacktest(
   // Persist exactly the selected model that was evaluated; v2 invalidates models trained with leaked splits/features.
   const winnerParams = fitted.find((f) => f.name === winnerName)!.params;
   const stored: StoredModel = {
-    version: 3,
+    version: 4,
     symbol,
     name: winnerName,
     params: winnerParams,
@@ -205,6 +226,7 @@ export async function runBacktest(
     hasEdge,
     nSamples: Xtr.length,
     trainedAt: Date.now(),
+    trainedThrough: days.reduce((latest, day) => day.tradeDate > latest ? day.tradeDate : latest, days[0].tradeDate),
   };
   ensureCurrent();
   try {
@@ -226,12 +248,13 @@ export async function runBacktest(
   };
 }
 
-export function loadStoredModel(symbol: string): StoredModel | null {
+export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel | null {
   try {
     const raw = localStorage.getItem(modelKey(symbol));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredModel;
-    if (parsed.version !== 3 || parsed.symbol !== symbol || !Array.isArray(parsed.featureNames) ||
+    if (parsed.version !== 4 || parsed.symbol !== symbol || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) ||
+      (asOfDate !== undefined && parsed.trainedThrough !== asOfDate) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
       typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline) || parsed.baseline < 0 || parsed.baseline > 1 ||
       !Number.isFinite(parsed.trainAcc) || parsed.trainAcc < 0 || parsed.trainAcc > 1 ||
@@ -252,6 +275,7 @@ export function loadStoredModel(symbol: string): StoredModel | null {
 
 export function clearStoredModel(symbol: string): void {
   localStorage.removeItem(modelKey(symbol));
+  localStorage.removeItem(`nsr.chosenModel.v3.${symbol}`);
 }
 
 /** Score a candidate with the stored ranking model (not a calibrated probability). */
