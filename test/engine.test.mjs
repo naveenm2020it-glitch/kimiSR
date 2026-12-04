@@ -13,7 +13,7 @@ function synthDay(dateISO, close, drift) {
   rows.push(header);
   const prev = close - drift;
   // futures
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, '', 'NIFTY', '2026-12-10', '2026-12-10', '', '', 'NIFTY FUT', close - 10, close + 30, close - 40, close, close, prev, close - 20, close, 100000, 5000, 200000, 1000000, 1000, '1', 25, '', '', '', '', ''].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, '', 'NIFTY', '2026-12-29', '2026-12-29', '', '', 'NIFTY FUT', close - 10, close + 30, close - 40, close, close, prev, close - 20, close, 100000, 5000, 200000, 1000000, 1000, '1', 25, '', '', '', '', ''].join('|'));
   for (let k = close - 400; k <= close + 400; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(1000, 120000 - dist * 220 + (k % 100 === 0 ? 30000 : 0));
@@ -22,8 +22,8 @@ function synthDay(dateISO, close, drift) {
     const peChg = (k % 100 === 50 ? 11000 : -2500) + Math.round((k - close) / 10);
     const ceVol = Math.max(500, 60000 - dist * 80);
     const peVol = Math.max(500, 55000 - dist * 75);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, '', 'NIFTY', '2026-12-03', '2026-12-03', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, '', 'NIFTY', '2026-12-03', '2026-12-03', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, '', 'NIFTY', '2026-12-01', '2026-12-01', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, '', 'NIFTY', '2026-12-01', '2026-12-01', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
@@ -47,7 +47,7 @@ async function main() {
   const expectedNseUrl = `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip`;
   if (nseUrls.length !== 1 || nseUrls[0] !== expectedNseUrl) throw new Error('fetcher must target the current official UDiFF F&O ZIP URL');
   const d1 = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'fo1.CSV', '2026-11-27');
-  const d2 = await parseBhavcopy(synthDay('2026-11-28', 26100, 60), 'fo2.CSV', '2026-11-28');
+  const d2 = await parseBhavcopy(synthDay('2026-11-30', 26100, 60), 'fo2.CSV', '2026-11-30');
   const d3 = await parseBhavcopy(synthDay('2026-12-01', 25950, -80), 'fo3.CSV', '2026-12-01');
   console.log('parsed rows:', d1.day.contracts.length, d2.day.contracts.length, d3.day.contracts.length);
   if (d1.day.contracts.length !== 35) throw new Error('row count mismatch');
@@ -119,11 +119,11 @@ async function main() {
   const painContracts = [
     futRow,
     ...painStrikes.flatMap((strike) => [
-      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
-      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-01', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-01', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
     ]),
   ];
-  const painSnap = buildSnapshot({ ...d2.day, contracts: painContracts }, null, null, 'NIFTY', '2026-12-03');
+  const painSnap = buildSnapshot({ ...d2.day, contracts: painContracts }, null, null, 'NIFTY', '2026-12-01');
   if (!painSnap || painSnap.maxPain !== 26200) throw new Error(`max-pain payout direction is wrong: ${painSnap?.maxPain}`);
 
 
