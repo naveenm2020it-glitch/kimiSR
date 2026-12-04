@@ -143,7 +143,7 @@ export function LibraryPanel(p: Props) {
         {p.model ? (
           <div className="rounded-md border border-border px-3 py-2.5 space-y-1">
             <div className="flex items-center gap-2">
-              <Badge className={p.model.hasEdge ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal" : "font-normal"}>{p.model.hasEdge ? "Proxy-label edge detected" : "No proxy-label edge"}</Badge>
+              <Badge className={p.model.hasEdge ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal" : "font-normal"}>{p.model.hasEdge ? "Validation gate passed" : "Validation gate not passed"}</Badge>
               <span className="text-xs font-medium">{p.model.name}</span>
             </div>
             <div className="text-[11px] text-muted-foreground tnum">
