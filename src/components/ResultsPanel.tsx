@@ -36,7 +36,7 @@ function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; b
         />
       </div>
       <div className="text-[10px] text-muted-foreground">
-        Model ranking score <span className="tnum text-foreground">{(level.probability * 100).toFixed(0)}%</span> · {level.source}
+        Model ranking score <span className="tnum text-foreground">{(level.score * 100).toFixed(0)}%</span> · {level.source}
       </div>
     </div>
   );
