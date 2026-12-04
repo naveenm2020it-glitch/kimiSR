@@ -91,7 +91,7 @@ export default function App() {
       if (request !== loadRequestRef.current) return;
       setLoadedDay(res.day);
       setDataInfo(
-        `Official NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
+        `NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
         (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`),
       );
       setOutcome(null);
