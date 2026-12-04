@@ -44,7 +44,7 @@ async function fetchResourceWithTimeout(url: string, ms: number): Promise<{ resp
 }
 
 /** Try to fetch a binary resource through the chain of free CORS proxies. */
-export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
+export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffer) => Promise<void>): Promise<FetchOutcome> {
   const targets: { full: string; via: string; expectsZip: boolean }[] = [];
   const candidates = /\.zip$/i.test(url) ? [url] : [url, `${url}.zip`];
   for (const build of PROXY_BUILDERS) {
@@ -69,6 +69,7 @@ export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
           lastErr = `proxy error page via ${t.via}`; continue;
         }
       }
+      if (validate) await validate(buf);
       return { ok: true, bytes: buf, usedProxy: t.via, viaZip: isZip };
     } catch (e) {
       lastErr = e instanceof Error ? e.message : String(e);
