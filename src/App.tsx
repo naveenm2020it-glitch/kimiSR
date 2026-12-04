@@ -85,6 +85,7 @@ export default function App() {
     const requestedDate = tradeDate;
     setLoadingData(true);
     setStatusError(null);
+    setOutcome(null);
     try {
       const res = await fetchDay(requestedDate);
       if (request !== loadRequestRef.current) return;
@@ -110,6 +111,7 @@ export default function App() {
     const requestedDate = tradeDate;
     setImportingData(true);
     setStatusError(null);
+    setOutcome(null);
     try {
       const day = await importBhavcopyFile(file, requestedDate);
       if (request !== loadRequestRef.current) return;
