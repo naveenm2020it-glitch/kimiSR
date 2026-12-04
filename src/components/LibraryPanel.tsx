@@ -147,15 +147,15 @@ export function LibraryPanel(p: Props) {
               <span className="text-xs font-medium">{p.model.name}</span>
             </div>
             <div className="text-[11px] text-muted-foreground tnum">
-              {p.model.nSamples} final-fit samples · validation {(p.model.validationAcc * 100).toFixed(1)}% ({p.model.validationSamples} candidates / {p.model.validationSessions} sessions) · holdout test {(p.model.testAcc * 100).toFixed(1)}% ({p.model.testSamples} candidates / {p.model.testSessions} sessions) · baseline {(p.model.baseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
+              {p.model.nSamples} final-fit samples · validation {(p.model.validationAcc * 100).toFixed(1)}% ({p.model.validationSamples} candidates / {p.model.validationSessions} sessions) · holdout test {(p.model.testAcc * 100).toFixed(1)}% ({p.model.testSamples} candidates / {p.model.testSessions} sessions) · validation baseline {(p.model.validationBaseline * 100).toFixed(1)}% · holdout baseline {(p.model.testBaseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
             <p className="text-[10px] text-muted-foreground">Holdout accuracy is measured before the final refit. After evaluation, the selected model is refit on all completed labelled history. Proxy-label accuracy does not establish trading profitability.</p>
-            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the validation proxy-label gate. Reports continue to use heuristic ranking.</p>}
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">{p.model.validationSamples < 60 || p.model.validationSessions < 10 ? `Insufficient validation coverage: ${p.model.validationSamples} candidates across ${p.model.validationSessions} sessions; at least 60 candidates across 10 sessions are required.` : `Validation accuracy did not exceed the out-of-sample majority baseline by more than 5 percentage points.`} Reports continue to use heuristic ranking.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is activated only when validation results clear a minimum sample/session gate and beat the training baseline by a margin. The separate holdout test is reported but does not control activation. Proxy-label accuracy does not establish trading profitability.
+            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is activated only when validation results clear a minimum sample/session gate and beat a training-majority baseline evaluated on validation candidates by a margin. The separate holdout test is reported but does not control activation. Proxy-label accuracy does not establish trading profitability.
           </p>
         )}
 
@@ -190,8 +190,7 @@ export function LibraryPanel(p: Props) {
           {p.btResult && (
             <div className="space-y-2">
               <div className="text-[11px] text-muted-foreground tnum">
-                {p.btResult.nDays} evaluated sessions · {p.btResult.eligibleSessions} labelable sessions · {p.btResult.nSamples} candidate-levels · naive baseline{' '}
-                {(p.btResult.baseline * 100).toFixed(1)}%
+                {p.btResult.nDays} evaluated sessions · {p.btResult.eligibleSessions} labelable sessions · {p.btResult.nSamples} candidate-levels · validation baseline {(p.btResult.validationBaseline * 100).toFixed(1)}% · holdout baseline {(p.btResult.testBaseline * 100).toFixed(1)}%
               </div>
               {p.btResult.excludedSessions.length > 0 && (
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2 space-y-1">

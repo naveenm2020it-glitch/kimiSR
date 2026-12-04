@@ -6,7 +6,7 @@ import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandid
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
-const MODEL_KEY_PREFIX = 'nsr.chosenModel.v8';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v9';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
@@ -164,6 +164,15 @@ function rowsToComparison(rows: ModelComparisonRow[]): ModelComparisonRow[] {
   return [...rows].sort((a, b) => b.score - a.score);
 }
 
+/** Evaluate a fixed majority-class predictor chosen only from training labels on a held-out partition. */
+export function majorityClassBaseline(trainLabels: number[], evaluationLabels: number[]): number {
+  if (!trainLabels.length || !evaluationLabels.length) throw new RangeError('Majority baseline requires non-empty training and evaluation labels.');
+  if ([...trainLabels, ...evaluationLabels].some((label) => label !== 0 && label !== 1)) throw new RangeError('Majority baseline labels must be binary (0 or 1).');
+  const positiveCount = trainLabels.reduce((sum, label) => sum + label, 0);
+  const majorityLabel = positiveCount >= trainLabels.length / 2 ? 1 : 0;
+  return evaluationLabels.filter((label) => label === majorityLabel).length / evaluationLabels.length;
+}
+
 export async function runBacktest(
   symbol: string,
   endDateISO: string,
@@ -232,8 +241,8 @@ export async function runBacktest(
   const Xtr = XtrRaw.map((x) => applyScaler(x, scaler));
   const Xva = XvaRaw.map((x) => applyScaler(x, scaler));
   const Xte = XteRaw.map((x) => applyScaler(x, scaler));
-  const trainPositiveRate = ytr.reduce((a, v) => a + v, 0) / ytr.length;
-  const baseline = Math.max(trainPositiveRate, 1 - trainPositiveRate);
+  const validationBaseline = majorityClassBaseline(ytr, yva);
+  const testBaseline = majorityClassBaseline(ytr, yte);
 
   onProgress({ phase: 'training', done: 1, total: 2, message: 'Training and evaluating 4 candidate models…' });
   const rowsOut: ModelComparisonRow[] = [];
@@ -255,7 +264,7 @@ export async function runBacktest(
   // Keep the holdout test untouched: activation is decided from validation data only.
   // This is a proxy-label ranking gate, not evidence of trading profitability.
   const winnerValAcc = ranked[0].valAcc;
-  const hasEdge = valIdx.length >= 60 && valDays.size >= 10 && winnerValAcc > baseline + 0.05;
+  const hasEdge = valIdx.length >= 60 && valDays.size >= 10 && winnerValAcc > validationBaseline + 0.05;
   const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
   // After the untouched test evaluation, refit the selected architecture on all completed labelled sessions for future use.
@@ -268,7 +277,7 @@ export async function runBacktest(
   const trainedThrough = ds.sessionDates[latestTrainingSession];
   if (!trainedThrough) throw new Error('The final model training date could not be verified.');
   const stored: StoredModel = {
-    version: 8,
+    version: 9,
     symbol,
     name: winnerName,
     params: finalModel.getParams(),
@@ -276,7 +285,8 @@ export async function runBacktest(
     featureNames: [...FEATURE_NAMES],
     trainAcc: accuracy(finalModel, finalX, ds.y),
     testAcc: winnerTestAcc,
-    baseline,
+    validationBaseline,
+    testBaseline,
     validationAcc: winnerValAcc,
     validationSamples: valIdx.length,
     validationSessions: valDays.size,
@@ -299,7 +309,8 @@ export async function runBacktest(
     nDays: trainDays.size + valDays.size + testDays.size,
     eligibleSessions: ds.nDays,
     excludedSessions: ds.excludedSessions,
-    baseline,
+    validationBaseline,
+    testBaseline,
     rows: finalRows,
     chosenModel: winnerName,
     chosenTestAcc: winnerTestAcc,
@@ -336,16 +347,17 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     const validTrainedDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) && Number.isFinite(trainedDate.getTime()) && trainedDate.toISOString().slice(0, 10) === parsed.trainedThrough;
     const validTargetDate = !asOfDate || (/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && targetDate !== null && Number.isFinite(targetDate.getTime()) && targetDate.toISOString().slice(0, 10) === asOfDate);
     const modelAgeDays = targetDate && validTrainedDate ? (targetDate.getTime() - trainedDate.getTime()) / 86400000 : null;
-    if (parsed.version !== 8 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
+    if (parsed.version !== 9 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
       (modelAgeDays !== null && (modelAgeDays < 0 || modelAgeDays > 7)) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
-      typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline) || parsed.baseline < 0 || parsed.baseline > 1 ||
+      typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.validationBaseline) || parsed.validationBaseline < 0 || parsed.validationBaseline > 1 ||
+      !Number.isFinite(parsed.testBaseline) || parsed.testBaseline < 0 || parsed.testBaseline > 1 ||
       !Number.isFinite(parsed.validationAcc) || parsed.validationAcc < 0 || parsed.validationAcc > 1 ||
       !Number.isInteger(parsed.validationSamples) || parsed.validationSamples < 0 ||
       !Number.isInteger(parsed.validationSessions) || parsed.validationSessions < 0 ||
       !Number.isInteger(parsed.testSamples) || parsed.testSamples < 0 ||
       !Number.isInteger(parsed.testSessions) || parsed.testSessions < 0 ||
-      parsed.hasEdge !== (parsed.validationSamples >= 60 && parsed.validationSessions >= 10 && parsed.validationAcc > parsed.baseline + 0.05) ||
+      parsed.hasEdge !== (parsed.validationSamples >= 60 && parsed.validationSessions >= 10 && parsed.validationAcc > parsed.validationBaseline + 0.05) ||
       !Number.isFinite(parsed.trainAcc) || parsed.trainAcc < 0 || parsed.trainAcc > 1 ||
       !Number.isFinite(parsed.testAcc) || parsed.testAcc < 0 || parsed.testAcc > 1 ||
       !Number.isFinite(parsed.nSamples) || parsed.nSamples < 1 || !Number.isFinite(parsed.trainedAt) || parsed.trainedAt <= 0) return null;
@@ -365,6 +377,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
 
 export function clearStoredModel(symbol: string): void {
   localStorage.removeItem(modelKey(symbol));
+  localStorage.removeItem(`nsr.chosenModel.v8.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v7.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v6.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v5.${symbol}`);
