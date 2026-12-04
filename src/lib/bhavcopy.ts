@@ -50,27 +50,29 @@ function buildColMap(headerCells: string[]): Record<string, number> {
 
 function isoFromAnyDate(s: string): string | null {
   const t = s.trim();
-  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); // ISO
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = t.match(/^(\d{2})-([A-Za-z]{3})-(\d{4})/); // dd-Mon-yyyy
+  const toISO = (year: number, month: number, day: number): string | null => {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+  let m = t.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:$|[T ])/);
+  if (m) return toISO(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = t.match(/^(\\d{1,2})-([A-Za-z]{3})-(\\d{4})$/);
   if (m) {
-    const mon = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(m[2].toUpperCase()) / 3;
-    if (mon >= 0 && Number.isInteger(mon)) {
-      return `${m[3]}-${String(mon + 1).padStart(2, '0')}-${m[1]}`;
-    }
+    const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(m[2].toUpperCase()) / 3 + 1;
+    if (Number.isInteger(month)) return toISO(Number(m[3]), month, Number(m[1]));
   }
-  m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/); // dd/mm/yyyy
-  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = t.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);
+  if (m) return toISO(Number(m[3]), Number(m[2]), Number(m[1]));
   return null;
 }
-
 const OPTION_TYPES: OptType[] = ['CE', 'PE'];
 
 function classifyType(optType: string, finType: string, strike: number): OptType | null {
   const ot = optType.trim().toUpperCase();
   if (OPTION_TYPES.includes(ot as OptType) && Number.isFinite(strike) && strike > 0) return ot as OptType;
   const ft = finType.trim().toUpperCase();
-  if (!ot && (ft.includes('FUT') || ft === 'IDF' || ft === 'STF') && (!Number.isFinite(strike) || strike === 0)) return 'FUT';
+  if ((!ot || ot === 'XX') && (ft.includes('FUT') || ft === 'IDF' || ft === 'STF') && (!Number.isFinite(strike) || strike === 0)) return 'FUT';
   return null;
 }
 
@@ -128,7 +130,7 @@ export async function parseBhavcopy(
     const oi = num(get('oi'));
     const oiChg = num(get('oiChg'));
     const volume = num(get('volume'));
-    if (![oi, oiChg, volume].every(Number.isFinite)) continue;
+    if (![oi, oiChg, volume].every(Number.isFinite) || oi < 0 || volume < 0) continue;
     const expiry = isoFromAnyDate(get('expiry') ?? '');
     if (!expiry) continue;
     const symbol = (get('ticker') ?? '').trim().toUpperCase();
