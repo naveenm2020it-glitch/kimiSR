@@ -116,6 +116,7 @@ export async function analyze(
 ): Promise<AnalysisOutcome> {
   const main = await fetchDay(tradeDateISO);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
+  if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
     const hasOptions = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'));
@@ -123,6 +124,7 @@ export async function analyze(
     if (hasOptions && !hasUnderlying) throw new Error('This bhavcopy does not contain a valid UDiFF underlying close (UndrlygPric). The app will not compare index option strikes with unadjusted futures prices.');
     throw new Error(`No usable F&O data for ${symbol} on ${tradeDateISO}. Try another date or instrument.`);
   }
+  if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
   // keep candidates near the previous close (requirement), relax if needed
   let cands = generateCandidates(snap).filter(
@@ -135,7 +137,7 @@ export async function analyze(
   }
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  const storedModel = loadStoredModel(symbol);
+  const storedModel = loadStoredModel(symbol, tradeDateISO);
   const model = storedModel?.hasEdge ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
@@ -260,8 +262,8 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .slice()
       .sort((a, b) => b.level - a.level)
       .map((c) => {
-        const picked = report.levels.some((p) => p.side === c.side && p.level === c.level);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},,${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
