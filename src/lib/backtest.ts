@@ -222,11 +222,19 @@ export function loadStoredModel(symbol: string): StoredModel | null {
     const raw = localStorage.getItem(modelKey(symbol));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredModel;
-    if (parsed.version !== 3 || parsed.symbol !== symbol || !Array.isArray(parsed.featureNames) || parsed.featureNames.length !== FEATURE_NAMES.length || typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline)) return null;
+    if (parsed.version !== 3 || parsed.symbol !== symbol || !Array.isArray(parsed.featureNames) ||
+      parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
+      typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline) || parsed.baseline < 0 || parsed.baseline > 1 ||
+      !Number.isFinite(parsed.trainAcc) || parsed.trainAcc < 0 || parsed.trainAcc > 1 ||
+      !Number.isFinite(parsed.testAcc) || parsed.testAcc < 0 || parsed.testAcc > 1 ||
+      !Number.isFinite(parsed.nSamples) || parsed.nSamples < 1 || !Number.isFinite(parsed.trainedAt) || parsed.trainedAt <= 0) return null;
     if (!Array.isArray(parsed.scaler?.mean) || !Array.isArray(parsed.scaler?.std) ||
       parsed.scaler.mean.length !== FEATURE_NAMES.length || parsed.scaler.std.length !== FEATURE_NAMES.length ||
       !parsed.scaler.mean.every(Number.isFinite) || !parsed.scaler.std.every((v) => Number.isFinite(v) && v > 0)) return null;
-    instantiateByName(parsed.name);
+    const validator = instantiateByName(parsed.name);
+    validator.setParams(parsed.params);
+    const probeScore = validator.predictProba(new Array(FEATURE_NAMES.length).fill(0));
+    if (!Number.isFinite(probeScore) || probeScore < 0 || probeScore > 1) return null;
     return parsed;
   } catch {
     return null;
