@@ -68,9 +68,9 @@ const OPTION_TYPES: OptType[] = ['CE', 'PE'];
 
 function classifyType(optType: string, finType: string, strike: number): OptType | null {
   const ot = optType.trim().toUpperCase();
-  if (OPTION_TYPES.includes(ot as OptType) && strike > 0) return ot as OptType;
+  if (OPTION_TYPES.includes(ot as OptType) && Number.isFinite(strike) && strike > 0) return ot as OptType;
   const ft = finType.trim().toUpperCase();
-  if (strike === 0 && (ft.includes('FUT') || ft === 'IDF' || ft === 'STF')) return 'FUT';
+  if (!ot && (ft.includes('FUT') || ft === 'IDF' || ft === 'STF') && (!Number.isFinite(strike) || strike === 0)) return 'FUT';
   return null;
 }
 
@@ -121,13 +121,14 @@ export async function parseBhavcopy(
     fileTradeDate = fileTradeDate ?? dt;
     if (dt !== fileTradeDate) continue; // defensive: keep one session per file
     const rawOpt = (get('optType') ?? '').trim().toUpperCase();
-    const strike = num(get('strike'));
+    const strikeValue = num(get('strike'));
+    const type = classifyType(rawOpt, get('finType') ?? '', strikeValue);
+    if (!type) continue;
+    const strike = type === 'FUT' ? 0 : strikeValue;
     const oi = num(get('oi'));
     const oiChg = num(get('oiChg'));
     const volume = num(get('volume'));
-    if ([strike, oi, oiChg, volume].some((v) => !Number.isFinite(v))) continue;
-    const type = classifyType(rawOpt, get('finType') ?? '', strike);
-    if (!type) continue;
+    if (![oi, oiChg, volume].every(Number.isFinite)) continue;
     const expiry = isoFromAnyDate(get('expiry') ?? '');
     if (!expiry) continue;
     const symbol = (get('ticker') ?? '').trim().toUpperCase();
