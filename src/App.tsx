@@ -135,8 +135,8 @@ export default function App() {
       setBtResult(result);
       setBtProgress(100);
       setModel(loadStoredModel());
-      toast.success(`Autonomous backtest complete — best model: ${result.chosenModel}`, {
-        description: `Test accuracy on daily-OHLC proxy labels ${(result.chosenTestAcc * 100).toFixed(1)}% on ${result.nSamples} samples.`,
+      toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
+        description: `Test accuracy ${(result.chosenTestAcc * 100).toFixed(1)}% vs baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Model passed the activation gate.' : 'Heuristic ranking remains active.'}`,
       });
     } catch (e) {
       setBtError(e instanceof Error ? e.message : String(e));
