@@ -3,7 +3,7 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
-import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
+import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
 
@@ -32,6 +32,16 @@ const enc = new TextEncoder();
 globalThis.TextEncoder = TextEncoder;
 
 async function main() {
+  if (!isNseFoCalendarCovered('2026-12-31') || isNseFoCalendarCovered('2027-01-01')) throw new Error('NSE F&O calendar coverage range is incorrect');
+  let unverifiedYearRejected = false;
+  try { recentWeekdays('2027-01-01', 30); } catch (e) { unverifiedYearRejected = String(e).includes('holiday calendar for 2027 is not available'); }
+  if (!unverifiedYearRejected) throw new Error('backtest guessed sessions for an unverified calendar year');
+  let unverifiedSessionRejected = false;
+  try { isNseFoTradingSessionDate('2027-01-01'); } catch { unverifiedSessionRejected = true; }
+  if (!unverifiedSessionRejected) throw new Error('unverified calendar year was treated as a confirmed NSE session');
+  let nextYearBoundaryRejected = false;
+  try { nextWeekday('2026-12-31'); } catch { nextYearBoundaryRejected = true; }
+  if (!nextYearBoundaryRejected) throw new Error('next session was guessed beyond the 2026 holiday calendar');
   if (!isNseFoHoliday('2026-11-24') || isNseFoHoliday('2026-11-25')) throw new Error('NSE F&O holiday calendar is incorrect');
   if (!isNseFoSpecialSession('2026-11-08')) throw new Error('2026 Muhurat F&O special session was not marked as a trading session');
   const recentTradingDates = recentWeekdays('2026-11-25', 3);
