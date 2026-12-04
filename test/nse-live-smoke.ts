@@ -1,7 +1,7 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, reportFileName } from '../src/lib/nse';
 
-export async function runLiveNseSmoke(dateISO = '2026-11-27') {
+export async function runLiveNseSmoke(dateISO = '2026-12-03') {
   const url = foBhavcopyUrls(dateISO)[0];
   if (!url) throw new Error(`No official NSE F&O archive URL was generated for ${dateISO}.`);
 
