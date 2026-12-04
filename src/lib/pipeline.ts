@@ -170,7 +170,11 @@ export async function analyze(
   const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
   const model = storedModel?.hasEdge && expiryCompatible ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
-  for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
+  for (const c of cands) {
+    const features = extractFeatures(c, snap, cands);
+    if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${c.side} at ${c.level}. The app will not assign a fallback score.`);
+    feats.set(c, features);
+  }
 
   const scored: ScoredLevel[] = cands.map((c) => {
     const f = feats.get(c)!;
