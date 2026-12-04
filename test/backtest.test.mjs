@@ -12,7 +12,7 @@ globalThis.localStorage = {
 
 function synthDay(dateISO, base) {
   const rows = [];
-  rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal');
+  rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|UndrlygPric');
   const close = base;
   const prev = base - 40 + (base % 90);
   // weekly-ish expiry: upcoming Thursday relative to date
@@ -20,7 +20,7 @@ function synthDay(dateISO, base) {
   const exp = new Date(d);
   exp.setUTCDate(exp.getUTCDate() + ((4 - exp.getUTCDay() + 7) % 7 || 7));
   const expISO = exp.toISOString().slice(0, 10);
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, 0, 'XX', prev, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, 0, 'XX', prev, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(500, 150000 - dist * 260 + (k % 100 === 0 ? 40000 : 0));
@@ -29,8 +29,8 @@ function synthDay(dateISO, base) {
     const peChg = (k % 100 === 50 ? 14000 : -3500) + Math.round((k - close) / 8);
     const ceVol = Math.max(300, 70000 - dist * 90);
     const peVol = Math.max(300, 65000 - dist * 85);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'NIFTY', expISO, k, 'CE', 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'NIFTY', expISO, k, 'PE', 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'NIFTY', expISO, k, 'CE', 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, close - 20].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'NIFTY', expISO, k, 'PE', 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000, close - 20].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
