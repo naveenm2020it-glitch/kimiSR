@@ -1,7 +1,8 @@
 // NSE UDiFF archive URL construction and resilient client download strategy.
 // The primary source is the allow-listed Render relay; short, concurrent public-proxy fallbacks are secondary.
 
-export const NSE_BASE = 'https://nsearchives.nseindia.com';
+export const NSE_BASE = 'https://archives.nseindia.com';
+const NSE_ARCHIVE_MIRROR = 'https://nsearchives.nseindia.com';
 const NSE_RELAY_BASE = ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 
 // NSE F&O trading calendar for 2026 from circular NSE/FAOP/71777 (12 Dec 2025).
@@ -48,9 +49,8 @@ export function isNseFoSpecialSession(dateISO: string): boolean {
 /** Candidate URL for the official UDiFF F&O bhavcopy for one trading day. */
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
-  return [
-    `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`,
-  ];
+  const path = `/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`;
+  return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
 }
 
 export function reportFileName(dateISO: string, isZip = true): string {
@@ -144,15 +144,25 @@ export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: 
     relayError = error instanceof Error ? error.message : String(error);
   }
 
-  const fallback = await fetchViaProxies(archiveUrl, validate);
-  if (fallback.ok) return fallback;
-  return {
-    ok: false,
-    bytes: null,
-    usedProxy: '-',
-    viaZip: false,
-    error: 'NSE relay: ' + relayError + '. Public fallback proxies: ' + (fallback.error || 'all failed'),
-  };
+  const fallbackAttempts = foBhavcopyUrls(dateISO).map(async (officialUrl) => {
+    const result = await fetchViaProxies(officialUrl, validate);
+    if (!result.ok) throw new Error(new URL(officialUrl).host + ': ' + (result.error || 'all proxy requests failed'));
+    return result;
+  });
+  try {
+    return await Promise.any(fallbackAttempts);
+  } catch (error) {
+    const failures = error instanceof AggregateError
+      ? error.errors.map((item) => item instanceof Error ? item.message : String(item))
+      : [error instanceof Error ? error.message : String(error)];
+    return {
+      ok: false,
+      bytes: null,
+      usedProxy: '-',
+      viaZip: false,
+      error: 'NSE relay: ' + relayError + '. Official archive host fallbacks: ' + failures.join(' | '),
+    };
+  }
 }
 
 /** Most recent known F&O trading sessions, inclusive of the supplied date. */
