@@ -36,6 +36,20 @@ function wait(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
+function retryDelay(response, attempt) {
+  const retryAfter = response?.headers?.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    const dateDelay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
+    if (Number.isFinite(dateDelay) && dateDelay >= 0) return Math.min(8000, dateDelay);
+  }
+  return Math.min(4000, attempt * 1500);
+}
+
+function relayLog(event, details) {
+  process.stdout.write(JSON.stringify({ event, ...details, timestamp: new Date().toISOString() }) + String.fromCharCode(10));
+}
+
 export async function fetchNseArchive(date, fetchImpl = fetch) {
   parseDate(date);
   const failures = [];
@@ -60,22 +74,29 @@ export async function fetchNseArchive(date, fetchImpl = fetch) {
           },
         });
         if (!response.ok) {
-          failures.push(host + ' returned HTTP ' + response.status);
+          const detail = host + ' returned HTTP ' + response.status + ' (attempt ' + attempt + '/2)';
+          failures.push(detail);
+          relayLog('nse_upstream_failure', { date, host, attempt, status: response.status });
           if (response.status === 404 || response.status === 410) notFoundHosts++;
-          if (response.status === 404 || response.status === 403 || response.status === 410) break;
-          if (attempt < 2) await wait(500);
+          if (response.status === 404 || response.status === 403 || response.status === 410 || attempt === 2 ||
+            !(response.status === 408 || response.status === 429 || response.status >= 500)) break;
+          await wait(retryDelay(response, attempt));
           continue;
         }
         const buffer = await response.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         if (!zipIsValid(bytes)) {
           failures.push(host + ' returned a non-ZIP or invalid-size response');
+          relayLog('nse_upstream_failure', { date, host, attempt, error: 'non-ZIP or invalid-size response', responseBytes: bytes.byteLength });
           break;
         }
+        relayLog('nse_upstream_success', { date, host, attempt, zipBytes: bytes.byteLength });
         return { bytes, source: host, url, fetchedAt: Date.now() };
       } catch (error) {
-        failures.push(host + ' ' + (error instanceof Error ? error.message : String(error)));
-        if (attempt < 2) await wait(500);
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push(host + ' ' + message + ' (attempt ' + attempt + '/2)');
+        relayLog('nse_upstream_failure', { date, host, attempt, error: message });
+        if (attempt < 2) await wait(Math.min(4000, attempt * 1500));
       } finally {
         clearTimeout(timeout);
       }
@@ -181,6 +202,7 @@ export function createNseRelayServer(options = {}) {
       const code = error?.code || 'NSE_UPSTREAM_UNAVAILABLE';
       const status = code === 'NSE_ARCHIVE_NOT_FOUND' ? 404 : 502;
       response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      relayLog('nse_request_failed', { date, code, details: Array.isArray(error?.details) ? error.details : [] });
       response.end(JSON.stringify({
         error: error instanceof Error ? error.message : String(error),
         code,

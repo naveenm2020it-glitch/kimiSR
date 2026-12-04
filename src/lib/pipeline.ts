@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates } from './levels';
+import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
@@ -142,6 +142,14 @@ export async function analyze(
   const main = await fetchDay(tradeDateISO);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
   if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
+  const mainCoverage = underlyingPriceCoverage(main.day, symbol);
+  if (mainCoverage.total && mainCoverage.missing) {
+    throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on ${tradeDateISO}: ${mainCoverage.valid} of ${mainCoverage.total} option rows are valid. The app will not calculate the spot reference from a partial chain.`);
+  }
+  const previousCoverage = underlyingPriceCoverage(prevDay, symbol);
+  if (previousCoverage.total && previousCoverage.missing) {
+    throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on the previous session ${prevDay.tradeDate}: ${previousCoverage.valid} of ${previousCoverage.total} option rows are valid. The app will not calculate day-to-day features from a partial chain.`);
+  }
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
     const hasOptions = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'));
@@ -162,7 +170,11 @@ export async function analyze(
   const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
   const model = storedModel?.hasEdge && expiryCompatible ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
-  for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
+  for (const c of cands) {
+    const features = extractFeatures(c, snap, cands);
+    if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${c.side} at ${c.level}. The app will not assign a fallback score.`);
+    feats.set(c, features);
+  }
 
   const scored: ScoredLevel[] = cands.map((c) => {
     const f = feats.get(c)!;
@@ -198,7 +210,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: model?.name ?? (storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model trained on nearest expiry; selected expiry differs)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 

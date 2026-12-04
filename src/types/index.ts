@@ -24,6 +24,7 @@ export interface DayData {
   tradeDate: string; // ISO yyyy-mm-dd (verified from inside the file)
   sourceName: string; // file name it was parsed from
   contracts: ContractRow[];
+  ignoredNonDerivativeRows?: number; // parser-counted rows excluded because they are not recognised as derivatives
 }
 
 export interface StrikeData {
@@ -34,8 +35,8 @@ export interface StrikeData {
   peOiChg: number;
   ceVol: number;
   peVol: number;
-  ceClose: number;
-  peClose: number;
+  ceClose: number | null;
+  peClose: number | null;
 }
 
 export interface FutData {

@@ -3,7 +3,7 @@ name: NSE live archive smoke test
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/strict-session-data-integrity]
+    branches: [main, fix/strict-session-data-integrity, fix/nse-download-retries-and-strict-coverage]
     paths:
       - '.github/workflows/nse-live-smoke.yml'
       - 'server/nse-relay.mjs'
