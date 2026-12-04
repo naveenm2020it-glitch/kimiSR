@@ -4,7 +4,7 @@
 import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
 import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, labelCandidate, FEATURE_NAMES } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
-import { recentWeekdays } from './nse';
+import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
 const MODEL_KEY_PREFIX = 'nsr.chosenModel.v5';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
@@ -36,9 +36,8 @@ function hasUnavailableWeekdayBetween(startDate: string, endDate: string, unavai
   const date = new Date(startDate + 'T00:00:00Z');
   date.setUTCDate(date.getUTCDate() + 1);
   while (date.toISOString().slice(0, 10) < endDate) {
-    const day = date.getUTCDay();
     const iso = date.toISOString().slice(0, 10);
-    if (day !== 0 && day !== 6 && unavailableDates.has(iso)) return true;
+    if (isNseFoTradingSessionDate(iso) && unavailableDates.has(iso)) return true;
     date.setUTCDate(date.getUTCDate() + 1);
   }
   return false;
