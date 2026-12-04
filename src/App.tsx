@@ -217,8 +217,8 @@ export default function App() {
       </main>
 
       <footer className="max-w-[1600px] mx-auto px-4 pb-6 text-[10px] text-muted-foreground leading-relaxed">
-        Levels are statistical estimates derived from NSE bhavcopy data (OI walls, fresh writing,
-        volume hotspots, max pain, traded extremes) and are not investment advice. Data source:
+        Levels are statistical estimates derived from NSE bhavcopy data (option OI concentrations/additions,
+        separate CE/PE volume, max pain and basis-adjusted futures ranges) and are not investment advice. Data source:
         National Stock Exchange of India free archives. Selected trading date: {fmtDate(tradeDate)}.
       </footer>
       <Toaster theme="dark" position="bottom-right" />
