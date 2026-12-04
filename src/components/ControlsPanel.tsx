@@ -118,8 +118,8 @@ export function ControlsPanel(p: Props) {
             )}
           </Button>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            The official NSE F&amp;O bhavcopy is downloaded free of charge and stored in your
-            browser. Nothing is uploaded to any server.
+            The official NSE F&amp;O bhavcopy is retrieved through public CORS proxies and stored
+            in your browser. Your saved files, reports and analysis are not uploaded.
           </p>
         </CardContent>
       </Card>
