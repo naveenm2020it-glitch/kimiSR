@@ -118,7 +118,8 @@ export interface BacktestResult {
 }
 
 export interface StoredModel {
-  version: 2;
+  version: 3;
+  symbol: string;
   name: string;
   params: unknown;
   scaler: { mean: number[]; std: number[] };
