@@ -18,7 +18,7 @@ function synthDay(dateISO, base) {
   // weekly-ish expiry: upcoming Thursday relative to date
   const d = new Date(dateISO + 'T00:00:00Z');
   const exp = new Date(d);
-  exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7 || 7));
+  exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7));
   const expISO = exp.toISOString().slice(0, 10);
   rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, '', '', close - 10, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
