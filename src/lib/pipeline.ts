@@ -112,6 +112,7 @@ export async function analyze(
   symbol: string,
   tradeDateISO: string,
   expiryOverride: string | null,
+  isCurrent: () => boolean = () => true,
 ): Promise<AnalysisOutcome> {
   const main = await fetchDay(tradeDateISO);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
@@ -186,6 +187,7 @@ export async function analyze(
     csv,
     meta: levelReport,
   };
+  if (!isCurrent()) throw new Error('Analysis cancelled because the selected index, date or expiry changed.');
   await saveGeneratedReport(stored);
 
   return {
