@@ -6,7 +6,7 @@ import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandid
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
-const MODEL_KEY_PREFIX = 'nsr.chosenModel.v7';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v8';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
@@ -218,7 +218,7 @@ export async function runBacktest(
   const trainedThrough = ds.sessionDates[latestTrainingSession];
   if (!trainedThrough) throw new Error('The final model training date could not be verified.');
   const stored: StoredModel = {
-    version: 7,
+    version: 8,
     symbol,
     name: winnerName,
     params: finalModel.getParams(),
@@ -227,6 +227,11 @@ export async function runBacktest(
     trainAcc: accuracy(finalModel, finalX, ds.y),
     testAcc: winnerTestAcc,
     baseline,
+    validationAcc: winnerValAcc,
+    validationSamples: valIdx.length,
+    validationSessions: valDays.size,
+    testSamples: testIdx.length,
+    testSessions: testDays.size,
     hasEdge,
     nSamples: finalX.length,
     trainedAt: Date.now(),
@@ -279,10 +284,16 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     const validTrainedDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) && Number.isFinite(trainedDate.getTime()) && trainedDate.toISOString().slice(0, 10) === parsed.trainedThrough;
     const validTargetDate = !asOfDate || (/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && targetDate !== null && Number.isFinite(targetDate.getTime()) && targetDate.toISOString().slice(0, 10) === asOfDate);
     const modelAgeDays = targetDate && validTrainedDate ? (targetDate.getTime() - trainedDate.getTime()) / 86400000 : null;
-    if (parsed.version !== 7 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
+    if (parsed.version !== 8 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
       (modelAgeDays !== null && (modelAgeDays < 0 || modelAgeDays > 7)) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
       typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline) || parsed.baseline < 0 || parsed.baseline > 1 ||
+      !Number.isFinite(parsed.validationAcc) || parsed.validationAcc < 0 || parsed.validationAcc > 1 ||
+      !Number.isInteger(parsed.validationSamples) || parsed.validationSamples < 0 ||
+      !Number.isInteger(parsed.validationSessions) || parsed.validationSessions < 0 ||
+      !Number.isInteger(parsed.testSamples) || parsed.testSamples < 0 ||
+      !Number.isInteger(parsed.testSessions) || parsed.testSessions < 0 ||
+      parsed.hasEdge !== (parsed.validationSamples >= 60 && parsed.validationSessions >= 10 && parsed.validationAcc > parsed.baseline + 0.05) ||
       !Number.isFinite(parsed.trainAcc) || parsed.trainAcc < 0 || parsed.trainAcc > 1 ||
       !Number.isFinite(parsed.testAcc) || parsed.testAcc < 0 || parsed.testAcc > 1 ||
       !Number.isFinite(parsed.nSamples) || parsed.nSamples < 1 || !Number.isFinite(parsed.trainedAt) || parsed.trainedAt <= 0) return null;
@@ -302,6 +313,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
 
 export function clearStoredModel(symbol: string): void {
   localStorage.removeItem(modelKey(symbol));
+  localStorage.removeItem(`nsr.chosenModel.v7.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v6.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v5.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v4.${symbol}`);
