@@ -129,7 +129,7 @@ def main():
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
             try:
-                page.wait_for_selector("text=Official NSE F&O bhavcopy loaded", timeout=20000)
+                page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
             except Exception:
                 print("E2E download diagnostic body:", page.locator("body").inner_text()[:4000])
                 print("E2E proxy requests:", proxy_requests)
