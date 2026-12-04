@@ -103,8 +103,12 @@ def main():
                     m = re.search(r"BhavCopy_NSE_FO_0_0_0_(\d{8})", url)
                     if m:
                         proxy_matches.append(m.group(1))
-                        blob = synth_zip(m.group(1))
-                        print("stubbed NSE ZIP:", m.group(1), "bytes:", len(blob), "url:", url[:180])
+                        if len(proxy_matches) == 1:
+                            blob = b"PK\\x03\\x04" + (b"corrupt archive payload " * 40)
+                            print("first proxy intentionally returns a corrupt ZIP to verify fallback")
+                        else:
+                            blob = synth_zip(m.group(1))
+                            print("stubbed valid NSE ZIP:", m.group(1), "bytes:", len(blob), "url:", url[:180])
                         return route.fulfill(status=200, content_type="application/zip", headers={"Access-Control-Allow-Origin": "*"}, body=blob)
                     print("unmatched proxy request:", url)
                     return route.fulfill(status=404, body="not found")
@@ -132,6 +136,10 @@ def main():
                 print("E2E proxy matched dates:", proxy_matches)
                 print("E2E browser errors:", errors[:20])
                 raise
+
+            assert len(proxy_matches) >= 2, f"proxy fallback was not exercised: {proxy_requests}"
+            assert "corsproxy.io" in proxy_requests[0] and "allorigins.win" in proxy_requests[1], f"unexpected proxy fallback order: {proxy_requests}"
+            print("invalid first proxy response was rejected; second proxy fallback succeeded")
 
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
