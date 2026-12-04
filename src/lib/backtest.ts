@@ -374,5 +374,6 @@ export function scoreCandidate(stored: StoredModel, rawFeatures: number[]): numb
   model.setParams(stored.params);
   const scaler: Scaler = stored.scaler;
   const score = model.predictProba(applyScaler(rawFeatures, scaler));
-  return Number.isFinite(score) ? Math.max(0, Math.min(1, score)) : 0.5;
+  if (!Number.isFinite(score)) throw new Error('Stored model produced a non-finite score; candidate ranking was stopped instead of assigning a neutral fallback.');
+  return Math.max(0, Math.min(1, score));
 }
