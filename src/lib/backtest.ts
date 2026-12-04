@@ -255,6 +255,23 @@ export async function runBacktest(
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteVector(value: unknown, length: number): value is number[] {
+  return Array.isArray(value) && value.length === length && value.every((v) => typeof v === 'number' && Number.isFinite(v));
+}
+
+function validModelParams(name: string, value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (name === 'Logistic regression') return isFiniteVector(value.w, FEATURE_NAMES.length) && typeof value.b === 'number' && Number.isFinite(value.b);
+  if (name === 'Ridge regression') return isFiniteVector(value.w, FEATURE_NAMES.length) && typeof value.b === 'number' && Number.isFinite(value.b) && typeof value.t === 'number' && Number.isFinite(value.t);
+  if (name === 'k-NN (k=7)') return Array.isArray(value.X) && value.X.length >= 7 && value.X.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && Array.isArray(value.y) && value.y.length === value.X.length && value.y.every((v) => v === 0 || v === 1);
+  if (name === 'Neural net (13-12-1)') return Array.isArray(value.W1) && value.W1.length === 12 && value.W1.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && isFiniteVector(value.b1, 12) && isFiniteVector(value.W2, 12) && typeof value.b2 === 'number' && Number.isFinite(value.b2);
+  return false;
+}
+
 export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel | null {
   try {
     const raw = localStorage.getItem(modelKey(symbol));
@@ -275,6 +292,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     if (!Array.isArray(parsed.scaler?.mean) || !Array.isArray(parsed.scaler?.std) ||
       parsed.scaler.mean.length !== FEATURE_NAMES.length || parsed.scaler.std.length !== FEATURE_NAMES.length ||
       !parsed.scaler.mean.every(Number.isFinite) || !parsed.scaler.std.every((v) => Number.isFinite(v) && v > 0)) return null;
+    if (!validModelParams(parsed.name, parsed.params)) return null;
     const validator = instantiateByName(parsed.name);
     validator.setParams(parsed.params);
     const probeScore = validator.predictProba(new Array(FEATURE_NAMES.length).fill(0));
