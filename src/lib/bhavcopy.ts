@@ -121,36 +121,37 @@ export async function parseBhavcopy(
     if (dt !== fileTradeDate) continue; // defensive: keep one session per file
     const rawOpt = (get('optType') ?? '').trim().toUpperCase();
     const strike = num(get('strike'));
-    const open = num(get('open'));
-    const high = num(get('high'));
-    const low = num(get('low'));
-    const close = num(get('close'));
-    const prevClose = num(get('prevClose'));
     const oi = num(get('oi'));
     const oiChg = num(get('oiChg'));
     const volume = num(get('volume'));
-    if ([strike, open, high, low, close, prevClose, oi, oiChg, volume].some((v) => !Number.isFinite(v))) continue;
+    if ([strike, oi, oiChg, volume].some((v) => !Number.isFinite(v))) continue;
     const type = classifyType(rawOpt, get('finType') ?? '', strike);
     if (!type) continue;
     const expiry = isoFromAnyDate(get('expiry') ?? '');
     if (!expiry) continue;
     const symbol = (get('ticker') ?? '').trim().toUpperCase();
     if (!symbol) continue;
-    const turnover = num(get('turnover'));
+    // No-trade option rows can still carry valid OI. Missing prices are unknown, not a reason to discard the position.
+    const price = (key: string, fallback = 0) => {
+      const value = num(get(key));
+      return Number.isFinite(value) ? value : fallback;
+    };
+    const close = price('close', price('last'));
+    const turnover = price('turnover');
     contracts.push({
       symbol,
       type,
       expiry,
       strike,
-      open,
-      high,
-      low,
+      open: price('open'),
+      high: price('high'),
+      low: price('low'),
       close,
-      prevClose,
+      prevClose: price('prevClose'),
       oi,
       oiChg,
       volume,
-      turnover: Number.isFinite(turnover) ? turnover : 0,
+      turnover,
     });
   }
 
