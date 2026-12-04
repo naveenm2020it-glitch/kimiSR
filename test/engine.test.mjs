@@ -87,8 +87,10 @@ async function main() {
 
   // model sanity: separable synthetic problem
   const X = [], y = [];
+  let seed = 20261204;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   for (let i = 0; i < 200; i++) {
-    const a = Math.random() * 2 - 1, b = Math.random() * 2 - 1;
+    const a = random() * 2 - 1, b = random() * 2 - 1;
     X.push([a, b]); y.push(a + b > 0 ? 1 : 0);
   }
   const sc = fitScaler(X);
