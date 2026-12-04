@@ -150,6 +150,7 @@ export function LibraryPanel(p: Props) {
               {p.model.nSamples} training samples · test accuracy {(p.model.testAcc * 100).toFixed(1)}% · baseline {(p.model.baseline * 100).toFixed(1)}% · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the held-out performance gate. Reports continue to use heuristic ranking.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
@@ -176,7 +177,7 @@ export function LibraryPanel(p: Props) {
             </select>
           </label>
           <Button className="w-full" size="sm" onClick={p.onRunBacktest} disabled={p.btRunning}>
-            {p.btRunning ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Running…</> : 'Run backtest & auto-select best model'}
+            {p.btRunning ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Running…</> : 'Run backtest & evaluate models'}
           </Button>
           {p.btRunning && (
             <div className="space-y-1">
