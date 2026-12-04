@@ -20,7 +20,7 @@ function synthDay(dateISO, base) {
   const exp = new Date(d);
   exp.setUTCDate(exp.getUTCDate() + ((4 - exp.getUTCDay() + 7) % 7 || 7));
   const expISO = exp.toISOString().slice(0, 10);
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, 0, 'XX', prev, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, 0, 'XX', close - 10, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(500, 150000 - dist * 260 + (k % 100 === 0 ? 40000 : 0));
