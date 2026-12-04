@@ -32,11 +32,11 @@ function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; b
       <div className="h-1.5 rounded-full bg-muted overflow-hidden">
         <div
           className={`h-full rounded-full ${isS ? 'bg-emerald-500' : 'bg-red-500'}`}
-          style={{ width: `${Math.round(level.probability * 100)}%` }}
+          style={{ width: `${Math.round(level.score * 100)}%` }}
         />
       </div>
       <div className="text-[10px] text-muted-foreground">
-        Model confidence <span className="tnum text-foreground">{(level.probability * 100).toFixed(0)}%</span> · {level.source}
+        Model ranking score <span className="tnum text-foreground">{(level.probability * 100).toFixed(0)}%</span> · {level.source}
       </div>
     </div>
   );
@@ -181,7 +181,7 @@ export function ResultsPanel({ outcome }: Props) {
                 <tr className="text-left text-muted-foreground border-b border-border">
                   <th className="py-1.5 pr-4 font-medium">Level</th>
                   <th className="py-1.5 pr-4 font-medium">Side</th>
-                  <th className="py-1.5 pr-4 font-medium">Confidence</th>
+                  <th className="py-1.5 pr-4 font-medium">Ranking score</th>
                   <th className="py-1.5 pr-4 font-medium">Pattern source</th>
                   <th className="py-1.5 font-medium">Picked</th>
                 </tr>
@@ -198,7 +198,7 @@ export function ResultsPanel({ outcome }: Props) {
                         <td className={`py-1.5 pr-4 ${c.side === 'S' ? 'text-emerald-500' : 'text-red-400'}`}>
                           {c.side === 'S' ? 'Support' : 'Resistance'}
                         </td>
-                        <td className="py-1.5 pr-4 tnum">{(c.probability * 100).toFixed(0)}%</td>
+                        <td className="py-1.5 pr-4 tnum">{(c.score * 100).toFixed(0)}%</td>
                         <td className="py-1.5 pr-4 text-muted-foreground">{c.source}</td>
                         <td className="py-1.5">{picked ? 'Yes' : <span className="text-muted-foreground">—</span>}</td>
                       </tr>
