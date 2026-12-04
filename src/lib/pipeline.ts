@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { allExpiries, buildSnapshot, extractFeatures, generateCandidates } from './levels';
+import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates } from './levels';
 import { fetchViaProxies, foBhavcopyUrls, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
@@ -140,6 +140,7 @@ export async function analyze(
     );
   }
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
+  cands = selectNearestCandidates(snap, cands);
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
   const nearestExpiry = allExpiries(main.day, symbol, tradeDateISO)[0];
