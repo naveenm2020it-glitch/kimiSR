@@ -1,0 +1,57 @@
+// Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
+import { parseBhavcopy } from '../src/lib/bhavcopy';
+import { runBacktest, loadStoredModel } from '../src/lib/backtest';
+
+// localStorage shim (browser API used for model persistence)
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+
+function synthDay(dateISO, base) {
+  const rows = [];
+  rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal');
+  const close = base;
+  const prev = base - 40 + (base % 90);
+  // weekly-ish expiry: upcoming Thursday relative to date
+  const d = new Date(dateISO + 'T00:00:00Z');
+  const exp = new Date(d);
+  exp.setUTCDate(exp.getUTCDate() + ((4 - exp.getUTCDay() + 7) % 7 || 7));
+  const expISO = exp.toISOString().slice(0, 10);
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, 0, 'XX', prev, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000].join('|'));
+  for (let k = close - 500; k <= close + 500; k += 50) {
+    const dist = Math.abs(k - close);
+    const ceOi = Math.max(500, 150000 - dist * 260 + (k % 100 === 0 ? 40000 : 0));
+    const peOi = Math.max(500, 140000 - dist * 240 + (k % 100 === 50 ? 35000 : 0));
+    const ceChg = (k % 100 === 0 ? 15000 : -4000) + Math.round((close - k) / 8);
+    const peChg = (k % 100 === 50 ? 14000 : -3500) + Math.round((k - close) / 8);
+    const ceVol = Math.max(300, 70000 - dist * 90);
+    const peVol = Math.max(300, 65000 - dist * 85);
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'NIFTY', expISO, k, 'CE', 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'NIFTY', expISO, k, 'PE', 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000].join('|'));
+  }
+  return new TextEncoder().encode(rows.join('\n')).buffer;
+}
+
+const cache = new Map();
+const provider = async (dateISO) => {
+  if (cache.has(dateISO)) return cache.get(dateISO);
+  const base = 26000 + ((cache.size * 37) % 14) * 50;
+  const { day } = await parseBhavcopy(synthDay(dateISO, base), `fo${dateISO}.CSV`, dateISO);
+  cache.set(dateISO, day);
+  return day;
+};
+
+const res = await runBacktest('NIFTY', '2026-11-28', 30, provider, () => {});
+console.log('days:', res.nDays, 'samples:', res.nSamples, 'baseline:', res.baseline.toFixed(2));
+for (const r of res.rows) {
+  console.log(`${r.chosen ? '*' : ' '} ${r.name}: train ${(r.trainAcc * 100).toFixed(1)} val ${(r.valAcc * 100).toFixed(1)} test ${(r.testAcc * 100).toFixed(1)} score ${r.score.toFixed(3)}`);
+}
+console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
+const stored = loadStoredModel();
+if (!stored) throw new Error('model not persisted');
+if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch');
+console.log('persisted model OK:', stored.name, 'samples', stored.nSamples);
+console.log('ALL BACKTEST TESTS PASSED');

@@ -1,0 +1,231 @@
+import { useState } from 'react';
+import type { StoredFile, StoredReport, BacktestResult, StoredModel } from '@/types';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import { fmtDate } from '@/lib/nse';
+import {
+  Trash2, HardDriveDownload, FileText, FileSpreadsheet, Eye, EyeOff, FlaskConical, Loader2, RefreshCw,
+} from 'lucide-react';
+
+interface Props {
+  files: StoredFile[];
+  reports: StoredReport[];
+  usageBytes: number;
+  model: StoredModel | null;
+  btRunning: boolean;
+  btMessage: string;
+  btProgress: number; // 0-100
+  btResult: BacktestResult | null;
+  btError: string | null;
+  windowDays: number;
+  setWindowDays: (n: number) => void;
+  symbol: string;
+  onRunBacktest: () => void;
+  onRefresh: () => void;
+  onSaveFile: (f: StoredFile) => void;
+  onDeleteFile: (id: string) => void;
+  onDownloadReport: (r: StoredReport, kind: 'txt' | 'csv') => void;
+  onDeleteReport: (id: string) => void;
+}
+
+const MB = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+
+export function LibraryPanel(p: Props) {
+  const [viewing, setViewing] = useState<string | null>(null);
+  const viewingReport = p.reports.find((r) => r.id === viewing) ?? null;
+  const btHasEdge = p.btResult?.hasEdge ?? false;
+
+  return (
+    <Tabs defaultValue="files" className="w-full">
+      <TabsList className="w-full grid grid-cols-3">
+        <TabsTrigger value="files">NSE files</TabsTrigger>
+        <TabsTrigger value="reports">My reports</TabsTrigger>
+        <TabsTrigger value="model">Model</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="files" className="space-y-2 mt-3">
+        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+          <span>{p.files.length} report{p.files.length === 1 ? '' : 's'} stored · {MB(p.usageBytes)} used</span>
+          <Button variant="ghost" size="sm" className="h-7 px-2" onClick={p.onRefresh}>
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+        {p.files.length === 0 && (
+          <p className="text-xs text-muted-foreground leading-relaxed pt-4 text-center">
+            No NSE reports stored yet. Downloaded bhavcopies appear here — save them to your
+            device or delete them at any time.
+          </p>
+        )}
+        <ul className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
+          {p.files.map((f) => (
+            <li key={f.id} className="rounded-md border border-border px-2.5 py-2 flex items-center gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-medium tnum">{fmtDate(f.dateISO)}</div>
+                <div className="text-[10px] text-muted-foreground truncate">{f.name} · {MB(f.size)}</div>
+              </div>
+              <button
+                title="Save to device"
+                className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                onClick={() => p.onSaveFile(f)}
+              >
+                <HardDriveDownload className="h-3.5 w-3.5" />
+              </button>
+              <button
+                title="Delete"
+                className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-destructive cursor-pointer"
+                onClick={() => p.onDeleteFile(f.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </TabsContent>
+
+      <TabsContent value="reports" className="space-y-2 mt-3">
+        {p.reports.length === 0 && (
+          <p className="text-xs text-muted-foreground leading-relaxed pt-4 text-center">
+            Generated S/R reports appear here. Download them to your device or delete them whenever you want.
+          </p>
+        )}
+        <ul className="space-y-1.5 max-h-[300px] overflow-y-auto pr-1">
+          {p.reports.map((r) => (
+            <li key={r.id} className="rounded-md border border-border px-2.5 py-2">
+              <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-medium truncate">{r.name}</div>
+                  <div className="text-[10px] text-muted-foreground">
+                    {new Date(r.createdAt).toLocaleString('en-IN')} · {r.meta.symbol} · for {fmtDate(r.meta.forDate)}
+                  </div>
+                </div>
+                <button
+                  title="View / hide"
+                  className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={() => setViewing(viewing === r.id ? null : r.id)}
+                >
+                  {viewing === r.id ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  title="Download as text"
+                  className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={() => p.onDownloadReport(r, 'txt')}
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  title="Download as CSV"
+                  className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                  onClick={() => p.onDownloadReport(r, 'csv')}
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  title="Delete"
+                  className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-destructive cursor-pointer"
+                  onClick={() => p.onDeleteReport(r.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {viewingReport?.id === r.id && (
+                <pre className="mt-2 max-h-64 overflow-auto rounded bg-black/60 border border-border p-2 text-[10px] leading-relaxed whitespace-pre-wrap font-mono">
+                  {r.content}
+                </pre>
+              )}
+            </li>
+          ))}
+        </ul>
+      </TabsContent>
+
+      <TabsContent value="model" className="space-y-3 mt-3">
+        {p.model ? (
+          <div className="rounded-md border border-border px-3 py-2.5 space-y-1">
+            <div className="flex items-center gap-2">
+              <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal">Model trained</Badge>
+              <span className="text-xs font-medium">{p.model.name}</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground tnum">
+              {p.model.nSamples} samples · backtest hit-rate {(p.model.testAcc * 100).toFixed(1)}% · trained{' '}
+              {new Date(p.model.trainedAt).toLocaleString('en-IN')}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            No trained model yet — levels currently use heuristic scoring. Run the autonomous
+            backtest below: it downloads historical NSE reports, trains four candidate models,
+            and keeps the best performer. You make no decisions; the app picks everything.
+          </p>
+        )}
+
+        <div className="rounded-md border border-border p-3 space-y-3">
+          <div className="flex items-center gap-2">
+            <FlaskConical className="h-4 w-4 text-primary" />
+            <span className="text-xs font-semibold uppercase tracking-wide">Autonomous backtest</span>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-[11px] text-muted-foreground">History window for {p.symbol}</span>
+            <select
+              className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs"
+              value={p.windowDays}
+              onChange={(e) => p.setWindowDays(Number(e.target.value))}
+              disabled={p.btRunning}
+            >
+              <option value={30}>30 trading days</option>
+              <option value={60}>60 trading days</option>
+              <option value={90}>90 trading days</option>
+            </select>
+          </label>
+          <Button className="w-full" size="sm" onClick={p.onRunBacktest} disabled={p.btRunning}>
+            {p.btRunning ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Running…</> : 'Run backtest & auto-select best model'}
+          </Button>
+          {p.btRunning && (
+            <div className="space-y-1">
+              <Progress value={p.btProgress} className="h-1.5" />
+              <p className="text-[10px] text-muted-foreground truncate">{p.btMessage}</p>
+            </div>
+          )}
+          {p.btError && <p className="text-[11px] text-destructive leading-relaxed">{p.btError}</p>}
+          {p.btResult && (
+            <div className="space-y-2">
+              <div className="text-[11px] text-muted-foreground tnum">
+                {p.btResult.nDays} days · {p.btResult.nSamples} candidate-levels · naive baseline{' '}
+                {(p.btResult.baseline * 100).toFixed(1)}%
+              </div>
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="text-left text-muted-foreground border-b border-border">
+                    <th className="py-1 pr-2 font-medium">Model</th>
+                    <th className="py-1 pr-2 font-medium text-right">Train</th>
+                    <th className="py-1 pr-2 font-medium text-right">Val</th>
+                    <th className="py-1 pr-2 font-medium text-right">Test</th>
+                    <th className="py-1 font-medium text-right">Verdict</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {p.btResult.rows.map((r) => (
+                    <tr key={r.name} className={`border-b border-border/50 ${r.chosen ? 'text-emerald-500' : ''}`}>
+                      <td className="py-1 pr-2">{r.name}</td>
+                      <td className="py-1 pr-2 text-right tnum">{(r.trainAcc * 100).toFixed(1)}%</td>
+                      <td className="py-1 pr-2 text-right tnum">{(r.valAcc * 100).toFixed(1)}%</td>
+                      <td className="py-1 pr-2 text-right tnum">{(r.testAcc * 100).toFixed(1)}%</td>
+                      <td className="py-1 text-right">{r.chosen ? (btHasEdge ? 'BEST' : 'best (weak edge)') : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!p.btResult.hasEdge && (
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  Note: the winner only matched the naive baseline, so the app keeps using it (it is
+                  still the best of the four) but flags that the historical window gave it limited
+                  edge. More history usually helps.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </TabsContent>
+    </Tabs>
+  );
+}

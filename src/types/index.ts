@@ -1,0 +1,150 @@
+// ---------- Core market data types ----------
+
+export type OptType = 'FUT' | 'CE' | 'PE';
+
+export interface ContractRow {
+  symbol: string;
+  type: OptType;
+  expiry: string; // ISO yyyy-mm-dd
+  strike: number; // 0 for futures
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  prevClose: number;
+  oi: number;
+  oiChg: number;
+  volume: number; // contracts
+  turnover: number; // Rs lakhs (as published)
+}
+
+/** One trading day of F&O bhavcopy data */
+export interface DayData {
+  tradeDate: string; // ISO yyyy-mm-dd (verified from inside the file)
+  sourceName: string; // file name it was parsed from
+  contracts: ContractRow[];
+}
+
+export interface StrikeData {
+  strike: number;
+  ceOi: number;
+  peOi: number;
+  ceOiChg: number;
+  peOiChg: number;
+  ceVol: number;
+  peVol: number;
+  ceClose: number;
+  peClose: number;
+}
+
+export interface FutData {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  prevClose: number;
+  volume: number;
+  oi: number;
+  oiChg: number;
+}
+
+export interface MarketSnapshot {
+  tradeDate: string;
+  symbol: string;
+  expiry: string;
+  fut: FutData; // futures of the SELECTED expiry
+  prevFut: FutData | null; // previous trading day, nearest-month futures
+  nextFut: FutData | null; // next trading day, nearest-month futures (backtest label only)
+  strikes: StrikeData[]; // sorted ascending
+  close: number; // futures close = "previous day's close" reference
+  prevClose: number;
+  maxPain: number;
+  daysToExpiry: number;
+  availableExpiries: string[];
+}
+
+export type Side = 'S' | 'R';
+
+export interface Candidate {
+  level: number;
+  side: Side;
+  source: string;
+}
+
+export interface ScoredLevel extends Candidate {
+  probability: number; // model-estimated chance of a reaction (0-1)
+  rank: number;
+  reasons: string[];
+}
+
+export interface LevelReport {
+  id: string;
+  createdAt: number;
+  symbol: string;
+  tradeDate: string; // analysis date (levels are FOR the day after)
+  forDate: string; // next trading day
+  expiry: string;
+  close: number;
+  levels: ScoredLevel[];
+  modelName: string;
+  modelTestAccuracy: number | null;
+  snapshotNote: string;
+  dayRange: { open: number; high: number; low: number; prevClose: number };
+}
+
+// ---------- Model / backtest types ----------
+
+export interface ModelComparisonRow {
+  name: string;
+  trainAcc: number;
+  valAcc: number;
+  testAcc: number;
+  overfitPenalty: number;
+  score: number;
+  chosen: boolean;
+}
+
+export interface BacktestResult {
+  nSamples: number;
+  nDays: number;
+  baseline: number; // majority-class hit rate
+  rows: ModelComparisonRow[];
+  chosenModel: string;
+  chosenTestAcc: number;
+  hasEdge: boolean; // chosen model beats baseline meaningfully
+  finishedAt: number;
+  daysUsed: string[];
+}
+
+export interface StoredModel {
+  version: 1;
+  name: string;
+  params: unknown;
+  scaler: { mean: number[]; std: number[] };
+  featureNames: string[];
+  trainAcc: number;
+  testAcc: number;
+  nSamples: number;
+  trainedAt: number;
+}
+
+// ---------- Storage types ----------
+
+export interface StoredFile {
+  id: string;
+  name: string;
+  dateISO: string;
+  kind: 'bhavcopy';
+  size: number;
+  savedAt: number;
+  url: string;
+}
+
+export interface StoredReport {
+  id: string;
+  name: string;
+  createdAt: number;
+  content: string; // full text report
+  csv: string; // csv block
+  meta: LevelReport;
+}

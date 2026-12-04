@@ -1,0 +1,214 @@
+import type { AnalysisOutcome } from '@/lib/pipeline';
+import type { LevelReport, ScoredLevel } from '@/types';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import {
+  Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine, Legend,
+} from 'recharts';
+import { fmtDate, fmtNum } from '@/lib/nse';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+
+interface Props {
+  outcome: AnalysisOutcome | null;
+}
+
+function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; big: boolean }) {
+  const isS = level.side === 'S';
+  const away = Math.abs(level.level - close);
+  return (
+    <div
+      className={`rounded-md border p-3 space-y-1 ${
+        isS ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : 'border-red-500/30 bg-red-500/[0.06]'
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span className={`text-[11px] font-semibold tracking-widest uppercase flex items-center gap-1 ${isS ? 'text-emerald-500' : 'text-red-400'}`}>
+          {isS ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />}
+          {isS ? `S${level.rank}` : `R${level.rank}`} · {isS ? 'Support' : 'Resistance'}
+        </span>
+        <span className="text-[10px] text-muted-foreground tnum">{away.toFixed(1)} pts away</span>
+      </div>
+      <div className={`tnum font-semibold ${big ? 'text-2xl' : 'text-xl'}`}>{fmtNum(level.level)}</div>
+      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+        <div
+          className={`h-full rounded-full ${isS ? 'bg-emerald-500' : 'bg-red-500'}`}
+          style={{ width: `${Math.round(level.probability * 100)}%` }}
+        />
+      </div>
+      <div className="text-[10px] text-muted-foreground">
+        Model confidence <span className="tnum text-foreground">{(level.probability * 100).toFixed(0)}%</span> · {level.source}
+      </div>
+    </div>
+  );
+}
+
+function OiChart({ outcome }: { outcome: AnalysisOutcome }) {
+  const close = outcome.viz.close;
+  const data = outcome.viz.strikes
+    .filter((s) => Math.abs(s.strike - close) / close < 0.025 && s.strike % (close > 30000 ? 200 : close > 10000 ? 100 : 50) === 0 || Math.abs(s.strike - close) / close < 0.004)
+    .map((s) => ({
+      strike: s.strike,
+      'Call OI': Math.round(s.ceOi / 1000) / 100,
+      'Put OI': Math.round(s.peOi / 1000) / 100,
+    }));
+  return (
+    <div className="h-56 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid strokeDasharray="2 4" stroke="hsl(160 6% 15%)" vertical={false} />
+          <XAxis dataKey="strike" tick={{ fontSize: 10, fill: 'hsl(0 0% 56%)' }} tickFormatter={(v: number) => v.toLocaleString('en-IN')} />
+          <YAxis tick={{ fontSize: 10, fill: 'hsl(0 0% 56%)' }} width={44} />
+          <Tooltip
+            contentStyle={{ background: 'hsl(160 9% 6%)', border: '1px solid hsl(160 6% 15%)', fontSize: 12 }}
+            formatter={(v: number) => [`${(v * 100).toLocaleString('en-IN')}k`, '']}
+          />
+          <Legend wrapperStyle={{ fontSize: 11 }} />
+          <ReferenceLine x={Math.round(close)} stroke="hsl(217 100% 59%)" strokeDasharray="4 3" />
+          <Bar dataKey="Call OI" fill="#fb2c36" opacity={0.85} />
+          <Bar dataKey="Put OI" fill="#00bb7f" opacity={0.85} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: 'up' | 'down' }) {
+  return (
+    <div className="space-y-0.5">
+      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
+      <div className={`tnum text-sm font-medium ${tone === 'up' ? 'text-emerald-500' : tone === 'down' ? 'text-red-400' : ''}`}>{value}</div>
+    </div>
+  );
+}
+
+function ReportView({ report }: { report: LevelReport }) {
+  const dr = report.dayRange;
+  const chg = dr.prevClose > 0 ? ((report.close - dr.prevClose) / dr.prevClose) * 100 : 0;
+  const levels = report.levels;
+  const r2 = levels.filter((l) => l.side === 'R').sort((a, b) => b.level - a.level)[0];
+  const r1 = levels.filter((l) => l.side === 'R').sort((a, b) => a.level - b.level)[0];
+  const s1 = levels.filter((l) => l.side === 'S').sort((a, b) => b.level - a.level)[0];
+  const s2 = levels.filter((l) => l.side === 'S').sort((a, b) => a.level - b.level)[0];
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Stat label="Reference close" value={fmtNum(report.close)} />
+        <Stat label="Day change" value={`${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`} tone={chg >= 0 ? 'up' : 'down'} />
+        <Stat label="Day range" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
+        <Stat label="Expiry used" value={fmtDate(report.expiry)} />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {r2 && <LevelCard level={r2} close={report.close} big={false} />}
+        {r1 && <LevelCard level={r1} close={report.close} big />}
+        {s1 && <LevelCard level={s1} close={report.close} big />}
+        {s2 && <LevelCard level={s2} close={report.close} big={false} />}
+      </div>
+      <p className="text-xs text-muted-foreground leading-relaxed">{report.snapshotNote}</p>
+      <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+        {levels.slice().sort((a, b) => b.level - a.level).map((l) => (
+          <span key={`${l.side}${l.rank}`} className="rounded border border-border px-2 py-1">
+            {l.side}{l.rank} reasons: {l.reasons.join(' · ')}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ResultsPanel({ outcome }: Props) {
+  if (!outcome) {
+    return (
+      <Card className="h-full min-h-[420px] flex flex-col">
+        <CardHeader>
+          <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+            Levels for next trading day
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex-1 flex items-center justify-center">
+          <div className="text-center space-y-2 max-w-sm">
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Pick a trading date and instrument on the left, download the official NSE report,
+              then press <span className="text-foreground font-medium">Generate S/R levels</span>.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Levels are derived from NSE open-interest walls, fresh writing, volume hotspots,
+              max pain and traded extremes — never from pivot-point formulas.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const report = outcome.report;
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
+          <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+            {report.symbol} · levels for {fmtDate(report.forDate)}
+          </CardTitle>
+          <Badge variant="outline" className="tnum font-normal">
+            {outcome.fetchedVia.fromCache ? 'data: local copy' : `data: NSE via ${outcome.fetchedVia.proxy}`}
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          <ReportView report={report} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+            Open-interest profile near close (thousands of contracts)
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <OiChart outcome={outcome} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+            All candidate levels scored by the model
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-muted-foreground border-b border-border">
+                  <th className="py-1.5 pr-4 font-medium">Level</th>
+                  <th className="py-1.5 pr-4 font-medium">Side</th>
+                  <th className="py-1.5 pr-4 font-medium">Confidence</th>
+                  <th className="py-1.5 pr-4 font-medium">Pattern source</th>
+                  <th className="py-1.5 font-medium">Picked</th>
+                </tr>
+              </thead>
+              <tbody>
+                {outcome.candidates
+                  .slice()
+                  .sort((a, b) => b.level - a.level)
+                  .map((c, i) => {
+                    const picked = report.levels.some((l) => l.side === c.side && l.level === c.level);
+                    return (
+                      <tr key={i} className="border-b border-border/50">
+                        <td className="py-1.5 pr-4 tnum">{fmtNum(c.level)}</td>
+                        <td className={`py-1.5 pr-4 ${c.side === 'S' ? 'text-emerald-500' : 'text-red-400'}`}>
+                          {c.side === 'S' ? 'Support' : 'Resistance'}
+                        </td>
+                        <td className="py-1.5 pr-4 tnum">{(c.probability * 100).toFixed(0)}%</td>
+                        <td className="py-1.5 pr-4 text-muted-foreground">{c.source}</td>
+                        <td className="py-1.5">{picked ? 'Yes' : <span className="text-muted-foreground">—</span>}</td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

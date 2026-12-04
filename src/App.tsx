@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Toaster, toast } from 'sonner';
+import { Activity } from 'lucide-react';
+import { ControlsPanel } from '@/components/ControlsPanel';
+import { ResultsPanel } from '@/components/ResultsPanel';
+import { LibraryPanel } from '@/components/LibraryPanel';
+import type { AnalysisOutcome } from '@/lib/pipeline';
+import { analyze, fetchDay } from '@/lib/pipeline';
+import { allExpiries } from '@/lib/levels';
+import { loadStoredModel, runBacktest } from '@/lib/backtest';
+import type { BacktestResult, DayData, StoredFile, StoredModel, StoredReport } from '@/types';
+import {
+  deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
+  listDownloadedFiles, listGeneratedReports, storageUsage,
+} from '@/lib/storage';
+import { fmtDate } from '@/lib/nse';
+
+function latestWeekday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1); // yesterday by default (yesterday's data is always published)
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export default function App() {
+  const [symbol, setSymbol] = useState('NIFTY');
+  const [tradeDate, setTradeDate] = useState(latestWeekday);
+  const [loadedDay, setLoadedDay] = useState<DayData | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+  const [dataInfo, setDataInfo] = useState('');
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [expiry, setExpiry] = useState<string | null>(null);
+  const [expiryTouched, setExpiryTouched] = useState(false);
+  const [outcome, setOutcome] = useState<AnalysisOutcome | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  const [files, setFiles] = useState<StoredFile[]>([]);
+  const [reports, setReports] = useState<StoredReport[]>([]);
+  const [usage, setUsage] = useState(0);
+  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel());
+
+  const [windowDays, setWindowDays] = useState(60);
+  const [btRunning, setBtRunning] = useState(false);
+  const [btMessage, setBtMessage] = useState('');
+  const [btProgress, setBtProgress] = useState(0);
+  const [btResult, setBtResult] = useState<BacktestResult | null>(null);
+  const [btError, setBtError] = useState<string | null>(null);
+
+  const refreshLibrary = useCallback(async () => {
+    const [f, r, u] = await Promise.all([listDownloadedFiles(), listGeneratedReports(), storageUsage()]);
+    setFiles(f);
+    setReports(r);
+    setUsage(u);
+  }, []);
+
+  useEffect(() => { refreshLibrary(); }, [refreshLibrary]);
+
+  const expiries = useMemo(
+    () => (loadedDay ? allExpiries(loadedDay, symbol, loadedDay.tradeDate) : []),
+    [loadedDay, symbol],
+  );
+
+  // auto-select nearest expiry whenever fresh expiries arrive, unless user overrode it
+  useEffect(() => {
+    if (expiries.length === 0) return;
+    if (!expiryTouched || !expiry || !expiries.includes(expiry)) {
+      setExpiry(expiries[0]);
+      setExpiryTouched(false);
+    }
+  }, [expiries, expiry, expiryTouched]);
+
+  const handleLoadData = async () => {
+    setLoadingData(true);
+    setStatusError(null);
+    try {
+      const res = await fetchDay(tradeDate);
+      setLoadedDay(res.day);
+      setDataInfo(
+        `Official NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
+        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`),
+      );
+      setOutcome(null);
+    } catch (e) {
+      setLoadedDay(null);
+      setDataInfo('');
+      setStatusError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingData(false);
+      refreshLibrary();
+    }
+  };
+
+  const handleAnalyze = async () => {
+    setAnalyzing(true);
+    setStatusError(null);
+    try {
+      const res = await analyze(symbol, tradeDate, expiryTouched ? expiry : null);
+      setOutcome(res);
+      toast.success(`Levels generated for ${res.report.forDate}`, {
+        description: `${res.report.symbol}: S1/R1 derived from ${res.candidates.length} data-driven candidates.`,
+      });
+    } catch (e) {
+      setStatusError(e instanceof Error ? e.message : String(e));
+      toast.error('Analysis failed', { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setAnalyzing(false);
+      refreshLibrary();
+    }
+  };
+
+  const handleRunBacktest = async () => {
+    setBtRunning(true);
+    setBtError(null);
+    setBtResult(null);
+    setBtProgress(0);
+    try {
+      const end = loadedDay ? loadedDay.tradeDate : tradeDate;
+      const result = await runBacktest(
+        symbol,
+        end,
+        windowDays,
+        async (d) => {
+          try { return (await fetchDay(d)).day; } catch { return null; }
+        },
+        (p) => {
+          if (p.phase === 'downloading') {
+            setBtProgress(Math.round((p.done / p.total) * 70));
+            setBtMessage(p.message);
+          } else {
+            setBtProgress(85);
+            setBtMessage(p.message);
+          }
+        },
+      );
+      setBtResult(result);
+      setBtProgress(100);
+      setModel(loadStoredModel());
+      toast.success(`Autonomous backtest complete — best model: ${result.chosenModel}`, {
+        description: `Test hit-rate ${(result.chosenTestAcc * 100).toFixed(1)}% on ${result.nSamples} samples.`,
+      });
+    } catch (e) {
+      setBtError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBtRunning(false);
+      refreshLibrary();
+    }
+  };
+
+  const handleSaveFile = async (f: StoredFile) => {
+    const blob = await getFileBlob(f.id);
+    if (blob) downloadBlob(f.name, blob);
+  };
+
+  return (
+    <div className="min-h-dvh bg-background text-foreground">
+      <header className="border-b border-border sticky top-0 z-10 bg-background/90 backdrop-blur">
+        <div className="max-w-[1600px] mx-auto px-4 h-12 flex items-center gap-3">
+          <Activity className="h-4 w-4 text-emerald-500" />
+          <h1 className="text-sm font-bold tracking-widest uppercase">NSE S/R Analyst</h1>
+          <span className="text-[10px] text-muted-foreground hidden sm:inline">
+            free · local · data-driven levels from official NSE reports
+          </span>
+          <div className="ml-auto flex items-center gap-2 text-[10px]">
+            <span className={`rounded border px-2 py-0.5 ${model ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
+              {model ? `ML: ${model.name}` : 'ML: not trained'}
+            </span>
+            <span className="rounded border border-border text-muted-foreground px-2 py-0.5 hidden md:inline">
+              {(usage / 1048576).toFixed(1)} MB local
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
+        <ControlsPanel
+          symbol={symbol}
+          setSymbol={(s) => { setSymbol(s); setOutcome(null); }}
+          tradeDate={tradeDate}
+          setTradeDate={(d) => { setTradeDate(d); setLoadedDay(null); setDataInfo(''); setOutcome(null); setExpiryTouched(false); }}
+          loadingData={loadingData}
+          dataLoaded={loadedDay !== null}
+          dataInfo={dataInfo}
+          expiries={expiries}
+          expiry={expiry}
+          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); }}
+          onLoadData={handleLoadData}
+          analyzing={analyzing}
+          canAnalyze={loadedDay !== null}
+          onAnalyze={handleAnalyze}
+          statusError={statusError}
+        />
+        <ResultsPanel outcome={outcome} />
+        <LibraryPanel
+          files={files}
+          reports={reports}
+          usageBytes={usage}
+          model={model}
+          btRunning={btRunning}
+          btMessage={btMessage}
+          btProgress={btProgress}
+          btResult={btResult}
+          btError={btError}
+          windowDays={windowDays}
+          setWindowDays={setWindowDays}
+          symbol={symbol}
+          onRunBacktest={handleRunBacktest}
+          onRefresh={refreshLibrary}
+          onSaveFile={handleSaveFile}
+          onDeleteFile={async (id) => { await deleteDownloadedFile(id); refreshLibrary(); }}
+          onDownloadReport={(r, kind) =>
+            kind === 'txt'
+              ? downloadText(r.name, r.content)
+              : downloadText(r.name.replace(/\.txt$/, '.csv'), r.csv, 'text/csv')
+          }
+          onDeleteReport={async (id) => { await deleteGeneratedReport(id); refreshLibrary(); }}
+        />
+      </main>
+
+      <footer className="max-w-[1600px] mx-auto px-4 pb-6 text-[10px] text-muted-foreground leading-relaxed">
+        Levels are statistical estimates derived from NSE bhavcopy data (OI walls, fresh writing,
+        volume hotspots, max pain, traded extremes) and are not investment advice. Data source:
+        National Stock Exchange of India free archives. Selected trading date: {fmtDate(tradeDate)}.
+      </footer>
+      <Toaster theme="dark" position="bottom-right" />
+    </div>
+  );
+}
