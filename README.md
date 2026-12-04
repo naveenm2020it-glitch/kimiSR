@@ -51,7 +51,7 @@ The frontend is a **free Render Static Site**. A separate **free Render web serv
 
 - Frontend: branch `main`, build `npm ci && npm run build`, publish directory `dist`.
 - Download relay: branch `main`, build `npm ci`, start `node server/nse-relay.mjs`.
-- The relay allows requests only from the live app and local development origins; it is not a general-purpose URL proxy.
+- The relay's browser CORS allowlist is limited to the live app and local test/development origins; it exposes only a fixed NSE archive route and is not a general-purpose URL proxy.
 - Render free web services spin down after 15 minutes without traffic, so the first download after idle may take longer while the relay wakes. This is a hosting limitation, not a change in NSE data.
 - Both services automatically deploy when their configured branch receives a commit.
 
