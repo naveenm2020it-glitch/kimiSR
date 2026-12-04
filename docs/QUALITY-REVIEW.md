@@ -1,7 +1,7 @@
 # KimiSR quality review and handover
 
 Review date: 4 December 2026  
-Verified code revision: `647856541a2a7e12ac0a0220480268d81c30694d`  
+Verified code revision: `5714e6e3f317eec05936bb344a8fe79c7c02cd87`  
 Working branch: `fix/quant-data-backtest-correctness`  
 Pull request: [#1 – Fix NSE data handling and backtest validation](https://github.com/naveenm2020it-glitch/kimiSR/pull/1)
 
@@ -22,7 +22,7 @@ Pull request: [#1 – Fix NSE data handling and backtest validation](https://git
 
 ## Automated verification
 
-Pull-request quality workflow passed for code revision `647856541a2a7e12ac0a0220480268d81c30694d` (the workflow regenerates and tests the patched lockfile before `npm ci`):
+Pull-request quality workflow passed for code revision `5714e6e3f317eec05936bb344a8fe79c7c02cd87` (the workflow regenerates and tests the patched lockfile before `npm ci`):
 
 | Check | Result |
 |---|---|
@@ -53,7 +53,7 @@ The full and production dependency audits both report zero vulnerabilities after
 ## Known limitations
 
 - A live download from the official NSE archive through the free public CORS proxies remains unverified. Chromium live-smoke run [#47312021614](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47312021614) failed before parsing: `proxy.cors.dev` returned HTTP 520, AllOrigins returned HTTP 408, and CodeTabs failed at fetch. The live smoke workflow is now manually dispatched so intermittent third-party proxy failures do not make the normal PR quality gate red. Manual ZIP import, local cache reload and analysis pass synthetic browser tests; verify a real NSE ZIP download/import on an actual device before relying on automatic retrieval.
-- The embedded holiday/special-session calendar covers 2026 only. Other years are deliberately rejected until their official F&O calendar is added.
+- The embedded holiday/special-session calendar covers 2026 only. On 4 December 2026, the official NSE holiday page showed the 2026 holiday schedule and I found no authoritative 2027 F&O holiday circular. Do not infer 2027 closures from weekdays or secondary calendars; unsupported years remain deliberately rejected until NSE publishes the official F&O calendar. See [NSE holiday page](https://www.nseindia.in/resources/exchange-communication-holidays) and [2026 F&O circular NSE/FAOP/71777](https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf).
 - Futures OHLC basis adjustment is only a proxy for underlying index OHLC. Daily bars cannot establish intraday rejection, seller identity, execution quality or profitability.
 - Model proxy-label accuracy is not a calibrated probability or evidence of trading profitability.
 - Mobile verification is a 375px browser viewport test, not physical-device testing across Android/iOS browsers.
