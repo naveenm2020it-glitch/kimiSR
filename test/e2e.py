@@ -1,36 +1,84 @@
 #!/usr/bin/env python3
 """E2E browser test: serves dist/, stubs the free CORS proxies with synthetic
 NSE bhavcopy data, and drives the whole user flow."""
+import calendar
+import io
 import re
 import subprocess
 import sys
-import time
+import zipfile
+from datetime import date, timedelta
 from playwright.sync_api import sync_playwright
 
 PORT = 8734
 BASE = f"http://localhost:{PORT}"
 
 
+def next_tuesday(day: date) -> date:
+    return day + timedelta(days=(1 - day.weekday()) % 7)
+
+
+def last_tuesday(year: int, month: int) -> date:
+    last_day = date(year, month, calendar.monthrange(year, month)[1])
+    return last_day - timedelta(days=(last_day.weekday() - 1) % 7)
+
+
+def next_monthly_expiry(day: date) -> date:
+    expiry = last_tuesday(day.year, day.month)
+    if expiry >= day:
+        return expiry
+    year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
+    return last_tuesday(year, month)
+
+
 def synth_csv(ymd: str) -> str:
-    y, m, d = int(ymd[:4]), int(ymd[4:6]), int(ymd[6:8])
-    base = 26000 + ((y * 372 + m * 31 + d) % 12) * 50
+    trade_day = date.fromisoformat(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}")
+    iso = trade_day.isoformat()
+    base = 26000 + ((trade_day.year * 372 + trade_day.month * 31 + trade_day.day) % 12) * 50
     prev = base - 60
-    rows = ["TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal"]
-    expiry = f"{y}-{m:02d}-{(d // 7) * 7 + 7:02d}"
-    rows.append(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}|FO|NSE|IDF|1|NIFTY|{expiry}|0|XX|{prev}|{base+40}|{base-50}|{base}|{base}|{prev}|120000|6000|220000|1100000")
-    for k in range(base - 500, base + 501, 50):
-        dist = abs(k - base)
-        ce_oi = max(500, 150000 - dist * 260 + (30000 if k % 100 == 0 else 0))
-        pe_oi = max(500, 140000 - dist * 240 + (26000 if k % 100 == 50 else 0))
-        ce_chg = (14000 if k % 100 == 0 else -4000) + (base - k) // 8
-        pe_chg = (13000 if k % 100 == 50 else -3500) + (k - base) // 8
+    option_expiry = next_tuesday(trade_day).isoformat()
+    future_expiry = next_monthly_expiry(trade_day).isoformat()
+    header = (
+        "BizDt|Sgmt|Src|FinInstrmTp|FinInstrmId|ISIN|TckrSymb|XpryDt|"
+        "FininstrmActlXpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|"
+        "LwPric|ClsPric|LastPric|PrvsClsgPric|UndrlygPric|SttlmPric|"
+        "OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd|"
+        "SsnId|NewBrdLotQty|Rmks|Rsvd1|Rsvd2|Rsvd3|Rsvd4"
+    )
+    rows = [header]
+    # Futures close is 20 points above the underlying; all OHLC values are valid.
+    rows.append("|".join(map(str, [
+        iso, "FO", "NSE", "IDF", 1, "", "NIFTY", future_expiry, future_expiry,
+        0, "XX", "NIFTY FUT", base + 10, base + 60, base - 30, base + 20,
+        base + 20, prev, base, base + 20, 120000, 6000, 220000, 1100000,
+        1000, "1", 25, "", "", "", "", "",
+    ])))
+    for strike in range(base - 500, base + 501, 50):
+        dist = abs(strike - base)
+        ce_oi = max(500, 150000 - dist * 260 + (40000 if strike % 100 == 0 else 0))
+        pe_oi = max(500, 140000 - dist * 240 + (35000 if strike % 100 == 50 else 0))
+        ce_chg = (15000 if strike % 100 == 0 else -4000) + (base - strike) // 8
+        pe_chg = (14000 if strike % 100 == 50 else -3500) + (strike - base) // 8
         ce_vol = max(300, 70000 - dist * 90)
         pe_vol = max(300, 65000 - dist * 85)
-        iso = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
-        rows.append(f"{iso}|FO|NSE|IDO|2|NIFTY|{expiry}|{k}|CE|10|20|5|12|12|11|{ce_oi}|{ce_chg}|{ce_vol}|50000")
-        rows.append(f"{iso}|FO|NSE|IDO|3|NIFTY|{expiry}|{k}|PE|10|20|5|12|12|11|{pe_oi}|{pe_chg}|{pe_vol}|50000")
-    return "\n".join(rows)
+        for opt_type, oi, oi_change, volume in (
+            ("CE", ce_oi, ce_chg, ce_vol),
+            ("PE", pe_oi, pe_chg, pe_vol),
+        ):
+            rows.append("|".join(map(str, [
+                iso, "FO", "NSE", "IDO", 2 if opt_type == "CE" else 3, "",
+                "NIFTY", option_expiry, option_expiry, strike, opt_type,
+                f"NIFTY {strike} {opt_type}", 10, 20, 5, 12, 12, 11, base, 12,
+                oi, oi_change, volume, 50000, 400, "1", 25, "", "", "", "", "",
+            ])))
+    return "\\n".join(rows)
 
+
+def synth_zip(ymd: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("BhavCopy.csv", synth_csv(ymd))
+    return buffer.getvalue()
 
 def main():
     server = subprocess.Popen(
@@ -50,7 +98,7 @@ def main():
                 if any(h in url for h in ("corsproxy.io", "allorigins", "codetabs")):
                     m = re.search(r"BhavCopy_NSE_FO_0_0_0_(\d{8})", url)
                     if m:
-                        return route.fulfill(status=200, content_type="text/plain", body=synth_csv(m.group(1)))
+                        return route.fulfill(status=200, content_type="application/zip", body=synth_zip(m.group(1)))
                     return route.fulfill(status=404, body="not found")
                 return route.continue_()
 
@@ -80,7 +128,7 @@ def main():
             # Model & backtest tab: run short autonomous backtest (30 days)
             page.get_by_role("tab", name="Model").click()
             page.locator("select").nth(2).select_option("30")
-            page.get_by_role("button", name="Run backtest").click()
+            page.get_by_role("button", name=re.compile("Run backtest")).click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
             page.wait_for_selector("td:has-text('Logistic regression')", timeout=60000)
             assert page.locator("text=SELECTED").count() >= 1 or page.locator("text=selected").count() >= 1, "no validation-selected model shown"
