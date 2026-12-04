@@ -36,7 +36,8 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   let sourceUrl = urls[0];
   let lastError = 'all official URL variants failed';
   for (const url of urls) {
-    const attempt = await fetchViaProxies(url);
+    const validationName = reportFileName(dateISO, true);
+    const attempt = await fetchViaProxies(url, async (bytes) => { await parseBhavcopy(bytes, validationName, dateISO); });
     if (attempt.ok && attempt.bytes) {
       outcome = attempt;
       sourceUrl = url;
