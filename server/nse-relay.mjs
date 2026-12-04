@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
-const ARCHIVE_HOSTS = ['https://nsearchives.nseindia.com', 'https://archives.nseindia.com'];
+const ARCHIVE_HOSTS = ['https://archives.nseindia.com', 'https://nsearchives.nseindia.com'];
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_ORIGINS = [
