@@ -85,6 +85,17 @@ async function main() {
   if (!painSnap || painSnap.maxPain !== 26200) throw new Error(`max-pain payout direction is wrong: ${painSnap?.maxPain}`);
 
 
+  const emptyOiSnapshot = {
+    ...snap,
+    strikes: snap.strikes.map((strike) => ({ ...strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 })),
+  };
+  const emptyOiCandidates = generateCandidates(emptyOiSnapshot);
+  if (emptyOiCandidates.some((c) => /OI wall|OI addition|volume hotspot/i.test(c.source))) {
+    throw new Error('zero-OI/zero-volume strikes must not create option-wall candidates');
+  }
+  const noOiDay = { ...d2.day, contracts: d2.day.contracts.map((c) => c.type === 'FUT' ? c : { ...c, oi: 0, oiChg: 0, volume: 0 }) };
+  if (buildSnapshot(noOiDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('snapshot accepted an option chain with no open interest');
+
   const cands = generateCandidates(snap);
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   if (cands.length < 4) throw new Error('too few candidates');
