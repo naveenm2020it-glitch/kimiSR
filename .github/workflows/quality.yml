@@ -20,6 +20,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Regenerate lockfile for reviewed dependency overrides
+        run: npm install --package-lock-only --ignore-scripts
       - name: Install Node dependencies
         run: npm ci
       - name: Dependency security audit
@@ -54,3 +56,10 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+      - name: Upload regenerated package lock for review
+        uses: actions/upload-artifact@v7
+        with:
+          name: kimiSR-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
