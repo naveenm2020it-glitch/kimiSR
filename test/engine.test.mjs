@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
@@ -113,8 +113,10 @@ async function main() {
   illiquidCells[15] = ''; illiquidCells[16] = '';
   rawRows[illiquid] = illiquidCells.join('|');
   const withNoTrade = await parseBhavcopy(new TextEncoder().encode(rawRows.join('\n')).buffer, 'illiquid.CSV', '2026-11-27');
-  if (!withNoTrade.day.contracts.some((c) => c.type === 'CE' && c.strike === Number(illiquidCells[9]) && c.oi > 0)) {
-    throw new Error('valid open interest without a traded price was discarded');
+  const noTradeRow = withNoTrade.day.contracts.find((c) => c.type === 'CE' && c.strike === Number(illiquidCells[9]));
+  if (!noTradeRow || noTradeRow.oi <= 0) throw new Error('valid open interest without a traded price was discarded');
+  if (![noTradeRow.open, noTradeRow.high, noTradeRow.low, noTradeRow.close].every(Number.isNaN)) {
+    throw new Error('missing no-trade prices were silently converted to zero');
   }
 
   const corruptRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
@@ -137,11 +139,29 @@ async function main() {
   catch (e) { missingOiRejected = String(e).includes('Invalid OI, OI change or volume'); }
   if (!missingOiRejected) throw new Error('missing OI row was silently dropped instead of rejecting incomplete data');
 
+  const unknownDerivativeRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const unknownDerivativeIndex = unknownDerivativeRows.findIndex((line) => line.split('|')[10] === 'CE');
+  const unknownDerivativeCells = unknownDerivativeRows[unknownDerivativeIndex].split('|');
+  unknownDerivativeCells[3] = 'NEWOPT';
+  unknownDerivativeCells[10] = 'XX';
+  unknownDerivativeRows[unknownDerivativeIndex] = unknownDerivativeCells.join('|');
+  let unknownDerivativeRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(unknownDerivativeRows.join('\n')).buffer, 'unknown-derivative.CSV', '2026-11-27'); }
+  catch (e) { unknownDerivativeRejected = String(e).includes('derivative-like contract row'); }
+  if (!unknownDerivativeRejected) throw new Error('unrecognised derivative-like row was silently ignored');
+
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
+  const partialUnderlyingDay = {
+    ...d2.day,
+    contracts: d2.day.contracts.map((c, i) => c.type === 'PE' && i === d2.day.contracts.findIndex((row) => row.type === 'PE') ? { ...c, underlying: null } : c),
+  };
+  const partialCoverage = underlyingPriceCoverage(partialUnderlyingDay, 'NIFTY');
+  if (partialCoverage.missing !== 1 || partialCoverage.valid !== partialCoverage.total - 1) throw new Error('partial UDiFF underlying coverage was not counted');
+  if (buildSnapshot(partialUnderlyingDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('snapshot accepted a partial option-row underlying close and silently used a median');
   const midcpCandidate = { level: 26025, side: 'S', source: 'MIDCPNIFTY strike-spacing test' };
   const midcpGrid = Array.from({ length: 9 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 25 }));
   const midcpFeature = extractFeatures(midcpCandidate, { ...snap, symbol: 'MIDCPNIFTY', strikes: midcpGrid }, [midcpCandidate]);
@@ -157,8 +177,8 @@ async function main() {
 
   const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
   const otherExpiry = [
-    { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1 },
-    { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1 },
+    { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
+    { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
     { ...futRow, expiry: '2026-12-31', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
   ];
   const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
@@ -236,6 +256,10 @@ async function main() {
 
   // dataset builder over 3 days (tiny — just check it runs and shapes are right)
   const ds = buildDataset([d1.day, d2.day, d3.day], 'NIFTY');
+  const partialDs = buildDataset([d1.day, partialUnderlyingDay, d3.day], 'NIFTY');
+  if (!partialDs.excludedSessions.some((item) => item.reason.includes('Incomplete UDiFF underlying-price coverage'))) {
+    throw new Error('backtest did not record partial underlying-price coverage as an explicit exclusion');
+  }
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
   if (ds.X[0].length !== 13) throw new Error('feature width mismatch');
