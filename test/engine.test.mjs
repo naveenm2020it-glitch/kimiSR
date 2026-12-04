@@ -36,6 +36,17 @@ async function main() {
   console.log('parsed rows:', d1.day.contracts.length, d2.day.contracts.length, d3.day.contracts.length);
   if (d1.day.contracts.length !== 35) throw new Error('row count mismatch');
 
+  const rawRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\\n');
+  const illiquid = rawRows.findIndex((line) => line.split('|')[10] === 'CE');
+  const illiquidCells = rawRows[illiquid].split('|');
+  illiquidCells[12] = ''; illiquidCells[13] = ''; illiquidCells[14] = '';
+  illiquidCells[15] = ''; illiquidCells[16] = '';
+  rawRows[illiquid] = illiquidCells.join('|');
+  const withNoTrade = await parseBhavcopy(new TextEncoder().encode(rawRows.join('\\n')).buffer, 'illiquid.CSV', '2026-11-27');
+  if (!withNoTrade.day.contracts.some((c) => c.type === 'CE' && c.strike === Number(illiquidCells[9]) && c.oi > 0)) {
+    throw new Error('valid open interest without a traded price was discarded');
+  }
+
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
   console.log('close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
