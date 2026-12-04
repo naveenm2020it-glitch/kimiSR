@@ -31,26 +31,26 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
   return openDb().then((db) => new Promise<T>((resolve, reject) => {
     const t = db.transaction(store, mode);
     const req = fn(t.objectStore(store));
-    let result: T;
+    let result: T | undefined;
     req.onsuccess = () => { result = req.result; };
     req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
-    t.oncomplete = () => { db.close(); resolve(result); };
+    t.oncomplete = () => { db.close(); resolve(result as T); };
     t.onerror = () => { db.close(); reject(t.error ?? new Error('IndexedDB transaction failed')); };
     t.onabort = () => { db.close(); reject(t.error ?? new Error('IndexedDB transaction aborted')); };
   }));
 }
 
-function writeDownloadedFile(meta: StoredFile, blob: Blob, remove = false): Promise<void> {
+function writeDownloadedFile(meta: StoredFile | null, id: string, blob: Blob | null): Promise<void> {
   return openDb().then((db) => new Promise<void>((resolve, reject) => {
     const t = db.transaction(['files', 'blobs'], 'readwrite');
     const files = t.objectStore('files');
     const blobs = t.objectStore('blobs');
-    if (remove) {
-      files.delete(meta.id);
-      blobs.delete(meta.id);
+    if (!meta || !blob) {
+      files.delete(id);
+      blobs.delete(id);
     } else {
       files.put(meta);
-      blobs.put({ id: meta.id, blob });
+      blobs.put({ id, blob });
     }
     t.oncomplete = () => { db.close(); resolve(); };
     t.onerror = () => { db.close(); reject(t.error ?? new Error('IndexedDB transaction failed')); };
@@ -59,7 +59,7 @@ function writeDownloadedFile(meta: StoredFile, blob: Blob, remove = false): Prom
 }
 
 export async function saveDownloadedFile(meta: StoredFile, blob: Blob): Promise<void> {
-  await writeDownloadedFile(meta, blob);
+  await writeDownloadedFile(meta, meta.id, blob);
 }
 
 export async function listDownloadedFiles(): Promise<StoredFile[]> {
@@ -73,7 +73,7 @@ export async function getFileBlob(id: string): Promise<Blob | null> {
 }
 
 export async function deleteDownloadedFile(id: string): Promise<void> {
-  await writeDownloadedFile({ id, name: '', dateISO: '', kind: 'bhavcopy', size: 0, savedAt: 0, url: '' }, new Blob(), true);
+  await writeDownloadedFile(null, id, null);
 }
 
 export async function findFileByDate(dateISO: string): Promise<StoredFile | null> {
