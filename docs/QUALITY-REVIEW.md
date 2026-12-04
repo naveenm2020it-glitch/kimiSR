@@ -34,8 +34,8 @@ Pull-request quality workflow passed for code revision `2397408bc9e23e064a45ee31
 | Playwright browser end-to-end test | Passed |
 | Production build artifact upload | Passed |
 
-Quality workflow: [Pull-request run #47310170068](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310170068)  
-GitHub Pages PR build: [Run #47310170265](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310170265). The build and Pages artifact upload passed; deployment was skipped because this change is still an unmerged PR.
+Quality workflow: [Pull-request run #47310503214](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310503214)  
+GitHub Pages PR build: [Run #47310503227](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310503227). The build and Pages artifact upload passed; deployment was skipped because this change is still an unmerged PR.
 
 Regression tests cover UDiFF parsing, legacy and blank-field futures rows, ZIP and corrupt-proxy fallback, valid no-trade OI, negative OI rejection, duplicate contract rejection, mixed-session file rejection, real calendar-date validation, option-expiry isolation, max-pain direction, incomplete option chains, same-side OI/volume, futures/underlying basis adjustment, 2026 F&O holidays, the Muhurat special session, rejection of unsupported calendar years, missing-session gaps, Tuesday expiry fixtures, MIDCPNIFTY/FINNIFTY strike intervals, nearest-candidate symmetry, train/validation/test purging, full-window download requirements, future/stale model rejection, malformed stored models, ridge all-positive/all-negative threshold calibration and final model refitting.
 
@@ -47,11 +47,11 @@ Artifact expiry: 3 January 2027.
 
 ## Dependency security
 
-The full and production dependency audits both report zero vulnerabilities after overriding only Workbox's transitive `glob` dependency to patched `14.0.7`; the regenerated lockfile resolves `minimatch` to patched `11.0.10`. `vite-plugin-pwa` was not downgraded.
+The full and production dependency audits both report zero vulnerabilities after overriding only Workbox's transitive `glob` dependency to patched `14.0.7`; the regenerated lockfile resolves `minimatch` to patched `11.0.10`. `vite-plugin-pwa` was not downgraded. The CI gate now fails on any vulnerability severity, including moderate and low findings.
 
 ## Known limitations
 
-- A live download from the official NSE archive through the free public CORS proxies remains unverified. The 4-Dec-2026 Chromium live-smoke attempt failed at network fetch (`Failed to fetch`) before parsing; the corrupt-proxy browser test uses synthetic UDiFF data and verifies fallback mechanics, not real NSE reachability.
+- A live download from the official NSE archive through the free public CORS proxies remains unverified. Chromium live-smoke run [#47310503569](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310503569) failed at network fetch (`Failed to fetch`) before parsing; the corrupt-proxy browser test uses synthetic UDiFF data and verifies fallback mechanics, not real NSE reachability.
 - The embedded holiday/special-session calendar covers 2026 only. Other years are deliberately rejected until their official F&O calendar is added.
 - Futures OHLC basis adjustment is only a proxy for underlying index OHLC. Daily bars cannot establish intraday rejection, seller identity, execution quality or profitability.
 - Model proxy-label accuracy is not a calibrated probability or evidence of trading profitability.
