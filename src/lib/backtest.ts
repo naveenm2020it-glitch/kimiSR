@@ -97,15 +97,20 @@ export async function runBacktest(
   windowDays: number,
   provideDay: DayProvider,
   onProgress: (p: BacktestProgress) => void,
+  isCurrent: () => boolean = () => true,
 ): Promise<BacktestResult> {
+  const ensureCurrent = () => { if (!isCurrent()) throw new Error('Backtest cancelled because its selected index or settings changed.'); };
+  ensureCurrent();
   const dates = recentWeekdays(endDateISO, windowDays + 12);
   const days: DayData[] = [];
   let failures = 0;
   for (let i = 0; i < dates.length; i++) {
+    ensureCurrent();
     const d = dates[i];
     onProgress({ phase: 'downloading', done: i + 1, total: dates.length, message: `Fetching ${d}` });
     try {
       const day = await provideDay(d);
+      ensureCurrent();
       if (day) days.push(day);
       else failures++;
     } catch {
@@ -120,6 +125,7 @@ export async function runBacktest(
     throw new Error(`Only ${days.length} usable trading days fetched (need at least 20). Check your connection and try again.`);
   }
 
+  ensureCurrent();
   onProgress({ phase: 'training', done: 0, total: 1, message: 'Building labelled dataset…' });
   const ds = buildDataset(days, symbol);
   if (ds.X.length < 40) {
@@ -164,6 +170,7 @@ export async function runBacktest(
   const rowsOut: ModelComparisonRow[] = [];
   const fitted: { name: string; params: unknown }[] = [];
   for (const m of makeModels()) {
+    ensureCurrent();
     m.fit(Xtr, ytr);
     const trainAcc = accuracy(m, Xtr, ytr);
     const valAcc = accuracy(m, Xva, yva);
@@ -198,6 +205,7 @@ export async function runBacktest(
     nSamples: Xtr.length,
     trainedAt: Date.now(),
   };
+  ensureCurrent();
   try {
     localStorage.setItem(modelKey(symbol), JSON.stringify(stored));
   } catch {
