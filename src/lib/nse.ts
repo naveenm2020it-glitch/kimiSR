@@ -32,11 +32,13 @@ export interface FetchOutcome {
 
 const TIMEOUT_MS = 45000;
 
-async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
+async function fetchResourceWithTimeout(url: string, ms: number): Promise<{ response: Response; bytes: ArrayBuffer }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    return await fetch(url, { cache: 'no-store', signal: controller.signal });
+    const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    const bytes = response.ok ? await response.arrayBuffer() : new ArrayBuffer(0);
+    return { response, bytes };
   } finally {
     clearTimeout(timer);
   }
@@ -54,9 +56,8 @@ export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
   let lastErr = 'all proxies failed';
   for (const t of targets) {
     try {
-      const res = await fetchWithTimeout(t.full, TIMEOUT_MS);
+      const { response: res, bytes: buf } = await fetchResourceWithTimeout(t.full, TIMEOUT_MS);
       if (!res.ok) { lastErr = `HTTP ${res.status} via ${t.via}`; continue; }
-      const buf = await res.arrayBuffer();
       if (buf.byteLength < 500) { lastErr = `empty/too-small reply via ${t.via}`; continue; }
       // A proxy error page can also be >500 bytes; check zip magic or text header.
       const head = new Uint8Array(buf.slice(0, 4));
