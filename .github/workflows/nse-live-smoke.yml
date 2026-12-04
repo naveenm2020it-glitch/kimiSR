@@ -1,17 +1,11 @@
 name: NSE live archive smoke test
 
 on:
-  push:
-    branches: ["fix/quant-data-backtest-correctness"]
   pull_request:
     branches: ["main"]
 
 permissions:
   contents: read
-
-concurrency:
-  group: nse-live-smoke-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   nse-live-smoke:
