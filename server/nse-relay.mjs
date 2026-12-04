@@ -9,6 +9,7 @@ const DEFAULT_ORIGINS = [
   'https://kimi-sr-analyst.onrender.com',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
+  'http://127.0.0.1:8735',
 ];
 
 function parseDate(date) {
