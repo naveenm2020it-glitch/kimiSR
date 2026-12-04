@@ -7,7 +7,7 @@ import { buildSnapshot, extractFeatures, generateCandidates } from './levels';
 import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
-  findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
+  deleteDownloadedFile, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
 
 export interface FetchDayResult {
@@ -22,8 +22,13 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   if (cached) {
     const blob = await getFileBlob(cached.id);
     if (blob) {
-      const { day } = await parseBhavcopy(await blob.arrayBuffer(), cached.name, dateISO);
-      return { day, fromCache: true, proxy: 'local storage' };
+      try {
+        const { day } = await parseBhavcopy(await blob.arrayBuffer(), cached.name, dateISO);
+        return { day, fromCache: true, proxy: 'local storage' };
+      } catch {
+        // A corrupt or obsolete local copy must not block a fresh NSE download.
+        try { await deleteDownloadedFile(cached.id); } catch { /* the fresh write below can still replace it */ }
+      }
     }
   }
   const urls = foBhavcopyUrls(dateISO);
