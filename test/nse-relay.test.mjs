@@ -11,14 +11,14 @@ assert.throws(() => nseArchiveUrl('2026-02-31'), /valid calendar date/);
 const hostCalls = [];
 const fakeFetch = async (url) => {
   hostCalls.push(String(url));
-  if (String(url).startsWith('https://nsearchives.nseindia.com')) {
+  if (String(url).startsWith('https://archives.nseindia.com')) {
     return new Response('not found', { status: 404 });
   }
   return new Response(zip, { status: 200, headers: { 'content-type': 'application/zip' } });
 };
 const archive = await fetchNseArchive('2026-12-03', fakeFetch);
 assert.equal(archive.bytes.byteLength, 1024);
-assert.equal(archive.source, 'https://archives.nseindia.com');
+assert.equal(archive.source, 'https://nsearchives.nseindia.com');
 assert.equal(hostCalls.length, 2);
 
 const invalidFetch = async () => new Response('<html>blocked</html>', { status: 200 });
