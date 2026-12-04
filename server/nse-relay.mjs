@@ -38,6 +38,7 @@ function wait(ms) {
 export async function fetchNseArchive(date, fetchImpl = fetch) {
   parseDate(date);
   const failures = [];
+  let notFoundHosts = 0;
   for (const host of ARCHIVE_HOSTS) {
     const url = nseArchiveUrl(date, host);
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -59,6 +60,7 @@ export async function fetchNseArchive(date, fetchImpl = fetch) {
         });
         if (!response.ok) {
           failures.push(host + ' returned HTTP ' + response.status);
+          if (response.status === 404 || response.status === 410) notFoundHosts++;
           if (response.status === 404 || response.status === 403 || response.status === 410) break;
           if (attempt < 2) await wait(500);
           continue;
@@ -78,9 +80,8 @@ export async function fetchNseArchive(date, fetchImpl = fetch) {
       }
     }
   }
-  const missing = failures.some((failure) => failure.includes('HTTP 404'));
   const error = new Error(failures.join('; ') || 'No NSE archive host responded.');
-  error.code = missing ? 'NSE_ARCHIVE_NOT_FOUND' : 'NSE_UPSTREAM_UNAVAILABLE';
+  error.code = notFoundHosts === ARCHIVE_HOSTS.length ? 'NSE_ARCHIVE_NOT_FOUND' : 'NSE_UPSTREAM_UNAVAILABLE';
   error.details = failures;
   throw error;
 }
@@ -138,8 +139,12 @@ export function createNseRelayServer(options = {}) {
 
     try {
       let archive = cache.get(date);
-      if (!archive || Date.now() - archive.fetchedAt > CACHE_TTL_MS) {
+      if (archive && Date.now() - archive.fetchedAt > CACHE_TTL_MS) {
+        cacheBytes -= archive.bytes.byteLength;
         cache.delete(date);
+        archive = null;
+      }
+      if (!archive) {
         let pending = inFlight.get(date);
         if (!pending) {
           pending = fetchNseArchive(date, fetchImpl);
