@@ -24,6 +24,7 @@ export interface DayData {
   tradeDate: string; // ISO yyyy-mm-dd (verified from inside the file)
   sourceName: string; // file name it was parsed from
   contracts: ContractRow[];
+  ignoredNonDerivativeRows?: number; // parser-counted rows excluded because they are not recognised as derivatives
 }
 
 export interface StrikeData {
