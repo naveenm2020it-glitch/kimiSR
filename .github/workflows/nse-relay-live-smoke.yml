@@ -1,0 +1,62 @@
+name: NSE relay live smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nse-relay-live-smoke.yml'
+      - 'server/nse-relay.mjs'
+      - 'src/lib/nse.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  live-relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check deployed relay and a real NSE UDiFF ZIP
+        env:
+          RELAY_URL: https://kimi-sr-nse-relay.onrender.com
+          TRADE_DATE: 2026-12-03
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.RELAY_URL;
+          const date = process.env.TRADE_DATE;
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+          const health = await fetch(base + '/healthz', { signal: AbortSignal.timeout(90000) });
+          if (!health.ok) throw new Error('Relay health check returned HTTP ' + health.status);
+          const healthJson = await health.json();
+          if (healthJson.status !== 'ok' || healthJson.service !== 'nse-archive-relay') {
+            throw new Error('Unexpected relay health response: ' + JSON.stringify(healthJson));
+          }
+          console.log('Relay health: OK');
+
+          const url = base + '/api/nse/bhavcopy?date=' + encodeURIComponent(date);
+          let lastError = 'no response';
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+              const response = await fetch(url, { signal: AbortSignal.timeout(150000), cache: 'no-store' });
+              if (!response.ok) {
+                const body = (await response.text()).slice(0, 500);
+                throw new Error('HTTP ' + response.status + ': ' + body);
+              }
+              const bytes = new Uint8Array(await response.arrayBuffer());
+              const validZip = bytes.byteLength >= 512 &&
+                bytes[0] === 0x50 && bytes[1] === 0x4b &&
+                [0x03, 0x05, 0x07].includes(bytes[2]);
+              if (!validZip) throw new Error('Relay returned an invalid ZIP (' + bytes.byteLength + ' bytes)');
+              console.log('Real NSE archive retrieved: ' + date + ', ' + bytes.byteLength + ' bytes');
+              console.log('ZIP signature: ' + Array.from(bytes.slice(0, 4)).map((v) => v.toString(16).padStart(2, '0')).join(' '));
+              process.exit(0);
+            } catch (error) {
+              lastError = error instanceof Error ? error.message : String(error);
+              console.log('Attempt ' + attempt + ' failed: ' + lastError);
+              if (attempt < 3) await sleep(2000);
+            }
+          }
+          throw new Error('Live NSE relay smoke test failed for ' + date + ': ' + lastError);
+          NODE
