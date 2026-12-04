@@ -223,7 +223,14 @@ export default function App() {
           btResult={btResult}
           btError={btError}
           windowDays={windowDays}
-          setWindowDays={setWindowDays}
+          setWindowDays={(days) => {
+            if (days === windowDays) return;
+            setWindowDays(days);
+            backtestRequestRef.current++;
+            setBtRunning(false);
+            setBtResult(null);
+            setBtError(null);
+          }}
           symbol={symbol}
           onRunBacktest={handleRunBacktest}
           onRefresh={refreshLibrary}
