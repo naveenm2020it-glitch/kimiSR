@@ -118,7 +118,7 @@ export interface BacktestResult {
 }
 
 export interface StoredModel {
-  version: 7;
+  version: 8;
   symbol: string;
   name: string;
   params: unknown;
@@ -127,6 +127,11 @@ export interface StoredModel {
   trainAcc: number;
   testAcc: number;
   baseline: number;
+  validationAcc: number;
+  validationSamples: number;
+  validationSessions: number;
+  testSamples: number;
+  testSessions: number;
   hasEdge: boolean;
   nSamples: number;
   trainedAt: number;
