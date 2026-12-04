@@ -111,17 +111,18 @@ export interface BacktestResult {
   nDays: number;
   eligibleSessions: number;
   excludedSessions: { date: string; reason: string }[];
-  baseline: number; // majority-class hit rate
+  validationBaseline: number; // training-majority classifier accuracy on validation labels
+  testBaseline: number; // same fixed classifier accuracy on holdout labels
   rows: ModelComparisonRow[];
   chosenModel: string;
   chosenTestAcc: number;
-  hasEdge: boolean; // chosen model beats baseline meaningfully
+  hasEdge: boolean; // validation beats its out-of-sample majority-class baseline by the required margin
   finishedAt: number;
   daysUsed: string[];
 }
 
 export interface StoredModel {
-  version: 8;
+  version: 9;
   symbol: string;
   name: string;
   params: unknown;
@@ -129,7 +130,8 @@ export interface StoredModel {
   featureNames: string[];
   trainAcc: number;
   testAcc: number;
-  baseline: number;
+  validationBaseline: number;
+  testBaseline: number;
   validationAcc: number;
   validationSamples: number;
   validationSessions: number;
