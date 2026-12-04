@@ -238,6 +238,23 @@ export const FEATURE_NAMES = [
   'candidate rank on its side',
 ] as const;
 
+function integerGcd(a: number, b: number): number {
+  let left = Math.abs(a), right = Math.abs(b);
+  while (right) [left, right] = [right, left % right];
+  return left;
+}
+
+function strikeGridInterval(snap: MarketSnapshot): number {
+  const strikes = [...new Set(snap.strikes.map((s) => s.strike))].sort((a, b) => a - b);
+  let intervalHundredths = 0;
+  for (let i = 1; i < strikes.length; i++) {
+    const gap = Math.round((strikes[i] - strikes[i - 1]) * 100);
+    if (gap > 0) intervalHundredths = integerGcd(intervalHundredths, gap);
+  }
+  if (intervalHundredths > 0) return intervalHundredths / 100;
+  return snap.symbol === 'BANKNIFTY' ? 100 : snap.symbol === 'MIDCPNIFTY' ? 25 : 50;
+}
+
 /** Feature vector for one candidate on one day. CE and PE inputs stay separate. */
 export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Candidate[]): number[] {
   const close = snap.close;
@@ -259,8 +276,8 @@ export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Cand
   const dominance = strikeRow ? oiAt(strikeRow) / totOi : 0;
   const volShare = strikeRow ? volAt(strikeRow) / totVol : 0;
 
-  // Distance to the nearest round strike level (not distance to the half-step).
-  const step = snap.symbol === 'BANKNIFTY' ? 100 : snap.symbol === 'MIDCPNIFTY' ? 25 : 50;
+  // Derive the actual strike interval from this selected expiry (FINNIFTY intervals vary by month).
+  const step = strikeGridInterval(snap);
   const offset = ((cand.level % step) + step) % step;
   const roundProx = Math.max(0, 1 - Math.min(offset, step - offset) / (step / 2));
 
