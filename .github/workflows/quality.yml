@@ -23,11 +23,15 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
       - name: Apply non-breaking dependency security fixes
-        run: npm audit fix
+        run: npm audit fix || true
       - name: Dependency security audit
         run: |
           npm audit --json > /tmp/npm-audit.json || true
-          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync("/tmp/npm-audit.json","utf8"));console.log(JSON.stringify({summary:a.metadata?.vulnerabilities,advisories:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,direct:v.isDirect,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==="string"?x:{name:x.name,title:x.title,range:x.range,url:x.url})}))},null,2))'
+          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync("/tmp/npm-audit.json","utf8"));const v=a.metadata?.vulnerabilities||{};console.log(JSON.stringify({summary:v,advisories:Object.entries(a.vulnerabilities||{}).map(([name,x])=>({name,severity:x.severity,direct:x.isDirect,range:x.range,fixAvailable:x.fixAvailable}))},null,2));if((v.critical||0)>0||(v.high||0)>0)process.exit(1)'
+      - name: Production dependency security gate
+        run: |
+          npm audit --omit=dev --json > /tmp/npm-production-audit.json || true
+          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync("/tmp/npm-production-audit.json","utf8"));const v=a.metadata?.vulnerabilities||{};console.log(JSON.stringify(v,null,2));if((v.critical||0)>0||(v.high||0)>0)process.exit(1)'
       - name: Lint
         run: npm run lint
       - name: Engine and backtest tests
