@@ -83,7 +83,7 @@ def main():
             page.get_by_role("button", name="Run backtest").click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
             page.wait_for_selector("td:has-text('Logistic regression')", timeout=60000)
-            assert page.locator("text=best").count() >= 1, "no model chosen shown"
+            assert page.locator("text=SELECTED").count() >= 1 or page.locator("text=selected").count() >= 1, "no validation-selected model shown"
             page.screenshot(path="/tmp/e2e_backtest.png")
             print("backtest finished, model comparison shown")
 
