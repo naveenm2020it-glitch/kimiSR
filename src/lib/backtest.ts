@@ -39,9 +39,12 @@ export function buildDataset(days: DayData[], symbol: string): Dataset {
     const day = sorted[i];
     const snap = buildSnapshot(day, sorted[i - 1], sorted[i + 1], symbol, null);
     if (!snap || !snap.nextFut) continue;
-    const cands = generateCandidates(snap)
-      .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02)
-      .slice(0, MAX_CANDS_PER_SIDE * 2);
+    const nearCandidates = generateCandidates(snap)
+      .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
+    const cands = [
+      ...nearCandidates.filter((c) => c.side === 'S').slice(0, MAX_CANDS_PER_SIDE),
+      ...nearCandidates.filter((c) => c.side === 'R').slice(0, MAX_CANDS_PER_SIDE),
+    ];
     if (cands.length < 3) continue;
     if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) continue;
     daysUsed.push(day.tradeDate);
