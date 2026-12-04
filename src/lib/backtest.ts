@@ -93,6 +93,10 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Required option-chain, underlying-close or futures snapshot is incomplete.' });
       continue;
     }
+    if (!snap.prevFut) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'The matching futures contract has no valid previous-session OHLC; previous-day range candidates are unavailable.' });
+      continue;
+    }
     if (!snap.nextFut) {
       excludedSessions.push({ date: day.tradeDate, reason: 'The matching futures contract has no valid next-session OHLC; an outcome label cannot be computed.' });
       continue;
