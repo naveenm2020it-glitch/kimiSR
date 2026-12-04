@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
@@ -139,6 +139,14 @@ async function main() {
   if (buildSnapshot(noOiDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('snapshot accepted an option chain with no open interest');
   const oneSidedDay = { ...d2.day, contracts: d2.day.contracts.filter((c) => c.type !== 'PE') };
   if (buildSnapshot(oneSidedDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('max pain was computed from an incomplete one-sided option chain');
+
+  const candidatePool = [
+    ...Array.from({ length: 10 }, (_, i) => ({ level: snap.close - (i + 1) * 50, side: 'S', source: `synthetic support ${i}` })),
+    ...Array.from({ length: 10 }, (_, i) => ({ level: snap.close + (i + 1) * 50, side: 'R', source: `synthetic resistance ${i}` })),
+  ];
+  const nearestPool = selectNearestCandidates(snap, candidatePool, 3);
+  if (nearestPool.length !== 6 || nearestPool.filter((c) => c.side === 'S').length !== 3 || nearestPool.filter((c) => c.side === 'R').length !== 3) throw new Error('nearest-candidate selection did not enforce a per-side limit');
+  if (nearestPool.some((c, i) => Math.abs(c.level - snap.close) !== (i % 3 + 1) * 50)) throw new Error('nearest-candidate selection order is inconsistent');
 
   const cands = generateCandidates(snap);
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
