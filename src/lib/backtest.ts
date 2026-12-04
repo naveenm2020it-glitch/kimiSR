@@ -146,6 +146,9 @@ export async function runBacktest(
   if (days.length < 20) {
     throw new Error(`Only ${days.length} usable trading days fetched (need at least 20). Check your connection and try again.`);
   }
+  if (days.length < windowDays) {
+    throw new Error(`Only ${days.length} of ${windowDays} requested trading sessions were downloaded. The backtest was stopped rather than silently using a shorter history window.`);
+  }
 
   ensureCurrent();
   onProgress({ phase: 'training', done: 0, total: 1, message: 'Building labelled dataset…' });
