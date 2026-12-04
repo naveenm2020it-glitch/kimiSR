@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -234,6 +234,22 @@ async function main() {
   const nearestPool = selectNearestCandidates(snap, candidatePool, 3);
   if (nearestPool.length !== 6 || nearestPool.filter((c) => c.side === 'S').length !== 3 || nearestPool.filter((c) => c.side === 'R').length !== 3) throw new Error('nearest-candidate selection did not enforce a per-side limit');
   if (nearestPool.some((c, i) => Math.abs(c.level - snap.close) !== (i % 3 + 1) * 50)) throw new Error('nearest-candidate selection order is inconsistent');
+
+  // S1/R1 must always be nearest to the reference close; rank must not depend on the score order.
+  const rankedSupports = rankCandidatesByProximity([
+    { level: snap.close - 200, side: 'S', source: 'farther support', score: 0.9, rank: 0, reasons: [] },
+    { level: snap.close - 100, side: 'S', source: 'nearer support', score: 0.3, rank: 0, reasons: [] },
+  ], snap.close);
+  if (rankedSupports[0].level !== snap.close - 100 || rankedSupports[0].rank !== 1 || rankedSupports[1].level !== snap.close - 200 || rankedSupports[1].rank !== 2) {
+    throw new Error('S1/S2 labels followed score order instead of nearest-to-farthest support distance');
+  }
+  const rankedResistances = rankCandidatesByProximity([
+    { level: snap.close + 200, side: 'R', source: 'farther resistance', score: 0.9, rank: 0, reasons: [] },
+    { level: snap.close + 100, side: 'R', source: 'nearer resistance', score: 0.3, rank: 0, reasons: [] },
+  ], snap.close);
+  if (rankedResistances[0].level !== snap.close + 100 || rankedResistances[0].rank !== 1 || rankedResistances[1].level !== snap.close + 200 || rankedResistances[1].rank !== 2) {
+    throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
+  }
 
   const cands = generateCandidates(snap);
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
