@@ -31,13 +31,13 @@ interface Dataset {
   nDays: number;
 }
 
-/** Build feature/label rows from consecutive trading days; all rows retain their source session date. */
-function hasUnavailableWeekdayBetween(startDate: string, endDate: string, unavailableDates: Set<string>): boolean {
+/** Detect any missing scheduled session between two downloaded sessions. */
+function hasMissingTradingSessionBetween(startDate: string, endDate: string, availableDates: Set<string>): boolean {
   const date = new Date(startDate + 'T00:00:00Z');
   date.setUTCDate(date.getUTCDate() + 1);
   while (date.toISOString().slice(0, 10) < endDate) {
     const iso = date.toISOString().slice(0, 10);
-    if (isNseFoTradingSessionDate(iso) && unavailableDates.has(iso)) return true;
+    if (isNseFoTradingSessionDate(iso) && !availableDates.has(iso)) return true;
     date.setUTCDate(date.getUTCDate() + 1);
   }
   return false;
@@ -46,7 +46,15 @@ function hasUnavailableWeekdayBetween(startDate: string, endDate: string, unavai
 /** Build feature/label rows from consecutive trading days; all rows retain their source session date. */
 export function buildDataset(days: DayData[], symbol: string, unavailableDates: string[] = []): Dataset {
   const sorted = [...days].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
-  const unavailable = new Set(unavailableDates);
+  const available = new Set<string>();
+  for (const day of sorted) {
+    if (!isNseFoTradingSessionDate(day.tradeDate)) throw new Error(`Backtest data contains a date that is not a verified NSE F&O session: ${day.tradeDate}`);
+    if (available.has(day.tradeDate)) throw new Error(`Backtest data contains a duplicate NSE session: ${day.tradeDate}`);
+    available.add(day.tradeDate);
+  }
+  for (const date of unavailableDates) {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error(`Invalid unavailable-session date: ${date}`);
+  }
   const X: number[][] = [];
   const y: number[] = [];
   const rowDates: string[] = [];
@@ -56,8 +64,8 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     const day = sorted[i];
     const prevDay = sorted[i - 1];
     const nextDay = sorted[i + 1];
-    if (hasUnavailableWeekdayBetween(prevDay.tradeDate, day.tradeDate, unavailable) ||
-      hasUnavailableWeekdayBetween(day.tradeDate, nextDay.tradeDate, unavailable)) continue;
+    if (hasMissingTradingSessionBetween(prevDay.tradeDate, day.tradeDate, available) ||
+      hasMissingTradingSessionBetween(day.tradeDate, nextDay.tradeDate, available)) continue;
     const snap = buildSnapshot(day, prevDay, nextDay, symbol, null);
     if (!snap || !snap.nextFut || snap.prevClose <= 0) continue;
     const nearCandidates = generateCandidates(snap)
@@ -126,6 +134,7 @@ export async function runBacktest(
     let day: DayData | null = null;
     try { day = await provideDay(d); } catch { /* record the failed session below */ }
     ensureCurrent();
+    if (day && day.tradeDate !== d) throw new Error(`Backtest provider returned ${day.tradeDate} for requested session ${d}.`);
     if (day) days.push(day);
     else {
       failures++;
