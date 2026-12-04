@@ -45,6 +45,17 @@ const gapDataset = buildDataset(gapDays, 'NIFTY', ['2026-10-29']);
 if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
 if (!gapDataset.daysUsed.includes('2026-10-27') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
 
+const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
+const specialGapDays = [];
+for (const dateISO of specialGapDates) {
+  const base = 26000 + ((specialGapDays.length * 37) % 14) * 50;
+  specialGapDays.push((await parseBhavcopy(synthDay(dateISO, base), `special-gap-${dateISO}.CSV`, dateISO)).day);
+}
+const specialGapDataset = buildDataset(specialGapDays, 'NIFTY', ['2026-11-08']);
+if (specialGapDataset.daysUsed.includes('2026-11-09') || !specialGapDataset.daysUsed.includes('2026-11-11')) {
+  throw new Error('backtest failed to treat a missing Muhurat Sunday session as a data gap');
+}
+
 const cache = new Map();
 const provider = async (dateISO) => {
   if (cache.has(dateISO)) return cache.get(dateISO);
