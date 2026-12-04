@@ -113,7 +113,7 @@ export function buildSnapshot(
     }
   }
   const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
-  if (strikes.length === 0 || !strikes.some((s) => s.ceOi > 0 || s.peOi > 0)) return null;
+  if (strikes.length === 0 || !strikes.some((s) => s.ceOi > 0) || !strikes.some((s) => s.peOi > 0)) return null;
 
   // Max pain = minimum total intrinsic payout to option holders at each settlement strike.
   let maxPain = strikes[0].strike;
