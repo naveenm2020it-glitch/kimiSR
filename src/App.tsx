@@ -162,7 +162,7 @@ export default function App() {
           </span>
           <div className="ml-auto flex items-center gap-2 text-[10px]">
             <span className={`rounded border px-2 py-0.5 ${model ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
-              {model ? `ML: ${model.name}` : 'ML: not trained'}
+              {model?.hasEdge ? `ML validated: ${model.name}` : model ? 'ML: no validated edge' : 'ML: not trained'}
             </span>
             <span className="rounded border border-border text-muted-foreground px-2 py-0.5 hidden md:inline">
               {(usage / 1048576).toFixed(1)} MB local
