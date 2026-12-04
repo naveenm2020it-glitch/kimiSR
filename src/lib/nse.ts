@@ -3,6 +3,41 @@
 
 export const NSE_BASE = 'https://nsearchives.nseindia.com';
 
+// NSE F&O trading calendar for 2026 from circular NSE/FAOP/71777 (12 Dec 2025).
+const NSE_FO_HOLIDAYS_2026 = new Set([
+  '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03',
+  '2026-04-14', '2026-05-01', '2026-05-28', '2026-06-26', '2026-09-14',
+  '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+]);
+const NSE_FO_SPECIAL_SESSIONS_2026 = new Set(['2026-11-08']);
+
+function parseISODate(dateISO: string): Date {
+  const match = dateISO.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  if (!match) throw new RangeError(`Invalid calendar date: ${dateISO}`);
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new RangeError(`Invalid calendar date: ${dateISO}`);
+  return date;
+}
+
+/** True only for dates known to be F&O trading sessions in the built-in 2026 calendar. */
+export function isNseFoTradingSessionDate(dateISO: string): boolean {
+  const date = parseISODate(dateISO);
+  if (NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
+  const day = date.getUTCDay();
+  return (day !== 0 && day !== 6) || NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
+}
+
+export function isNseFoHoliday(dateISO: string): boolean {
+  parseISODate(dateISO);
+  return NSE_FO_HOLIDAYS_2026.has(dateISO);
+}
+
+export function isNseFoSpecialSession(dateISO: string): boolean {
+  parseISODate(dateISO);
+  return NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
+}
+
 /** Candidate URLs for the F&O bhavcopy of a given trading day (new UDiFF format). */
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
@@ -79,21 +114,23 @@ export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffe
 }
 
 /** List of weekday dates going back `count` calendar days (most recent first). */
+/** Most recent known F&O trading sessions, inclusive of the supplied date. */
 export function recentWeekdays(fromISO: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
+  const d = parseISODate(fromISO);
   const out: string[] = [];
-  const d = new Date(fromISO + 'T00:00:00Z');
   while (out.length < count) {
-    const dow = d.getUTCDay();
-    if (dow !== 0 && dow !== 6) out.push(d.toISOString().slice(0, 10));
+    const iso = d.toISOString().slice(0, 10);
+    if (isNseFoTradingSessionDate(iso)) out.push(iso);
     d.setUTCDate(d.getUTCDate() - 1);
   }
   return out;
 }
 
-/** Next calendar weekday after a date (candidate next trading day). */
+/** Next known F&O trading session (includes the 2026 Muhurat Sunday session). */
 export function nextWeekday(fromISO: string): string {
-  const d = new Date(fromISO + 'T00:00:00Z');
-  do { d.setUTCDate(d.getUTCDate() + 1); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  const d = parseISODate(fromISO);
+  do { d.setUTCDate(d.getUTCDate() + 1); } while (!isNseFoTradingSessionDate(d.toISOString().slice(0, 10)));
   return d.toISOString().slice(0, 10);
 }
 
