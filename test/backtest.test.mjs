@@ -42,6 +42,11 @@ for (const dateISO of gapDates) {
   gapDays.push((await parseBhavcopy(synthDay(dateISO, base), `gap-${dateISO}.CSV`, dateISO)).day);
 }
 const gapDataset = buildDataset(gapDays, 'NIFTY', ['2026-10-29']);
+const inferredGapDataset = buildDataset(gapDays, 'NIFTY');
+if (inferredGapDataset.daysUsed.includes('2026-10-28') || inferredGapDataset.daysUsed.includes('2026-10-30')) throw new Error('dataset builder bridged a missing official session when unavailableDates was omitted');
+let duplicateSessionRejected = false;
+try { buildDataset([...gapDays, gapDays[0]], 'NIFTY'); } catch (e) { duplicateSessionRejected = String(e).includes('duplicate NSE session'); }
+if (!duplicateSessionRejected) throw new Error('dataset builder accepted duplicate trading-session data');
 if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
 if (!gapDataset.daysUsed.includes('2026-10-26') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
 
@@ -83,6 +88,14 @@ try {
   latestSessionRejected = String(e).includes('latest requested F&O session (2026-11-30) could not be downloaded');
 }
 if (!latestSessionRejected) throw new Error('backtest silently moved past a failed latest selected trading session');
+
+let mismatchedProviderDateRejected = false;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async () => provider('2026-11-27'), () => {});
+} catch (e) {
+  mismatchedProviderDateRejected = String(e).includes('returned 2026-11-27 for requested session 2026-11-30');
+}
+if (!mismatchedProviderDateRejected) throw new Error('backtest accepted a provider response for the wrong trading date');
 
 let shortWindowCalls = 0;
 let shortWindowRejected = false;
