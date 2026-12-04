@@ -68,6 +68,26 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   return { day, fromCache: false, proxy: outcome.usedProxy };
 }
 
+/** Import a user-downloaded NSE-format bhavcopy without relying on public CORS proxies. */
+export async function importBhavcopyFile(file: File, dateISO: string): Promise<DayData> {
+  if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet.`);
+  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
+  if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Choose a non-empty NSE ZIP/CSV file smaller than 25 MB.');
+  const bytes = await file.arrayBuffer();
+  const { day } = await parseBhavcopy(bytes, file.name, dateISO);
+  const meta: StoredFile = {
+    id: `bhav-${dateISO}`,
+    name: file.name,
+    dateISO,
+    kind: 'bhavcopy',
+    size: bytes.byteLength,
+    savedAt: Date.now(),
+    url: 'manual-import',
+  };
+  await saveDownloadedFile(meta, new Blob([bytes]));
+  return day;
+}
+
 /** Find the immediately preceding known F&O session; never skip an unexplained weekday download failure. */
 async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promise<DayData | null> {
   const d = new Date(dateISO + 'T00:00:00Z');
