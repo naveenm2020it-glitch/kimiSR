@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { Activity } from 'lucide-react';
 import { ControlsPanel } from '@/components/ControlsPanel';
@@ -37,7 +37,9 @@ export default function App() {
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [reports, setReports] = useState<StoredReport[]>([]);
   const [usage, setUsage] = useState(0);
-  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel());
+  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel('NIFTY'));
+  const symbolRef = useRef(symbol);
+  useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol)); }, [symbol]);
 
   const [windowDays, setWindowDays] = useState(60);
   const [btRunning, setBtRunning] = useState(false);
@@ -134,7 +136,7 @@ export default function App() {
       );
       setBtResult(result);
       setBtProgress(100);
-      setModel(loadStoredModel());
+      setModel(loadStoredModel(symbol));
       toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
         description: `Test accuracy ${(result.chosenTestAcc * 100).toFixed(1)}% vs baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Model passed the activation gate.' : 'Heuristic ranking remains active.'}`,
       });
@@ -174,7 +176,7 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); setOutcome(null); }}
+          setSymbol={(s) => { setSymbol(s); setOutcome(null); setExpiry(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
           tradeDate={tradeDate}
           setTradeDate={(d) => { setTradeDate(d); setLoadedDay(null); setDataInfo(''); setOutcome(null); setExpiryTouched(false); }}
           loadingData={loadingData}
