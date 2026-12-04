@@ -13,7 +13,7 @@ function synthDay(dateISO, close, drift) {
   rows.push(header);
   const prev = close - drift;
   // futures
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, '', 'NIFTY', '2026-12-10', '2026-12-10', 0, 'XX', 'NIFTY FUT', close - 10, close + 30, close - 40, close, close, prev, close - 20, close, 100000, 5000, 200000, 1000000, 1000, '1', 25, '', '', '', '', ''].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, '', 'NIFTY', '2026-12-10', '2026-12-10', '', '', 'NIFTY FUT', close - 10, close + 30, close - 40, close, close, prev, close - 20, close, 100000, 5000, 200000, 1000000, 1000, '1', 25, '', '', '', '', ''].join('|'));
   for (let k = close - 400; k <= close + 400; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(1000, 120000 - dist * 220 + (k % 100 === 0 ? 30000 : 0));
