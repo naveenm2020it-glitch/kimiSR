@@ -253,8 +253,13 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     const raw = localStorage.getItem(modelKey(symbol));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredModel;
-    if (parsed.version !== 4 || parsed.symbol !== symbol || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) ||
-      (asOfDate !== undefined && parsed.trainedThrough !== asOfDate) || !Array.isArray(parsed.featureNames) ||
+    const trainedDate = new Date(parsed.trainedThrough + 'T00:00:00Z');
+    const targetDate = asOfDate ? new Date(asOfDate + 'T00:00:00Z') : null;
+    const validTrainedDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) && Number.isFinite(trainedDate.getTime()) && trainedDate.toISOString().slice(0, 10) === parsed.trainedThrough;
+    const validTargetDate = !asOfDate || (/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && targetDate !== null && Number.isFinite(targetDate.getTime()) && targetDate.toISOString().slice(0, 10) === asOfDate);
+    const modelAgeDays = targetDate && validTrainedDate ? (targetDate.getTime() - trainedDate.getTime()) / 86400000 : null;
+    if (parsed.version !== 4 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
+      (modelAgeDays !== null && (modelAgeDays < 0 || modelAgeDays > 7)) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
       typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline) || parsed.baseline < 0 || parsed.baseline > 1 ||
       !Number.isFinite(parsed.trainAcc) || parsed.trainAcc < 0 || parsed.trainAcc > 1 ||
