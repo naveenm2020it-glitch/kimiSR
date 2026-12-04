@@ -7,13 +7,13 @@ export const NSE_BASE = 'https://nsearchives.nseindia.com';
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
   return [
-    `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.CSV`,
     `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`,
+    `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.CSV`,
   ];
 }
 
-export function reportFileName(dateISO: string): string {
-  return `BhavCopy_NSE_FO_0_0_0_${dateISO.replaceAll('-', '')}_F_0000.CSV`;
+export function reportFileName(dateISO: string, isZip = true): string {
+  return `BhavCopy_NSE_FO_0_0_0_${dateISO.replaceAll('-', '')}_F_0000${isZip ? '.csv.zip' : '.CSV'}`;
 }
 
 const PROXY_BUILDERS: ((u: string) => string)[] = [
@@ -32,27 +32,29 @@ export interface FetchOutcome {
 
 const TIMEOUT_MS = 45000;
 
-function withTimeout(p: Promise<Response>, ms: number): Promise<Response> {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout')), ms);
-    p.then(
-      (r) => { clearTimeout(t); resolve(r); },
-      (e) => { clearTimeout(t); reject(e); },
-    );
-  });
+async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Try to fetch a binary resource through the chain of free CORS proxies. */
 export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
-  const targets: { full: string; via: string; viaZip: boolean }[] = [];
+  const targets: { full: string; via: string; expectsZip: boolean }[] = [];
+  const candidates = /\\.zip$/i.test(url) ? [url] : [url, `${url}.zip`];
   for (const build of PROXY_BUILDERS) {
-    targets.push({ full: build(url), via: new URL(build(url)).host, viaZip: false });
-    targets.push({ full: build(url + '.zip'), via: new URL(build(url)).host, viaZip: true });
+    for (const candidate of candidates) {
+      targets.push({ full: build(candidate), via: new URL(build(candidate)).host, expectsZip: /\\.zip$/i.test(candidate) });
+    }
   }
   let lastErr = 'all proxies failed';
   for (const t of targets) {
     try {
-      const res = await withTimeout(fetch(t.full, { cache: 'no-store' }), TIMEOUT_MS);
+      const res = await fetchWithTimeout(t.full, TIMEOUT_MS);
       if (!res.ok) { lastErr = `HTTP ${res.status} via ${t.via}`; continue; }
       const buf = await res.arrayBuffer();
       if (buf.byteLength < 500) { lastErr = `empty/too-small reply via ${t.via}`; continue; }
@@ -60,11 +62,11 @@ export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
       const head = new Uint8Array(buf.slice(0, 4));
       const isZip = head[0] === 0x50 && head[1] === 0x4b;
       const isText = !isZip;
-      if (t.viaZip && !isZip) { lastErr = `expected zip via ${t.via}`; continue; }
+      if (t.expectsZip && !isZip) { lastErr = `expected zip via ${t.via}`; continue; }
       if (!t.viaZip && !isText) { lastErr = `unexpected binary via ${t.via}`; continue; }
       if (isText) {
-        const text = new TextDecoder().decode(head);
-        if (/error|denied|blocked|forbidden|cloudflare|attention required/i.test(text)) {
+        const sample = new TextDecoder().decode(buf.slice(0, 512));
+        if (/<html|<!doctype|error|denied|blocked|forbidden|cloudflare|attention required/i.test(sample)) {
           lastErr = `proxy error page via ${t.via}`; continue;
         }
       }
