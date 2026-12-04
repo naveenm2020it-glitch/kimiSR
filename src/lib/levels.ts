@@ -6,7 +6,7 @@ import type {
 } from '@/types';
 
 function mergeFut(rows: ContractRow[]): FutData | null {
-  const valid = rows.filter((r) => [r.open, r.high, r.low, r.close].every((v) => Number.isFinite(v) && v > 0) && r.high >= r.low && r.open >= r.low && r.open <= r.high && r.close >= r.low && r.close <= r.high && Number.isFinite(r.volume) && r.volume >= 0);
+  const valid = rows.filter((r) => [r.open, r.high, r.low, r.close, r.prevClose].every((v) => Number.isFinite(v) && v > 0) && r.high >= r.low && r.open >= r.low && r.open <= r.high && r.close >= r.low && r.close <= r.high && Number.isFinite(r.volume) && r.volume >= 0);
   if (valid.length === 0) return null;
   const totVol = valid.reduce((a, r) => a + r.volume, 0);
   const wClose = totVol > 0
@@ -38,13 +38,22 @@ function futuresForExpiry(day: DayData | null, symbol: string, expiry: string): 
   ));
 }
 
-/** Median UDiFF underlying close across option rows; keeps index strikes on the correct price scale. */
+/** Count complete UDiFF underlying-price coverage across every option row for an index. */
+export function underlyingPriceCoverage(day: DayData | null, symbol: string): { total: number; valid: number; missing: number } {
+  if (!day) return { total: 0, valid: 0, missing: 0 };
+  const rows = day.contracts.filter((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'));
+  const valid = rows.filter((c) => typeof c.underlying === 'number' && Number.isFinite(c.underlying) && c.underlying > 0).length;
+  return { total: rows.length, valid, missing: rows.length - valid };
+}
+
+/** Median UDiFF underlying close only when every option row has a valid price. */
 function underlyingClose(day: DayData | null, symbol: string): number | null {
   if (!day) return null;
+  const coverage = underlyingPriceCoverage(day, symbol);
+  if (!coverage.total || coverage.missing) return null;
   const prices = day.contracts
     .filter((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'))
-    .map((c) => c.underlying)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .map((c) => c.underlying as number)
     .sort((a, b) => a - b);
   if (prices.length === 0) return null;
   const mid = Math.floor(prices.length / 2);
@@ -103,13 +112,13 @@ export function buildSnapshot(
     if (c.strike <= 0) continue;
     let s = byStrike.get(c.strike);
     if (!s) {
-      s = { strike: c.strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0, ceClose: 0, peClose: 0 };
+      s = { strike: c.strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0, ceClose: null, peClose: null };
       byStrike.set(c.strike, s);
     }
     if (c.type === 'CE') {
-      s.ceOi += c.oi; s.ceOiChg += c.oiChg; s.ceVol += c.volume; s.ceClose = c.close || s.ceClose;
+      s.ceOi += c.oi; s.ceOiChg += c.oiChg; s.ceVol += c.volume; if (Number.isFinite(c.close)) s.ceClose = c.close;
     } else {
-      s.peOi += c.oi; s.peOiChg += c.oiChg; s.peVol += c.volume; s.peClose = c.close || s.peClose;
+      s.peOi += c.oi; s.peOiChg += c.oiChg; s.peVol += c.volume; if (Number.isFinite(c.close)) s.peClose = c.close;
     }
   }
   const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
