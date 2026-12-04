@@ -79,6 +79,15 @@ async function main() {
     throw new Error('valid open interest without a traded price was discarded');
   }
 
+  const corruptRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const corruptOptionIndex = corruptRows.findIndex((line) => line.split('|')[10] === 'CE');
+  const corruptOptionCells = corruptRows[corruptOptionIndex].split('|');
+  const corruptStrike = Number(corruptOptionCells[9]);
+  corruptOptionCells[20] = '-10';
+  corruptRows[corruptOptionIndex] = corruptOptionCells.join('|');
+  const withoutNegativeOi = await parseBhavcopy(new TextEncoder().encode(corruptRows.join('\n')).buffer, 'negative-oi.CSV', '2026-11-27');
+  if (withoutNegativeOi.day.contracts.some((c) => c.type === 'CE' && c.strike === corruptStrike)) throw new Error('negative open interest was accepted');
+
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
