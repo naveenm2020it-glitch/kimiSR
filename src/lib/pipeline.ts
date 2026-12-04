@@ -138,7 +138,9 @@ export async function analyze(
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
-  const model = storedModel?.hasEdge ? storedModel : null;
+  const nearestExpiry = allExpiries(main.day, symbol, tradeDateISO)[0];
+  const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
+  const model = storedModel?.hasEdge && expiryCompatible ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
 
@@ -174,7 +176,7 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: model?.name ?? (storedModel ? 'Heuristic ranking (ML proxy-label edge not validated)' : 'Heuristic ranking (no trained ML model)'),
+    modelName: model?.name ?? (storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model trained on nearest expiry; selected expiry differs)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
     snapshotNote: `Levels estimated for the next weekday (${nextWeekday(tradeDateISO)}); NSE exchange holidays are not checked automatically. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
