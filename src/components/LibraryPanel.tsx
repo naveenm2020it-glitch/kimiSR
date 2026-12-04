@@ -143,19 +143,19 @@ export function LibraryPanel(p: Props) {
         {p.model ? (
           <div className="rounded-md border border-border px-3 py-2.5 space-y-1">
             <div className="flex items-center gap-2">
-              <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal">Model trained</Badge>
+              <Badge className={p.model.hasEdge ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal" : "font-normal"}>{p.model.hasEdge ? "Validation gate passed" : "Validation gate not passed"}</Badge>
               <span className="text-xs font-medium">{p.model.name}</span>
             </div>
             <div className="text-[11px] text-muted-foreground tnum">
-              {p.model.nSamples} samples · backtest hit-rate {(p.model.testAcc * 100).toFixed(1)}% · trained{' '}
+              {p.model.nSamples} final-fit samples · validation {(p.model.validationAcc * 100).toFixed(1)}% ({p.model.validationSamples} candidates / {p.model.validationSessions} sessions) · holdout test {(p.model.testAcc * 100).toFixed(1)}% ({p.model.testSamples} candidates / {p.model.testSessions} sessions) · baseline {(p.model.baseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
+            <p className="text-[10px] text-muted-foreground">Holdout accuracy is measured before the final refit. After evaluation, the selected model is refit on all completed labelled history. Proxy-label accuracy does not establish trading profitability.</p>
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the validation proxy-label gate. Reports continue to use heuristic ranking.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No trained model yet — levels currently use heuristic scoring. Run the autonomous
-            backtest below: it downloads historical NSE reports, trains four candidate models,
-            and keeps the best performer. You make no decisions; the app picks everything.
+            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is activated only when validation results clear a minimum sample/session gate and beat the training baseline by a margin. The separate holdout test is reported but does not control activation. Proxy-label accuracy does not establish trading profitability.
           </p>
         )}
 
@@ -178,7 +178,7 @@ export function LibraryPanel(p: Props) {
             </select>
           </label>
           <Button className="w-full" size="sm" onClick={p.onRunBacktest} disabled={p.btRunning}>
-            {p.btRunning ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Running…</> : 'Run backtest & auto-select best model'}
+            {p.btRunning ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> Running…</> : 'Run backtest & evaluate models'}
           </Button>
           {p.btRunning && (
             <div className="space-y-1">
@@ -210,16 +210,14 @@ export function LibraryPanel(p: Props) {
                       <td className="py-1 pr-2 text-right tnum">{(r.trainAcc * 100).toFixed(1)}%</td>
                       <td className="py-1 pr-2 text-right tnum">{(r.valAcc * 100).toFixed(1)}%</td>
                       <td className="py-1 pr-2 text-right tnum">{(r.testAcc * 100).toFixed(1)}%</td>
-                      <td className="py-1 text-right">{r.chosen ? (btHasEdge ? 'BEST' : 'best (weak edge)') : ''}</td>
+                      <td className="py-1 text-right">{r.chosen ? (btHasEdge ? 'SELECTED' : 'selected (no validated edge)') : ''}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               {!p.btResult.hasEdge && (
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Note: the winner only matched the naive baseline, so the app keeps using it (it is
-                  still the best of the four) but flags that the historical window gave it limited
-                  edge. More history usually helps.
+                  Note: no candidate model cleared the validation-based activation gate. The untouched test window is reported separately and does not decide activation. Reports continue using heuristic ranking.
                 </p>
               )}
             </div>

@@ -1,17 +1,19 @@
 // Engine smoke test: synthetic UDiFF bhavcopy -> parse -> snapshot -> candidates
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
-import { buildSnapshot, generateCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
-import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
+import JSZip from 'jszip';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
+import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
+import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
 
 function synthDay(dateISO, close, drift) {
   const rows = [];
-  const header = 'TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymbBbl?|TckrSymb|SctySrs|XpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd';
+  const header = 'BizDt|Sgmt|Src|FinInstrmTp|FinInstrmId|ISIN|TckrSymb|XpryDt|FininstrmActlXpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|UndrlygPric|SttlmPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd|SsnId|NewBrdLotQty|Rmks|Rsvd1|Rsvd2|Rsvd3|Rsvd4';
   rows.push(header);
   const prev = close - drift;
   // futures
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'FUTIDX', 'NIFTY', 'XX', '2026-12-10', 0, 'XX', 'NIFTY FUT', prev, close + 30, close - 40, close, close, prev, 100000, 5000, 200000, 1000000, 1000].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, '', 'NIFTY', '2026-12-29', '2026-12-29', '', '', 'NIFTY FUT', close - 10, close + 30, close - 40, close, close, prev, close - 20, close, 100000, 5000, 200000, 1000000, 1000, '1', 25, '', '', '', '', ''].join('|'));
   for (let k = close - 400; k <= close + 400; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(1000, 120000 - dist * 220 + (k % 100 === 0 ? 30000 : 0));
@@ -20,8 +22,8 @@ function synthDay(dateISO, close, drift) {
     const peChg = (k % 100 === 50 ? 11000 : -2500) + Math.round((k - close) / 10);
     const ceVol = Math.max(500, 60000 - dist * 80);
     const peVol = Math.max(500, 55000 - dist * 75);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000, 400].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, '', 'NIFTY', '2026-12-01', '2026-12-01', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, '', 'NIFTY', '2026-12-01', '2026-12-01', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
@@ -30,15 +32,159 @@ const enc = new TextEncoder();
 globalThis.TextEncoder = TextEncoder;
 
 async function main() {
+  if (!isNseFoCalendarCovered('2026-12-31') || isNseFoCalendarCovered('2027-01-01')) throw new Error('NSE F&O calendar coverage range is incorrect');
+  let unverifiedYearRejected = false;
+  try { recentWeekdays('2027-01-01', 30); } catch (e) { unverifiedYearRejected = String(e).includes('holiday calendar for 2027 is not available'); }
+  if (!unverifiedYearRejected) throw new Error('backtest guessed sessions for an unverified calendar year');
+  let unverifiedSessionRejected = false;
+  try { isNseFoTradingSessionDate('2027-01-01'); } catch { unverifiedSessionRejected = true; }
+  if (!unverifiedSessionRejected) throw new Error('unverified calendar year was treated as a confirmed NSE session');
+  let nextYearBoundaryRejected = false;
+  try { nextWeekday('2026-12-31'); } catch { nextYearBoundaryRejected = true; }
+  if (!nextYearBoundaryRejected) throw new Error('next session was guessed beyond the 2026 holiday calendar');
+  if (!isNseFoHoliday('2026-11-24') || isNseFoHoliday('2026-11-25')) throw new Error('NSE F&O holiday calendar is incorrect');
+  if (!isNseFoSpecialSession('2026-11-08')) throw new Error('2026 Muhurat F&O special session was not marked as a trading session');
+  const recentTradingDates = recentWeekdays('2026-11-25', 3);
+  if (recentTradingDates.join(',') !== '2026-11-25,2026-11-23,2026-11-20') throw new Error(`F&O backtest dates included a holiday or missed the right sessions: ${recentTradingDates}`);
+  if (nextWeekday('2026-11-23') !== '2026-11-25') throw new Error('next F&O session did not skip the 24-Nov holiday');
+  if (nextWeekday('2026-11-06') !== '2026-11-08') throw new Error('next F&O session skipped the Muhurat Sunday session');
+  if (nextWeekday('2026-12-24') !== '2026-12-28') throw new Error('next F&O session did not skip the Christmas holiday/weekend');
+  let invalidCountRejected = false;
+  try { recentWeekdays('2026-11-25', -1); } catch { invalidCountRejected = true; }
+  if (!invalidCountRejected) throw new Error('negative trading-session count was accepted');
+
+  const nseUrls = foBhavcopyUrls('2026-12-04');
+  const expectedNseUrl = `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip`;
+  if (nseUrls.length !== 1 || nseUrls[0] !== expectedNseUrl) throw new Error('fetcher must target the current official UDiFF F&O ZIP URL');
   const d1 = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'fo1.CSV', '2026-11-27');
-  const d2 = await parseBhavcopy(synthDay('2026-11-28', 26100, 60), 'fo2.CSV', '2026-11-28');
+  const d2 = await parseBhavcopy(synthDay('2026-11-30', 26100, 60), 'fo2.CSV', '2026-11-30');
   const d3 = await parseBhavcopy(synthDay('2026-12-01', 25950, -80), 'fo3.CSV', '2026-12-01');
   console.log('parsed rows:', d1.day.contracts.length, d2.day.contracts.length, d3.day.contracts.length);
   if (d1.day.contracts.length !== 35) throw new Error('row count mismatch');
+  if (d1.day.contracts.filter((c) => c.type === 'FUT').length !== 1) throw new Error('blank UDiFF futures strike/option type was not parsed');
+
+  const archive = new JSZip();
+  archive.file('BhavCopy.csv', new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)));
+  const zipBytes = await archive.generateAsync({ type: 'arraybuffer' });
+  const zippedDay = await parseBhavcopy(zipBytes, 'BhavCopy_NSE_FO.zip', '2026-11-27');
+  if (zippedDay.rowCount !== 35) throw new Error('official ZIP parsing row count mismatch');
+  const bizDateDay = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'biz-date.CSV', '2026-11-27');
+  if (bizDateDay.rowCount !== 35) throw new Error('official BizDt header was not accepted');
+
+  const duplicateContractRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  duplicateContractRows.push(duplicateContractRows[1]);
+  let duplicateContractRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(duplicateContractRows.join('\n')).buffer, 'duplicate-contract.CSV', '2026-11-27'); }
+  catch (e) { duplicateContractRejected = String(e).includes('Duplicate contract row'); }
+  if (!duplicateContractRejected) throw new Error('duplicate contract rows were accepted and could inflate OI/volume');
+
+  const mixedSessionRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const mixedSessionCells = mixedSessionRows[1].split('|');
+  mixedSessionCells[0] = '2026-11-30';
+  mixedSessionRows[1] = mixedSessionCells.join('|');
+  let mixedSessionRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(mixedSessionRows.join('\n')).buffer, 'mixed-session.CSV', '2026-11-27'); }
+  catch (e) { mixedSessionRejected = String(e).includes('multiple trade dates'); }
+  if (!mixedSessionRejected) throw new Error('mixed-session bhavcopy rows were silently discarded');
+
+  const legacyRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const legacyFutureIndex = legacyRows.findIndex((line) => line.split('|')[3] === 'IDF');
+  const legacyFutureCells = legacyRows[legacyFutureIndex].split('|');
+  legacyFutureCells[3] = 'FUTIDX'; legacyFutureCells[9] = '0'; legacyFutureCells[10] = 'XX';
+  legacyRows[legacyFutureIndex] = legacyFutureCells.join('|');
+  const legacyFuture = await parseBhavcopy(new TextEncoder().encode(legacyRows.join('\n')).buffer, 'legacy-futures.CSV', '2026-11-27');
+  if (legacyFuture.day.contracts.filter((c) => c.type === 'FUT').length !== 1) throw new Error('legacy FUTIDX/XX futures row was not recognised');
+
+  const monthNameRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replaceAll('2026-11-27', '27-Nov-2026');
+  const monthNameDate = await parseBhavcopy(new TextEncoder().encode(monthNameRows).buffer, 'month-name-date.CSV', '2026-11-27');
+  if (monthNameDate.day.tradeDate !== '2026-11-27') throw new Error('dd-Mon-yyyy trade date was not normalised');
+
+  const invalidDateRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replaceAll('2026-11-27', '2026-02-31');
+  let invalidDateRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(invalidDateRows).buffer, 'invalid-date.CSV', '2026-02-31'); } catch { invalidDateRejected = true; }
+  if (!invalidDateRejected) throw new Error('impossible calendar date was accepted');
+
+  const rawRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const illiquid = rawRows.findIndex((line) => line.split('|')[10] === 'CE');
+  if (illiquid < 0) throw new Error('synthetic option row not found');
+  const illiquidCells = rawRows[illiquid].split('|');
+  illiquidCells[12] = ''; illiquidCells[13] = ''; illiquidCells[14] = '';
+  illiquidCells[15] = ''; illiquidCells[16] = '';
+  rawRows[illiquid] = illiquidCells.join('|');
+  const withNoTrade = await parseBhavcopy(new TextEncoder().encode(rawRows.join('\n')).buffer, 'illiquid.CSV', '2026-11-27');
+  if (!withNoTrade.day.contracts.some((c) => c.type === 'CE' && c.strike === Number(illiquidCells[9]) && c.oi > 0)) {
+    throw new Error('valid open interest without a traded price was discarded');
+  }
+
+  const corruptRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const corruptOptionIndex = corruptRows.findIndex((line) => line.split('|')[10] === 'CE');
+  const corruptOptionCells = corruptRows[corruptOptionIndex].split('|');
+  const corruptStrike = Number(corruptOptionCells[9]);
+  corruptOptionCells[20] = '-10';
+  corruptRows[corruptOptionIndex] = corruptOptionCells.join('|');
+  const withoutNegativeOi = await parseBhavcopy(new TextEncoder().encode(corruptRows.join('\n')).buffer, 'negative-oi.CSV', '2026-11-27');
+  if (withoutNegativeOi.day.contracts.some((c) => c.type === 'CE' && c.strike === corruptStrike)) throw new Error('negative open interest was accepted');
 
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
-  console.log('close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
+  console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
+  if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
+  if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
+  const midcpCandidate = { level: 26025, side: 'S', source: 'MIDCPNIFTY strike-spacing test' };
+  const midcpGrid = Array.from({ length: 9 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 25 }));
+  const midcpFeature = extractFeatures(midcpCandidate, { ...snap, symbol: 'MIDCPNIFTY', strikes: midcpGrid }, [midcpCandidate]);
+  if (midcpFeature[5] !== 1) throw new Error(`MIDCPNIFTY 25-point strike proximity was miscalculated: ${midcpFeature[5]}`);
+  const finniftyCandidate = { level: 26150, side: 'R', source: 'FINNIFTY far-expiry spacing test' };
+  const finniftyGrid = Array.from({ length: 5 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 100 }));
+  const finniftyFeature = extractFeatures(finniftyCandidate, { ...snap, symbol: 'FINNIFTY', strikes: finniftyGrid }, [finniftyCandidate]);
+  if (finniftyFeature[5] !== 0) throw new Error(`FINNIFTY 100-point far-expiry strike spacing was miscalculated: ${finniftyFeature[5]}`);
+  const finniftyNearCandidate = { level: 26150, side: 'R', source: 'FINNIFTY near-expiry spacing test' };
+  const finniftyNearGrid = Array.from({ length: 9 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 50 }));
+  const finniftyNearFeature = extractFeatures(finniftyNearCandidate, { ...snap, symbol: 'FINNIFTY', strikes: finniftyNearGrid }, [finniftyNearCandidate]);
+  if (finniftyNearFeature[5] !== 1) throw new Error(`FINNIFTY 50-point near-expiry strike spacing was miscalculated: ${finniftyNearFeature[5]}`);
+
+  const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
+  const otherExpiry = [
+    { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1 },
+    { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1 },
+    { ...futRow, expiry: '2026-12-31', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
+  ];
+  const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
+  if (!expirySnap || expirySnap.strikes.some((s) => s.strike === 28000)) throw new Error('default snapshot mixed option expiries');
+  if (Math.abs(expirySnap.close - snap.close) > 0.01) throw new Error('snapshot mixed futures expiries');
+
+  const painStrikes = [26000, 26100, 26200];
+  const painContracts = [
+    futRow,
+    ...painStrikes.flatMap((strike) => [
+      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-01', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-01', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+    ]),
+  ];
+  const painSnap = buildSnapshot({ ...d2.day, contracts: painContracts }, null, null, 'NIFTY', '2026-12-01');
+  if (!painSnap || painSnap.maxPain !== 26200) throw new Error(`max-pain payout direction is wrong: ${painSnap?.maxPain}`);
+
+
+  const emptyOiSnapshot = {
+    ...snap,
+    strikes: snap.strikes.map((strike) => ({ ...strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 })),
+  };
+  const emptyOiCandidates = generateCandidates(emptyOiSnapshot);
+  if (emptyOiCandidates.some((c) => /OI wall|OI addition|volume hotspot/i.test(c.source))) {
+    throw new Error('zero-OI/zero-volume strikes must not create option-wall candidates');
+  }
+  const noOiDay = { ...d2.day, contracts: d2.day.contracts.map((c) => c.type === 'FUT' ? c : { ...c, oi: 0, oiChg: 0, volume: 0 }) };
+  if (buildSnapshot(noOiDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('snapshot accepted an option chain with no open interest');
+  const oneSidedDay = { ...d2.day, contracts: d2.day.contracts.filter((c) => c.type !== 'PE') };
+  if (buildSnapshot(oneSidedDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('max pain was computed from an incomplete one-sided option chain');
+
+  const candidatePool = [
+    ...Array.from({ length: 10 }, (_, i) => ({ level: snap.close - (i + 1) * 50, side: 'S', source: `synthetic support ${i}` })),
+    ...Array.from({ length: 10 }, (_, i) => ({ level: snap.close + (i + 1) * 50, side: 'R', source: `synthetic resistance ${i}` })),
+  ];
+  const nearestPool = selectNearestCandidates(snap, candidatePool, 3);
+  if (nearestPool.length !== 6 || nearestPool.filter((c) => c.side === 'S').length !== 3 || nearestPool.filter((c) => c.side === 'R').length !== 3) throw new Error('nearest-candidate selection did not enforce a per-side limit');
+  if (nearestPool.some((c, i) => Math.abs(c.level - snap.close) !== (i % 3 + 1) * 50)) throw new Error('nearest-candidate selection order is inconsistent');
 
   const cands = generateCandidates(snap);
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
@@ -51,10 +197,20 @@ async function main() {
   const lab = labelCandidate(cands[0], snap.nextFut);
   console.log('sample label:', lab);
 
+  // Ridge threshold calibration must include the all-negative and all-positive classifiers.
+  const allNegativeRidge = new RidgeModel();
+  allNegativeRidge.fit([[0], [1], [2], [3]], [0, 0, 0, 0]);
+  if ([[0], [1], [2], [3]].some((x) => allNegativeRidge.predictProba(x) >= 0.5)) throw new Error('ridge threshold calibration failed to consider the all-negative classifier');
+  const allPositiveRidge = new RidgeModel();
+  allPositiveRidge.fit([[0], [1], [2], [3]], [1, 1, 1, 1]);
+  if ([[0], [1], [2], [3]].some((x) => allPositiveRidge.predictProba(x) < 0.5)) throw new Error('ridge threshold calibration failed to consider the all-positive classifier');
+
   // model sanity: separable synthetic problem
   const X = [], y = [];
+  let seed = 20261204;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   for (let i = 0; i < 200; i++) {
-    const a = Math.random() * 2 - 1, b = Math.random() * 2 - 1;
+    const a = random() * 2 - 1, b = random() * 2 - 1;
     X.push([a, b]); y.push(a + b > 0 ? 1 : 0);
   }
   const sc = fitScaler(X);
@@ -71,6 +227,8 @@ async function main() {
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
   if (ds.X[0].length !== 13) throw new Error('feature width mismatch');
+  if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
+  if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');
 
   console.log('ALL ENGINE TESTS PASSED');
 }

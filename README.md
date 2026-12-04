@@ -2,71 +2,78 @@
 
 A 100% free, browser-based app that downloads official NSE (National Stock Exchange of India)
 F&O bhavcopy reports, derives **two support and two resistance levels near the previous close**
-for the next trading day's intraday session, and **autonomously trains and selects the best ML
-model** through walk-forward backtesting. No paid data, no API keys, no server, no coding needed.
+for the next trading day's intraday session, and **autonomously trains and selects an ML
+model** through chronological validation and holdout testing. No paid data, no API keys, no server, no coding needed.
 
 ## What it does
 
 1. **You pick a trading date** (and the instrument: NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY).
-2. The app **downloads the official NSE F&O bhavcopy** for that date free of charge and stores
-   it locally on your device (you can save it to disk or delete it at any time).
-3. The **nearest applicable expiry is loaded automatically** — you can change it manually.
-4. Candidate levels are derived **purely from the NSE data** — open-interest walls, fresh
-   option writing, volume hotspots, max pain and actual traded extremes.
+2. The app first tries to **download the official NSE F&O bhavcopy** through free public CORS proxies. If those proxies fail, open the direct NSE ZIP link in the app and import the downloaded `.zip` or `.csv` file (up to 25 MB). Imported and downloaded files are stored locally on your device and can be saved to disk or deleted.
+3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. Futures are selected separately and are never merged across expiries.
+4. Candidate levels use the selected option expiry, its OI/volume, and the official UDiFF underlying close.
+   Matching front-month futures OHLC is shifted by the same-session closing basis into the underlying price scale.
    **No pivot-point or standard formulas are used.**
-5. A machine-learning model (chosen by fully automatic backtesting over up to 90 trading days)
-   scores every candidate and picks the **two best supports and two best resistances**, each
-   near the previous day's close.
+5. A candidate-ranking model is evaluated over up to 90 trading sessions. It ranks levels only if it
+   beats a simple baseline on the validation window with enough independent sessions; otherwise transparent heuristic
+   ranking remains active. The separate holdout test is reported but never controls activation. The app picks up to two supports and two resistances near the close.
 6. A **report is generated** (view in-app, download as `.txt` or `.csv`, delete when you like).
 
 ## How the ML part works (fully autonomous)
 
 The app trains four candidate models on the same labelled dataset built from downloaded
 historical bhavcopies: logistic regression, ridge regression, k-NN, and a small neural net.
-A chronological walk-forward split (60% train / 20% validation / 20% test) scores each model
-with an overfit penalty; **the best performer is kept automatically** and used for all future
-level scoring. You never choose a model — if the winner only matches the naive baseline the
-app says so honestly.
+A chronological 60% train / 20% validation / 20% test split is grouped by trading session and purges
+boundary sessions. Each labelled sample uses previous-session features and next-session OHLC, so
+no underlying session is shared between training, validation, and test dependencies. Scaling is fit on training data only;
+models are selected using validation data only. The test window is reserved for final evaluation.
+A model is activated only when validation accuracy beats the training-set majority baseline
+by more than 5 percentage points, with at least 60 validation candidates across 10 independent sessions. The separate holdout test is used only for final reporting. This is a daily-OHLC proxy-label gate, not evidence of trading profitability.
 
-A "reaction" is defined as: on the next trading day, price trades to within 0.1% of the level
-**and** respects it (support: closes back above; resistance: closes back below).
+The training label is only a daily-OHLC proxy: the next session's futures high/low range is shifted
+using that session's closing futures/underlying basis, then tested for an intersection with the level
+and a close on the expected side. This is not official underlying-index OHLC; the basis can vary
+intraday. Daily data cannot prove an intraday rejection or the path price took. Model output is a relative ranking score on a 0–100 scale,
+not a percentage probability or a trade signal.
 
 ## Data source
 
 - NSE F&O bhavcopy (UDiFF format), free official archive:
-  `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.CSV`
-- The browser reaches NSE through free public CORS proxies (with automatic fallbacks).
-- Raw files are stored in your browser's IndexedDB — nothing is uploaded anywhere.
+  `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
+- NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. Public CORS proxy availability is not guaranteed, so the app also supports direct manual ZIP/CSV import.
+- Downloaded bhavcopies, generated reports and models are stored locally in your browser. The app uses free public CORS proxies to retrieve NSE archive files; those services can observe the request and your network address, but your saved files, reports and analysis are not uploaded.
 
-## Deploy it yourself (no coding — 5 steps)
+## Deploy this repository to GitHub Pages (free)
 
-1. Create a GitHub account at https://github.com (free).
-2. Click **New repository**, name it `nse-sr-analyst`, keep it **Public**, and create it.
-3. On the repo page click **uploading an existing file**, then drag the **contents of this
-   folder** (or upload the ZIP and use *Extract* — GitHub's web UI accepts a ZIP upload of
-   the project files). Commit.
-4. In the repo, go to **Settings → Pages**, and under *Build and deployment* choose
-   **GitHub Actions** as the source.
-5. Open the **Actions** tab, watch the *Build and deploy to GitHub Pages* workflow finish,
-   then visit the URL it prints (e.g. `https://<your-username>.github.io/nse-sr-analyst/`).
+This repository now includes a GitHub Actions deployment workflow. You do not need to create a
+second repository, upload ZIP files, install a server, or pay for hosting.
 
-From then on, every change pushed to `main` redeploys automatically.
+1. Open this repository on GitHub and go to **Settings → Pages**.
+2. Under **Build and deployment → Source**, select **GitHub Actions** and save.
+3. Merge the reviewed changes into `main`. Every push to `main` then runs the
+   **Deploy KimiSR to GitHub Pages** workflow automatically.
+4. Open the repository's **Actions** tab. When that workflow is green, open its run summary and
+   select the published `github-pages` URL.
+
+GitHub Pages on GitHub Free requires a public repository. The first deployment happens only after
+Pages is enabled and the changes have reached `main`.
 
 ## Run locally (optional, still no coding)
 
-Install Node.js (free) from https://nodejs.org, then in this folder:
+Install Node.js (free) from https://nodejs.org, then in this folder run:
 
 ```bash
 npm install
 npm run dev
 ```
 
-and open http://localhost:3000. To create a production build: `npm run build` (output in `dist/`).
+Open http://localhost:3000 in your browser. Run the automated engine and backtest checks with
+`npm test`. GitHub Actions also runs lint, production build and browser end-to-end tests.
+To create a production build manually, run `npm run build` (output in `dist/`).
 
 ## Privacy
 
-All data lives in your browser (IndexedDB / localStorage). Clearing site data removes
-downloaded reports, generated reports and the trained model.
+All saved data lives in your browser (IndexedDB / localStorage). Clearing site data removes
+downloaded or imported bhavcopies, generated reports and the trained model.
 
 ## Disclaimer
 

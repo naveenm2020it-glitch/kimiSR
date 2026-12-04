@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { Activity } from 'lucide-react';
 import { ControlsPanel } from '@/components/ControlsPanel';
 import { ResultsPanel } from '@/components/ResultsPanel';
 import { LibraryPanel } from '@/components/LibraryPanel';
 import type { AnalysisOutcome } from '@/lib/pipeline';
-import { analyze, fetchDay } from '@/lib/pipeline';
+import { analyze, fetchDay, importBhavcopyFile } from '@/lib/pipeline';
 import { allExpiries } from '@/lib/levels';
 import { loadStoredModel, runBacktest } from '@/lib/backtest';
 import type { BacktestResult, DayData, StoredFile, StoredModel, StoredReport } from '@/types';
@@ -13,13 +13,18 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate } from '@/lib/nse';
+
+function localDateISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 function latestWeekday(): string {
   const d = new Date();
-  d.setDate(d.getDate() - 1); // yesterday by default (yesterday's data is always published)
-  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  d.setDate(d.getDate() - 1); // yesterday by default (yesterday's data is usually published)
+  if (!isNseFoCalendarCovered(localDateISO(d))) return localDateISO(d);
+  while (!isNseFoTradingSessionDate(localDateISO(d))) d.setDate(d.getDate() - 1);
+  return localDateISO(d);
 }
 
 export default function App() {
@@ -27,6 +32,7 @@ export default function App() {
   const [tradeDate, setTradeDate] = useState(latestWeekday);
   const [loadedDay, setLoadedDay] = useState<DayData | null>(null);
   const [loadingData, setLoadingData] = useState(false);
+  const [importingData, setImportingData] = useState(false);
   const [dataInfo, setDataInfo] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<string | null>(null);
@@ -37,7 +43,12 @@ export default function App() {
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [reports, setReports] = useState<StoredReport[]>([]);
   const [usage, setUsage] = useState(0);
-  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel());
+  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel('NIFTY', tradeDate));
+  const symbolRef = useRef(symbol);
+  const loadRequestRef = useRef(0);
+  const analysisRequestRef = useRef(0);
+  const backtestRequestRef = useRef(0);
+  useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol, tradeDate)); }, [symbol, tradeDate]);
 
   const [windowDays, setWindowDays] = useState(60);
   const [btRunning, setBtRunning] = useState(false);
@@ -70,45 +81,79 @@ export default function App() {
   }, [expiries, expiry, expiryTouched]);
 
   const handleLoadData = async () => {
+    const request = ++loadRequestRef.current;
+    const requestedDate = tradeDate;
     setLoadingData(true);
     setStatusError(null);
+    setOutcome(null);
     try {
-      const res = await fetchDay(tradeDate);
+      const res = await fetchDay(requestedDate);
+      if (request !== loadRequestRef.current) return;
       setLoadedDay(res.day);
       setDataInfo(
-        `Official NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
+        `NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
         (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`),
       );
       setOutcome(null);
     } catch (e) {
+      if (request !== loadRequestRef.current) return;
       setLoadedDay(null);
       setDataInfo('');
       setStatusError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoadingData(false);
+      if (request === loadRequestRef.current) setLoadingData(false);
+      refreshLibrary();
+    }
+  };
+
+  const handleImportFile = async (file: File) => {
+    const request = ++loadRequestRef.current;
+    const requestedDate = tradeDate;
+    setImportingData(true);
+    setStatusError(null);
+    setOutcome(null);
+    try {
+      const day = await importBhavcopyFile(file, requestedDate);
+      if (request !== loadRequestRef.current) return;
+      setLoadedDay(day);
+      setDataInfo(`NSE-format bhavcopy imported locally · ${day.contracts.length.toLocaleString('en-IN')} contracts · ${file.name}`);
+      setOutcome(null);
+    } catch (e) {
+      if (request !== loadRequestRef.current) return;
+      setLoadedDay(null);
+      setDataInfo('');
+      setStatusError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (request === loadRequestRef.current) setImportingData(false);
       refreshLibrary();
     }
   };
 
   const handleAnalyze = async () => {
+    const request = ++analysisRequestRef.current;
+    const requestSymbol = symbol;
     setAnalyzing(true);
     setStatusError(null);
     try {
-      const res = await analyze(symbol, tradeDate, expiryTouched ? expiry : null);
+      const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null, () => request === analysisRequestRef.current && symbolRef.current === requestSymbol);
+      if (request !== analysisRequestRef.current) return;
       setOutcome(res);
       toast.success(`Levels generated for ${res.report.forDate}`, {
         description: `${res.report.symbol}: S1/R1 derived from ${res.candidates.length} data-driven candidates.`,
       });
     } catch (e) {
+      if (request !== analysisRequestRef.current) return;
       setStatusError(e instanceof Error ? e.message : String(e));
       toast.error('Analysis failed', { description: e instanceof Error ? e.message : String(e) });
     } finally {
-      setAnalyzing(false);
+      if (request === analysisRequestRef.current) setAnalyzing(false);
       refreshLibrary();
     }
   };
 
   const handleRunBacktest = async () => {
+    const request = ++backtestRequestRef.current;
+    const runSymbol = symbol;
     setBtRunning(true);
     setBtError(null);
     setBtResult(null);
@@ -116,13 +161,14 @@ export default function App() {
     try {
       const end = loadedDay ? loadedDay.tradeDate : tradeDate;
       const result = await runBacktest(
-        symbol,
+        runSymbol,
         end,
         windowDays,
         async (d) => {
           try { return (await fetchDay(d)).day; } catch { return null; }
         },
         (p) => {
+          if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
           if (p.phase === 'downloading') {
             setBtProgress(Math.round((p.done / p.total) * 70));
             setBtMessage(p.message);
@@ -131,17 +177,19 @@ export default function App() {
             setBtMessage(p.message);
           }
         },
+        () => request === backtestRequestRef.current && symbolRef.current === runSymbol,
       );
+      if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
       setBtResult(result);
       setBtProgress(100);
-      setModel(loadStoredModel());
-      toast.success(`Autonomous backtest complete — best model: ${result.chosenModel}`, {
-        description: `Test hit-rate ${(result.chosenTestAcc * 100).toFixed(1)}% on ${result.nSamples} samples.`,
+      setModel(loadStoredModel(runSymbol, end));
+      toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
+        description: `Validation ${((result.rows.find((r) => r.chosen)?.valAcc ?? 0) * 100).toFixed(1)}% · holdout test ${(result.chosenTestAcc * 100).toFixed(1)}% · baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Validation gate passed.' : 'Heuristic ranking remains active.'}`,
       });
     } catch (e) {
-      setBtError(e instanceof Error ? e.message : String(e));
+      if (request === backtestRequestRef.current && symbolRef.current === runSymbol) setBtError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBtRunning(false);
+      if (request === backtestRequestRef.current) setBtRunning(false);
       refreshLibrary();
     }
   };
@@ -161,8 +209,8 @@ export default function App() {
             free · local · data-driven levels from official NSE reports
           </span>
           <div className="ml-auto flex items-center gap-2 text-[10px]">
-            <span className={`rounded border px-2 py-0.5 ${model ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
-              {model ? `ML: ${model.name}` : 'ML: not trained'}
+            <span className={`rounded border px-2 py-0.5 ${model?.hasEdge ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
+              {model?.hasEdge ? `ML validation gate passed: ${model.name}` : model ? 'ML: no validated edge' : 'ML: no date-matched model'}
             </span>
             <span className="rounded border border-border text-muted-foreground px-2 py-0.5 hidden md:inline">
               {(usage / 1048576).toFixed(1)} MB local
@@ -174,16 +222,18 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); setOutcome(null); }}
+          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
-          setTradeDate={(d) => { setTradeDate(d); setLoadedDay(null); setDataInfo(''); setOutcome(null); setExpiryTouched(false); }}
+          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
           loadingData={loadingData}
+          importingData={importingData}
           dataLoaded={loadedDay !== null}
           dataInfo={dataInfo}
           expiries={expiries}
           expiry={expiry}
-          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); }}
+          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; setAnalyzing(false); setOutcome(null); setStatusError(null); }}
           onLoadData={handleLoadData}
+          onImportFile={handleImportFile}
           analyzing={analyzing}
           canAnalyze={loadedDay !== null}
           onAnalyze={handleAnalyze}
@@ -201,7 +251,14 @@ export default function App() {
           btResult={btResult}
           btError={btError}
           windowDays={windowDays}
-          setWindowDays={setWindowDays}
+          setWindowDays={(days) => {
+            if (days === windowDays) return;
+            setWindowDays(days);
+            backtestRequestRef.current++;
+            setBtRunning(false);
+            setBtResult(null);
+            setBtError(null);
+          }}
           symbol={symbol}
           onRunBacktest={handleRunBacktest}
           onRefresh={refreshLibrary}
@@ -217,8 +274,8 @@ export default function App() {
       </main>
 
       <footer className="max-w-[1600px] mx-auto px-4 pb-6 text-[10px] text-muted-foreground leading-relaxed">
-        Levels are statistical estimates derived from NSE bhavcopy data (OI walls, fresh writing,
-        volume hotspots, max pain, traded extremes) and are not investment advice. Data source:
+        Levels are statistical estimates derived from NSE bhavcopy data (option OI concentrations/additions,
+        separate CE/PE volume, max pain and basis-adjusted futures ranges) and are not investment advice. Data source:
         National Stock Exchange of India free archives. Selected trading date: {fmtDate(tradeDate)}.
       </footer>
       <Toaster theme="dark" position="bottom-right" />

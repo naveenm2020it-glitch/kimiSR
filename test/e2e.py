@@ -1,35 +1,84 @@
 #!/usr/bin/env python3
 """E2E browser test: serves dist/, stubs the free CORS proxies with synthetic
 NSE bhavcopy data, and drives the whole user flow."""
+import calendar
+import io
 import re
 import subprocess
 import sys
-import time
+import zipfile
+from datetime import date, timedelta
 from playwright.sync_api import sync_playwright
 
 PORT = 8734
 BASE = f"http://localhost:{PORT}"
 
 
+def next_tuesday(day: date) -> date:
+    return day + timedelta(days=(1 - day.weekday()) % 7)
+
+
+def last_tuesday(year: int, month: int) -> date:
+    last_day = date(year, month, calendar.monthrange(year, month)[1])
+    return last_day - timedelta(days=(last_day.weekday() - 1) % 7)
+
+
+def next_monthly_expiry(day: date) -> date:
+    expiry = last_tuesday(day.year, day.month)
+    if expiry >= day:
+        return expiry
+    year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
+    return last_tuesday(year, month)
+
+
 def synth_csv(ymd: str) -> str:
-    y, m, d = int(ymd[:4]), int(ymd[4:6]), int(ymd[6:8])
-    base = 26000 + ((y * 372 + m * 31 + d) % 12) * 50
+    trade_day = date.fromisoformat(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}")
+    iso = trade_day.isoformat()
+    base = 26000 + ((trade_day.year * 372 + trade_day.month * 31 + trade_day.day) % 12) * 50
     prev = base - 60
-    rows = ["TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal"]
-    expiry = f"{y}-{m:02d}-{(d // 7) * 7 + 7:02d}"
-    rows.append(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}|FO|NSE|IDF|1|NIFTY|{expiry}|0|XX|{prev}|{base+40}|{base-50}|{base}|{base}|{prev}|120000|6000|220000|1100000")
-    for k in range(base - 500, base + 501, 50):
-        dist = abs(k - base)
-        ce_oi = max(500, 150000 - dist * 260 + (30000 if k % 100 == 0 else 0))
-        pe_oi = max(500, 140000 - dist * 240 + (26000 if k % 100 == 50 else 0))
-        ce_chg = (14000 if k % 100 == 0 else -4000) + (base - k) // 8
-        pe_chg = (13000 if k % 100 == 50 else -3500) + (k - base) // 8
+    option_expiry = next_tuesday(trade_day).isoformat()
+    future_expiry = next_monthly_expiry(trade_day).isoformat()
+    header = (
+        "BizDt|Sgmt|Src|FinInstrmTp|FinInstrmId|ISIN|TckrSymb|XpryDt|"
+        "FininstrmActlXpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|"
+        "LwPric|ClsPric|LastPric|PrvsClsgPric|UndrlygPric|SttlmPric|"
+        "OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd|"
+        "SsnId|NewBrdLotQty|Rmks|Rsvd1|Rsvd2|Rsvd3|Rsvd4"
+    )
+    rows = [header]
+    # Futures close is 20 points above the underlying; all OHLC values are valid.
+    rows.append("|".join(map(str, [
+        iso, "FO", "NSE", "IDF", 1, "", "NIFTY", future_expiry, future_expiry,
+        "", "", "NIFTY FUT", base + 10, base + 60, base - 30, base + 20,
+        base + 20, prev, base, base + 20, 120000, 6000, 220000, 1100000,
+        1000, "1", 25, "", "", "", "", "",
+    ])))
+    for strike in range(base - 500, base + 501, 50):
+        dist = abs(strike - base)
+        ce_oi = max(500, 150000 - dist * 260 + (40000 if strike % 100 == 0 else 0))
+        pe_oi = max(500, 140000 - dist * 240 + (35000 if strike % 100 == 50 else 0))
+        ce_chg = (15000 if strike % 100 == 0 else -4000) + (base - strike) // 8
+        pe_chg = (14000 if strike % 100 == 50 else -3500) + (strike - base) // 8
         ce_vol = max(300, 70000 - dist * 90)
         pe_vol = max(300, 65000 - dist * 85)
-        iso = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
-        rows.append(f"{iso}|FO|NSE|IDO|2|NIFTY|{expiry}|{k}|CE|10|20|5|12|12|11|{ce_oi}|{ce_chg}|{ce_vol}|50000")
-        rows.append(f"{iso}|FO|NSE|IDO|3|NIFTY|{expiry}|{k}|PE|10|20|5|12|12|11|{pe_oi}|{pe_chg}|{pe_vol}|50000")
+        for opt_type, oi, oi_change, volume in (
+            ("CE", ce_oi, ce_chg, ce_vol),
+            ("PE", pe_oi, pe_chg, pe_vol),
+        ):
+            rows.append("|".join(map(str, [
+                iso, "FO", "NSE", "IDO", 2 if opt_type == "CE" else 3, "",
+                "NIFTY", option_expiry, option_expiry, strike, opt_type,
+                f"NIFTY {strike} {opt_type}", 10, 20, 5, 12, 12, 11, base, 12,
+                oi, oi_change, volume, 50000, 400, "1", 25, "", "", "", "", "",
+            ])))
     return "\n".join(rows)
+
+
+def synth_zip(ymd: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("BhavCopy.csv", synth_csv(ymd))
+    return buffer.getvalue()
 
 
 def main():
@@ -38,6 +87,8 @@ def main():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     errors = []
+    proxy_requests = []
+    proxy_matches = []
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
@@ -47,10 +98,19 @@ def main():
 
             def handle_route(route):
                 url = route.request.url
-                if any(h in url for h in ("corsproxy.io", "allorigins", "codetabs")):
+                if any(h in url for h in ("proxy.cors.dev", "allorigins", "codetabs")):
+                    proxy_requests.append(url)
                     m = re.search(r"BhavCopy_NSE_FO_0_0_0_(\d{8})", url)
                     if m:
-                        return route.fulfill(status=200, content_type="text/plain", body=synth_csv(m.group(1)))
+                        proxy_matches.append(m.group(1))
+                        if len(proxy_matches) == 1:
+                            blob = b"PK\\x03\\x04" + (b"corrupt archive payload " * 40)
+                            print("first proxy intentionally returns a corrupt ZIP to verify fallback")
+                        else:
+                            blob = synth_zip(m.group(1))
+                            print("stubbed valid NSE ZIP:", m.group(1), "bytes:", len(blob), "url:", url[:180])
+                        return route.fulfill(status=200, content_type="application/zip", headers={"Access-Control-Allow-Origin": "*"}, body=blob)
+                    print("unmatched proxy request:", url)
                     return route.fulfill(status=404, body="not found")
                 return route.continue_()
 
@@ -59,10 +119,31 @@ def main():
             page.wait_for_timeout(800)
 
             assert page.locator("h1").inner_text().strip().upper().startswith("NSE"), "header missing"
+            manifest_href = page.locator('link[rel="manifest"]').get_attribute("href")
+            assert manifest_href, "PWA manifest link missing"
+            manifest = page.evaluate("(url) => fetch(url).then((response) => response.json())", manifest_href)
+            assert manifest.get("start_url") == "./", f"unexpected PWA start_url: {manifest.get('start_url')}"
+            assert manifest.get("scope") == "./", f"unexpected PWA scope: {manifest.get('scope')}"
+            print("PWA manifest uses relative start URL and scope")
 
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
-            page.wait_for_selector("text=Official NSE F&O bhavcopy loaded", timeout=20000)
+            try:
+                page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            except Exception:
+                print("E2E download diagnostic body:", page.locator("body").inner_text()[:4000])
+                print("E2E proxy requests:", proxy_requests)
+                print("E2E proxy matched dates:", proxy_matches)
+                print("E2E browser errors:", errors[:20])
+                raise
+
+            assert len(proxy_matches) >= 2, f"proxy fallback was not exercised: {proxy_requests}"
+            if "proxy.cors.dev" in proxy_requests[0]:
+                assert "allorigins.win" in proxy_requests[1], f"unexpected proxy fallback order: {proxy_requests}"
+            else:
+                assert "allorigins.win" in proxy_requests[0] and "codetabs" in proxy_requests[1], f"unexpected fallback after first proxy network failure: {proxy_requests}"
+                print("first proxy was not intercepted by the browser test runner; fallback continued through allorigins and codetabs")
+            print("invalid first intercepted proxy response was rejected; next proxy fallback succeeded")
 
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
@@ -80,10 +161,10 @@ def main():
             # Model & backtest tab: run short autonomous backtest (30 days)
             page.get_by_role("tab", name="Model").click()
             page.locator("select").nth(2).select_option("30")
-            page.get_by_role("button", name="Run backtest").click()
+            page.get_by_role("button", name=re.compile("Run backtest")).click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
             page.wait_for_selector("td:has-text('Logistic regression')", timeout=60000)
-            assert page.locator("text=best").count() >= 1, "no model chosen shown"
+            assert page.locator("text=SELECTED").count() >= 1 or page.locator("text=selected").count() >= 1, "no validation-selected model shown"
             page.screenshot(path="/tmp/e2e_backtest.png")
             print("backtest finished, model comparison shown")
 
@@ -120,6 +201,21 @@ def main():
             assert n_after == n_before - 1, f"delete failed: {n_before} -> {n_after}"
             print("file delete OK")
 
+            # Manual NSE ZIP import bypasses unreliable public CORS proxies and stays local.
+            manual_date = proxy_matches[1]
+            page.locator("#nse-manual-import").set_input_files({
+                "name": "manual-nse.zip",
+                "mimeType": "application/zip",
+                "buffer": synth_zip(manual_date),
+            })
+            page.wait_for_selector("text=NSE-format bhavcopy imported locally", timeout=20000)
+            page.get_by_role("button", name=re.compile("Download NSE report")).click()
+            page.wait_for_selector("text=from your local storage", timeout=20000)
+            print("manual NSE ZIP import and cache-first reload OK")
+            page.get_by_role("button", name="Generate S/R levels").click()
+            page.wait_for_selector("text=pts away", timeout=20000)
+            print("analysis from manually imported NSE ZIP OK")
+
             # mobile viewport check
             page.set_viewport_size({"width": 375, "height": 800})
             page.wait_for_timeout(600)
@@ -127,6 +223,15 @@ def main():
             overflow = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1")
             assert not overflow, "horizontal scroll on mobile"
             print("mobile viewport OK")
+
+            # Confirm that the installed PWA shell can reopen without a network connection.
+            page.unroute("**/*", handle_route)
+            page.wait_for_function("Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)", timeout=20000)
+            page.context.set_offline(True)
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("h1", timeout=10000)
+            print("offline app-shell navigation OK")
+            page.context.set_offline(False)
 
             browser.close()
     finally:

@@ -100,17 +100,20 @@ export class RidgeModel implements Model {
     // fitted values that maximises training accuracy
     const raws = X.map((x) => x.reduce((a, val, j) => a + val * this.w[j], this.b));
     const pairs = raws.map((r, i) => ({ r, y: y[i] })).sort((a, b2) => a.r - b2.r);
-    const totalOnes = y.reduce((a, v) => a + v, 0);
-    let suffixOnes = 0;
-    let bestT = pairs[0].r - 1;
+    const minMargin = Math.max(1, Math.abs(pairs[0].r) * 1e-9);
+    const maxMargin = Math.max(1, Math.abs(pairs[pairs.length - 1].r) * 1e-9);
+    const thresholds = [pairs[0].r - minMargin];
+    for (let i = 1; i < pairs.length; i++) {
+      if (pairs[i].r > pairs[i - 1].r) thresholds.push(pairs[i - 1].r + (pairs[i].r - pairs[i - 1].r) / 2);
+    }
+    thresholds.push(pairs[pairs.length - 1].r + maxMargin);
+    let bestT = thresholds[0];
     let bestCorrect = -1;
-    for (let i = pairs.length - 1; i >= 0; i--) {
-      suffixOnes += pairs[i].y;
-      // threshold between pairs[i-1] and pairs[i]: predict 1 for all j >= i
-      const correct = suffixOnes + i - (totalOnes - suffixOnes);
+    for (const threshold of thresholds) {
+      const correct = pairs.reduce((sum, pair) => sum + ((pair.r >= threshold ? 1 : 0) === pair.y ? 1 : 0), 0);
       if (correct > bestCorrect) {
         bestCorrect = correct;
-        bestT = i === 0 ? pairs[0].r - 1 : (pairs[i - 1].r + pairs[i].r) / 2;
+        bestT = threshold;
       }
     }
     this.t = bestT;

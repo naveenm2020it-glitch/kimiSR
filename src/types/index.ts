@@ -16,6 +16,7 @@ export interface ContractRow {
   oiChg: number;
   volume: number; // contracts
   turnover: number; // Rs lakhs (as published)
+  underlying?: number | null; // UDiFF UndrlygPric: underlying index/asset close for the contract
 }
 
 /** One trading day of F&O bhavcopy data */
@@ -52,11 +53,11 @@ export interface MarketSnapshot {
   tradeDate: string;
   symbol: string;
   expiry: string;
-  fut: FutData; // futures of the SELECTED expiry
-  prevFut: FutData | null; // previous trading day, nearest-month futures
-  nextFut: FutData | null; // next trading day, nearest-month futures (backtest label only)
+  fut: FutData; // spot-equivalent OHLC, futures OHLC adjusted by the same-day closing basis
+  prevFut: FutData | null; // previous session spot-equivalent OHLC
+  nextFut: FutData | null; // next session spot-equivalent OHLC (backtest label only)
   strikes: StrikeData[]; // sorted ascending
-  close: number; // futures close = "previous day's close" reference
+  close: number; // UDiFF underlying close (spot/index reference), not the futures close
   prevClose: number;
   maxPain: number;
   daysToExpiry: number;
@@ -72,7 +73,7 @@ export interface Candidate {
 }
 
 export interface ScoredLevel extends Candidate {
-  probability: number; // model-estimated chance of a reaction (0-1)
+  score: number; // relative model/heuristic ranking score (not a calibrated probability)
   rank: number;
   reasons: string[];
 }
@@ -117,15 +118,24 @@ export interface BacktestResult {
 }
 
 export interface StoredModel {
-  version: 1;
+  version: 8;
+  symbol: string;
   name: string;
   params: unknown;
   scaler: { mean: number[]; std: number[] };
   featureNames: string[];
   trainAcc: number;
   testAcc: number;
+  baseline: number;
+  validationAcc: number;
+  validationSamples: number;
+  validationSessions: number;
+  testSamples: number;
+  testSessions: number;
+  hasEdge: boolean;
   nSamples: number;
   trainedAt: number;
+  trainedThrough: string; // latest trading session included in the training data
 }
 
 // ---------- Storage types ----------

@@ -3,11 +3,11 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, extractFeatures, generateCandidates } from './levels';
-import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName } from './nse';
+import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates } from './levels';
+import { fetchViaProxies, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
-  findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
+  deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
 
 export interface FetchDayResult {
@@ -18,22 +18,42 @@ export interface FetchDayResult {
 
 /** Cache-first day fetcher: local store -> NSE archives via proxy. */
 export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
+  if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet. Update the calendar before downloading or analysing this date.`);
+  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
   const cached = await findFileByDate(dateISO);
   if (cached) {
     const blob = await getFileBlob(cached.id);
     if (blob) {
-      const { day } = await parseBhavcopy(await blob.arrayBuffer(), cached.name, dateISO);
-      return { day, fromCache: true, proxy: 'local storage' };
+      try {
+        const { day } = await parseBhavcopy(await blob.arrayBuffer(), cached.name, dateISO);
+        return { day, fromCache: true, proxy: 'local storage' };
+      } catch {
+        // A corrupt or obsolete local copy must not block a fresh NSE download.
+        try { await deleteDownloadedFile(cached.id); } catch { /* the fresh write below can still replace it */ }
+      }
     }
   }
-  const outcome = await fetchViaProxies(foBhavcopyUrls(dateISO)[0]);
-  if (!outcome.ok || !outcome.bytes) {
+  const urls = foBhavcopyUrls(dateISO);
+  let outcome: FetchOutcome | null = null;
+  let sourceUrl = urls[0];
+  let lastError = 'all official URL variants failed';
+  for (const url of urls) {
+    const validationName = reportFileName(dateISO, true);
+    const attempt = await fetchViaProxies(url, async (bytes) => { await parseBhavcopy(bytes, validationName, dateISO); });
+    if (attempt.ok && attempt.bytes) {
+      outcome = attempt;
+      sourceUrl = url;
+      break;
+    }
+    lastError = attempt.error ?? lastError;
+  }
+  if (!outcome || !outcome.bytes) {
     throw new Error(
-      `Could not download the NSE bhavcopy for ${dateISO}. ` +
-      `Reason: ${outcome.error ?? 'unknown'}. This date may be a holiday, or all free data proxies are temporarily busy — retry in a minute.`,
+      `Could not download the official NSE UDiFF bhavcopy for ${dateISO}. ` +
+      `Reason: ${lastError}. This date may be a holiday, or the free CORS proxies may be unavailable — retry later or select a valid trading date.`,
     );
   }
-  const name = reportFileName(dateISO) + (outcome.viaZip ? '.zip' : '');
+  const name = reportFileName(dateISO, outcome.viaZip);
   const { day } = await parseBhavcopy(outcome.bytes, name, dateISO);
   const meta: StoredFile = {
     id: `bhav-${dateISO}`,
@@ -42,22 +62,44 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
     kind: 'bhavcopy',
     size: outcome.bytes.byteLength,
     savedAt: Date.now(),
-    url: foBhavcopyUrls(dateISO)[0],
+    url: sourceUrl,
   };
   await saveDownloadedFile(meta, new Blob([outcome.bytes]));
   return { day, fromCache: false, proxy: outcome.usedProxy };
 }
 
-/** Walk backwards/forwards over weekdays until a fetchable trading day is found. */
-async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1, attempts = 6): Promise<DayData | null> {
+/** Import a user-downloaded NSE-format bhavcopy without relying on public CORS proxies. */
+export async function importBhavcopyFile(file: File, dateISO: string): Promise<DayData> {
+  if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet.`);
+  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
+  if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Choose a non-empty NSE ZIP/CSV file smaller than 25 MB.');
+  const bytes = await file.arrayBuffer();
+  const { day } = await parseBhavcopy(bytes, file.name, dateISO);
+  const meta: StoredFile = {
+    id: `bhav-${dateISO}`,
+    name: file.name,
+    dateISO,
+    kind: 'bhavcopy',
+    size: bytes.byteLength,
+    savedAt: Date.now(),
+    url: 'manual-import',
+  };
+  await saveDownloadedFile(meta, new Blob([bytes]));
+  return day;
+}
+
+/** Find the immediately preceding known F&O session; never skip an unexplained weekday download failure. */
+async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promise<DayData | null> {
   const d = new Date(dateISO + 'T00:00:00Z');
-  for (let i = 0; i < attempts; i++) {
-    do { d.setUTCDate(d.getUTCDate() + direction); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== dateISO) return null;
+  for (let i = 0; i < 15; i++) {
+    d.setUTCDate(d.getUTCDate() + direction);
     const iso = d.toISOString().slice(0, 10);
+    if (!isNseFoTradingSessionDate(iso)) continue;
     try {
       return (await fetchDay(iso)).day;
     } catch {
-      // holiday / unavailable — keep walking
+      return null;
     }
   }
   return null;
@@ -69,16 +111,16 @@ function heuristicScore(feats: number[]): number {
   return 0.45 * feats[3] + 0.35 * feats[1] + 0.2 * proximity;
 }
 
-function reasonFor(cand: Candidate, prob: number): string[] {
+function reasonFor(cand: Candidate, score: number): string[] {
   const reasons: string[] = [`Source pattern: ${cand.source}`];
-  if (prob >= 0.62) reasons.push('High model confidence');
-  else if (prob >= 0.5) reasons.push('Moderate model confidence');
-  else reasons.push('Low model confidence — treat as weak');
-  if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest absorbs moves near this strike');
-  if (cand.source.includes('writing')) reasons.push('Fresh option writing during the session marks a defended zone');
-  if (cand.source.includes('Volume')) reasons.push('Heaviest intraday trading occurred at this strike');
-  if (cand.source.includes('Max pain')) reasons.push('Options expiry pull towards this strike');
-  if (cand.source.includes('traded') || cand.source.includes('day')) reasons.push('Actual traded extreme of the session');
+  if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
+  else if (score >= 0.5) reasons.push('Mid-range relative ranking score; this is not a calibrated probability');
+  else reasons.push('Lower relative ranking score — treat as a weaker candidate');
+  if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest is concentrated at this strike');
+  if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
+  if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
+  if (cand.source.includes('Max pain')) reasons.push('Open-interest-weighted intrinsic payout estimate; not a price forecast');
+  if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
   return reasons;
 }
 
@@ -95,39 +137,43 @@ export async function analyze(
   symbol: string,
   tradeDateISO: string,
   expiryOverride: string | null,
+  isCurrent: () => boolean = () => true,
 ): Promise<AnalysisOutcome> {
   const main = await fetchDay(tradeDateISO);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
+  if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
-    throw new Error(`No F&O data for ${symbol} on ${tradeDateISO}. Try another date or instrument.`);
+    const hasOptions = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'));
+    const hasUnderlying = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && typeof c.underlying === 'number' && Number.isFinite(c.underlying) && c.underlying > 0);
+    if (hasOptions && !hasUnderlying) throw new Error('This bhavcopy does not contain a valid UDiFF underlying close (UndrlygPric). The app will not compare index option strikes with unadjusted futures prices.');
+    throw new Error(`No usable F&O data for ${symbol} on ${tradeDateISO}. Try another date or instrument.`);
   }
+  if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
   // keep candidates near the previous close (requirement), relax if needed
-  let cands = generateCandidates(snap).filter(
-    (c) => Math.abs(c.level - snap.close) / snap.close <= 0.012,
-  );
-  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
-    cands = generateCandidates(snap).filter(
-      (c) => Math.abs(c.level - snap.close) / snap.close <= 0.02,
-    );
-  }
-  if (cands.length < 2) throw new Error('Not enough option data near the close to derive levels.');
+  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter(
+    (c) => Math.abs(c.level - snap.close) / snap.close < 0.02,
+  ));
+  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  const model = loadStoredModel();
+  const storedModel = loadStoredModel(symbol, tradeDateISO);
+  const nearestExpiry = allExpiries(main.day, symbol, tradeDateISO)[0];
+  const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
+  const model = storedModel?.hasEdge && expiryCompatible ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
 
   const scored: ScoredLevel[] = cands.map((c) => {
     const f = feats.get(c)!;
-    const probability = model ? scoreCandidate(model, f) : heuristicScore(f);
-    return { ...c, probability, rank: 0, reasons: reasonFor(c, probability) };
+    const score = model ? scoreCandidate(model, f) : heuristicScore(f);
+    return { ...c, score, rank: 0, reasons: reasonFor(c, score) };
   });
 
   // pick top-2 per side, enforcing minimum separation
   const minSep = snap.close * 0.0012;
   const pick = (side: 'S' | 'R') => {
-    const sorted = scored.filter((s) => s.side === side).sort((a, b) => b.probability - a.probability);
+    const sorted = scored.filter((s) => s.side === side).sort((a, b) => b.score - a.score);
     const chosen: ScoredLevel[] = [];
     for (const s of sorted) {
       if (chosen.every((c) => Math.abs(c.level - s.level) >= minSep)) chosen.push(s);
@@ -137,12 +183,12 @@ export async function analyze(
   };
   const supports = pick('S').map((s, i) => ({ ...s, rank: i + 1 }));
   const resistances = pick('R').map((s, i) => ({ ...s, rank: i + 1 }));
-  if (supports.length === 0 || resistances.length === 0) {
+  if (supports.length < 2 || resistances.length < 2) {
     throw new Error('Could not find two distinct levels on each side of the close.');
   }
 
   const levelReport: LevelReport = {
-    id: `lvl-${Date.now()}`,
+    id: `lvl-${crypto.randomUUID()}`,
     createdAt: Date.now(),
     symbol,
     tradeDate: tradeDateISO,
@@ -150,9 +196,9 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: model?.name ?? 'Heuristic pre-model scoring (run backtest to train ML)',
+    modelName: model?.name ?? (storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model trained on nearest expiry; selected expiry differs)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
-    snapshotNote: `Levels derived for ${nextWeekday(tradeDateISO)} intraday session, from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Previous close reference: ${snap.close.toFixed(2)}.`,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -165,7 +211,12 @@ export async function analyze(
     csv,
     meta: levelReport,
   };
+  if (!isCurrent()) throw new Error('Analysis cancelled because the selected index, date or expiry changed.');
   await saveGeneratedReport(stored);
+  if (!isCurrent()) {
+    await deleteGeneratedReport(stored.id);
+    throw new Error('Analysis cancelled because the selected index, date or expiry changed.');
+  }
 
   return {
     report: levelReport,
@@ -181,7 +232,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   const bar = '======================================================================';
   const thin = '----------------------------------------------------------------------';
   const l = (s: ScoredLevel) =>
-    `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  confidence ${(s.probability * 100).toFixed(0)}%  [${s.source}]`;
+    `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  ranking score ${(s.score * 100).toFixed(0)}/100  [${s.source}]`;
 
   const lines: string[] = [
     bar,
@@ -189,11 +240,11 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Symbol: ${report.symbol}    Generated: ${new Date(report.createdAt).toLocaleString('en-IN')}`,
     bar,
     `  Analysis date (NSE data) : ${report.tradeDate}`,
-    `  Levels valid for session : ${report.forDate} (next trading day, intraday)`,
+    `  Expected next F&O session : ${report.forDate} (built-in holiday calendar covers 2026 only)`,
     `  Expiry used              : ${report.expiry}`,
     `  Reference close          : ${report.close.toFixed(2)}`,
     `  Model                    : ${report.modelName}` +
-      (report.modelTestAccuracy !== null ? `  (backtest hit-rate ${(report.modelTestAccuracy * 100).toFixed(1)}%)` : ''),
+      (report.modelTestAccuracy !== null ? `  (test accuracy on daily-OHLC proxy labels ${(report.modelTestAccuracy * 100).toFixed(1)}%)` : ''),
     '',
     '  DERIVED LEVELS (near previous close, no pivot formulas used)',
     thin,
@@ -219,25 +270,26 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .sort((a, b) => b.level - a.level)
       .map(
         (c) =>
-          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.probability * 100).toFixed(0).padStart(3)}%  ${c.source}`,
+          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  ${c.source}`,
       ),
     '',
     bar,
-    '  Method: candidate levels are derived purely from NSE bhavcopy data',
-    '  (open-interest walls, fresh writing, volume hotspots, max pain and',
-    '  traded extremes). A machine-learning model trained by in-app',
-    '  backtesting ranks the candidates. Not investment advice.',
+    '  Method: selected-expiry OI walls/additions, side-specific option volume,',
+    '  max pain and futures OHLC shifted to the underlying scale using closing basis.',
+    '  Basis-adjusted futures OHLC is not official index OHLC. Daily proxy labels',
+    '  cannot prove intraday rejection. Model scores',
+    '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
     '',
   );
   const csvRows = [
-    'level,side,rank,confidence_pct,picked,source',
+    'level,side,rank,ranking_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
       .map((c) => {
-        const picked = report.levels.some((p) => p.side === c.side && p.level === c.level);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},,${(c.probability * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };

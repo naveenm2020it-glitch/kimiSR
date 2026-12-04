@@ -6,11 +6,11 @@ import type { ContractRow, DayData, OptType } from '@/types';
 import JSZip from 'jszip';
 
 const num = (v: string | undefined): number => {
-  if (v === undefined) return 0;
+  if (v === undefined) return Number.NaN;
   const s = v.trim();
-  if (s === '' || s === '-' || s === 'NA' || s === 'NaN') return 0;
+  if (s === '' || s === '-' || /^NA$/i.test(s) || /^NaN$/i.test(s)) return Number.NaN;
   const n = Number(s.replace(/,/g, ''));
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) ? n : Number.NaN;
 };
 
 function normalizeHeader(h: string): string {
@@ -19,7 +19,7 @@ function normalizeHeader(h: string): string {
 
 // accepted header spellings (normalized) per logical field
 const FIELD_ALIASES: Record<string, string[]> = {
-  tradDt: ['traddt', 'date', 'date1', 'tradedate'],
+  tradDt: ['traddt', 'bizdt', 'date', 'date1', 'tradedate'],
   ticker: ['tckrsymb', 'ticker', 'symbol', 'security'],
   expiry: ['xprydt', 'expirydate', 'expiry'],
   strike: ['strkpric', 'strikeprice', 'strike'],
@@ -27,7 +27,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   finType: ['fininstrmtp', 'instrument', 'instrumenttype'],
   open: ['opnpric', 'open', 'openprice'],
   high: ['hghpric', 'high', 'highprice'],
-  low: ['lwrpric', 'low', 'lowprice'],
+  low: ['lwpric', 'lwrpric', 'low', 'lowprice'],
   close: ['clspric', 'close', 'closeprice'],
   last: ['lastpric', 'last', 'lastprice'],
   prevClose: ['prvsclsgpric', 'prevclose', 'previousclose', 'prevcloseprice'],
@@ -35,6 +35,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   oiChg: ['chnginopnintrst', 'changeinoi', 'changeinopeninterest', 'oichange'],
   volume: ['ttltradgvol', 'volume', 'contracts', 'tradedqty', 'totaltradedquantity'],
   turnover: ['ttltrfval', 'turnover', 'totalturnover', 'tradedvalue'],
+  underlying: ['undrlygpric', 'undrlyngpric', 'underlyingprice', 'underlyingvalue'],
 };
 
 function buildColMap(headerCells: string[]): Record<string, number> {
@@ -49,28 +50,29 @@ function buildColMap(headerCells: string[]): Record<string, number> {
 
 function isoFromAnyDate(s: string): string | null {
   const t = s.trim();
-  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); // ISO
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  m = t.match(/^(\d{2})-([A-Za-z]{3})-(\d{4})/); // dd-Mon-yyyy
+  const toISO = (year: number, month: number, day: number): string | null => {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  };
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/);
+  if (m) return toISO(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = t.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
   if (m) {
-    const mon = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(m[2].toUpperCase()) / 3;
-    if (mon >= 0 && Number.isInteger(mon)) {
-      return `${m[3]}-${String(mon + 1).padStart(2, '0')}-${m[1]}`;
-    }
+    const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(m[2].toUpperCase()) / 3 + 1;
+    if (Number.isInteger(month)) return toISO(Number(m[3]), month, Number(m[1]));
   }
-  m = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/); // dd/mm/yyyy
-  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return toISO(Number(m[3]), Number(m[2]), Number(m[1]));
   return null;
 }
-
 const OPTION_TYPES: OptType[] = ['CE', 'PE'];
 
 function classifyType(optType: string, finType: string, strike: number): OptType | null {
   const ot = optType.trim().toUpperCase();
-  if (OPTION_TYPES.includes(ot as OptType)) return ot as OptType;
-  const ft = finType.toUpperCase();
-  if (ft.includes('FUT') || ft === 'IDF' || ft === 'STF' || (strike === 0 && ft !== '')) return 'FUT';
-  if (ft.endsWith('CE') || ft.endsWith('PE')) return ft.slice(-2) as OptType;
+  if (OPTION_TYPES.includes(ot as OptType) && Number.isFinite(strike) && strike > 0) return ot as OptType;
+  const ft = finType.trim().toUpperCase();
+  if ((!ot || ot === 'XX') && (ft.includes('FUT') || ft === 'IDF' || ft === 'STF') && (!Number.isFinite(strike) || strike === 0)) return 'FUT';
   return null;
 }
 
@@ -105,11 +107,14 @@ export async function parseBhavcopy(
   const delimiter = (firstLine.match(/\|/g) || []).length >= 3 ? '|' : ',';
   const headerCells = firstLine.split(delimiter);
   const col = buildColMap(headerCells);
-  if (col.tradDt === undefined || col.ticker === undefined || col.close === undefined) {
-    throw new Error('Unrecognised bhavcopy column layout');
+  const requiredFields = ['tradDt', 'ticker', 'expiry', 'strike', 'optType', 'finType', 'open', 'high', 'low', 'close', 'prevClose', 'oi', 'oiChg', 'volume'];
+  const missingFields = requiredFields.filter((field) => col[field] === undefined);
+  if (missingFields.length) {
+    throw new Error(`Bhavcopy is missing required columns: ${missingFields.join(', ')}`);
   }
 
   const contracts: ContractRow[] = [];
+  const seenContracts = new Set<string>();
   let fileTradeDate: string | null = null;
   for (let i = 1; i < lines.length; i++) {
     const cells = lines[i].split(delimiter);
@@ -117,28 +122,47 @@ export async function parseBhavcopy(
     const dt = isoFromAnyDate(get('tradDt') ?? '');
     if (!dt) continue;
     fileTradeDate = fileTradeDate ?? dt;
-    if (dt !== fileTradeDate) continue; // defensive: keep one session per file
+    if (dt !== fileTradeDate) throw new Error(`Bhavcopy contains multiple trade dates: ${fileTradeDate} and ${dt}`);
     const rawOpt = (get('optType') ?? '').trim().toUpperCase();
-    const strike = num(get('strike'));
-    let type = classifyType(rawOpt, get('finType') ?? '', strike);
-    if (type === 'CE' && rawOpt === 'PE') type = 'PE';
+    const strikeValue = num(get('strike'));
+    const type = classifyType(rawOpt, get('finType') ?? '', strikeValue);
     if (!type) continue;
+    const strike = type === 'FUT' ? 0 : strikeValue;
+    const oi = num(get('oi'));
+    const oiChg = num(get('oiChg'));
+    const volume = num(get('volume'));
+    if (![oi, oiChg, volume].every(Number.isFinite) || oi < 0 || volume < 0) continue;
     const expiry = isoFromAnyDate(get('expiry') ?? '');
     if (!expiry) continue;
+    const symbol = (get('ticker') ?? '').trim().toUpperCase();
+    if (!symbol) continue;
+    // No-trade option rows can still carry valid OI. Missing prices are unknown, not a reason to discard the position.
+    const price = (key: string, fallback = 0) => {
+      const value = num(get(key));
+      return Number.isFinite(value) ? value : fallback;
+    };
+    const close = price('close', price('last'));
+    const turnover = price('turnover');
+    const underlyingValue = num(get('underlying'));
+    const underlying = Number.isFinite(underlyingValue) && underlyingValue > 0 ? underlyingValue : null;
+    const contractKey = `${symbol}|${type}|${expiry}|${strike}`;
+    if (seenContracts.has(contractKey)) throw new Error(`Duplicate contract row in NSE bhavcopy: ${contractKey}`);
+    seenContracts.add(contractKey);
     contracts.push({
-      symbol: (get('ticker') ?? '').trim().toUpperCase(),
+      symbol,
       type,
       expiry,
       strike,
-      open: num(get('open')),
-      high: num(get('high')),
-      low: num(get('low')),
-      close: num(get('close')) || num(get('last')),
-      prevClose: num(get('prevClose')),
-      oi: num(get('oi')),
-      oiChg: num(get('oiChg')),
-      volume: num(get('volume')),
-      turnover: num(get('turnover')),
+      open: price('open'),
+      high: price('high'),
+      low: price('low'),
+      close,
+      prevClose: price('prevClose'),
+      oi,
+      oiChg,
+      volume,
+      turnover,
+      underlying,
     });
   }
 

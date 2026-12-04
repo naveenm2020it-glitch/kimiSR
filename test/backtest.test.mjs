@@ -1,6 +1,6 @@
 // Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
-import { runBacktest, loadStoredModel } from '../src/lib/backtest';
+import { runBacktest, loadStoredModel, createChronologicalSessionSplit, buildDataset } from '../src/lib/backtest';
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
@@ -12,15 +12,15 @@ globalThis.localStorage = {
 
 function synthDay(dateISO, base) {
   const rows = [];
-  rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal');
+  rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|UndrlygPric');
   const close = base;
   const prev = base - 40 + (base % 90);
   // weekly-ish expiry: upcoming Thursday relative to date
   const d = new Date(dateISO + 'T00:00:00Z');
   const exp = new Date(d);
-  exp.setUTCDate(exp.getUTCDate() + ((4 - exp.getUTCDay() + 7) % 7 || 7));
+  exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7));
   const expISO = exp.toISOString().slice(0, 10);
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, 0, 'XX', prev, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, '', '', close - 10, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(500, 150000 - dist * 260 + (k % 100 === 0 ? 40000 : 0));
@@ -29,10 +29,36 @@ function synthDay(dateISO, base) {
     const peChg = (k % 100 === 50 ? 14000 : -3500) + Math.round((k - close) / 8);
     const ceVol = Math.max(300, 70000 - dist * 90);
     const peVol = Math.max(300, 65000 - dist * 85);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'NIFTY', expISO, k, 'CE', 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'NIFTY', expISO, k, 'PE', 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'NIFTY', expISO, k, 'CE', 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, close - 20].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'NIFTY', expISO, k, 'PE', 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000, close - 20].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
+}
+
+const gapDates = ['2026-10-23', '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-30', '2026-11-02', '2026-11-03'];
+const gapDays = [];
+for (const dateISO of gapDates) {
+  const base = 26000 + ((gapDays.length * 37) % 14) * 50;
+  gapDays.push((await parseBhavcopy(synthDay(dateISO, base), `gap-${dateISO}.CSV`, dateISO)).day);
+}
+const gapDataset = buildDataset(gapDays, 'NIFTY', ['2026-10-29']);
+const inferredGapDataset = buildDataset(gapDays, 'NIFTY');
+if (inferredGapDataset.daysUsed.includes('2026-10-28') || inferredGapDataset.daysUsed.includes('2026-10-30')) throw new Error('dataset builder bridged a missing official session when unavailableDates was omitted');
+let duplicateSessionRejected = false;
+try { buildDataset([...gapDays, gapDays[0]], 'NIFTY'); } catch (e) { duplicateSessionRejected = String(e).includes('duplicate NSE session'); }
+if (!duplicateSessionRejected) throw new Error('dataset builder accepted duplicate trading-session data');
+if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
+if (!gapDataset.daysUsed.includes('2026-10-26') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
+
+const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
+const specialGapDays = [];
+for (const dateISO of specialGapDates) {
+  const base = 26000 + ((specialGapDays.length * 37) % 14) * 50;
+  specialGapDays.push((await parseBhavcopy(synthDay(dateISO, base), `special-gap-${dateISO}.CSV`, dateISO)).day);
+}
+const specialGapDataset = buildDataset(specialGapDays, 'NIFTY', ['2026-11-08']);
+if (specialGapDataset.daysUsed.includes('2026-11-09') || !specialGapDataset.daysUsed.includes('2026-11-11')) {
+  throw new Error('backtest failed to treat a missing Muhurat Sunday session as a data gap');
 }
 
 const cache = new Map();
@@ -44,14 +70,100 @@ const provider = async (dateISO) => {
   return day;
 };
 
-const res = await runBacktest('NIFTY', '2026-11-28', 30, provider, () => {});
+const split = createChronologicalSessionSplit(60);
+const dependencies = (sessions) => new Set(sessions.flatMap((i) => [i - 1, i, i + 1]));
+const trainDeps = dependencies(split.train);
+const validationDeps = dependencies(split.validation);
+const testDeps = dependencies(split.test);
+const overlaps = (a, b) => [...a].some((x) => b.has(x));
+if (overlaps(trainDeps, validationDeps) || overlaps(trainDeps, testDeps) || overlaps(validationDeps, testDeps)) {
+  throw new Error('temporal dependency leakage remains across train/validation/test partitions');
+}
+if (![35, 36, 47, 48].every((i) => split.purged.includes(i))) throw new Error('expected embargo dates were not purged');
+
+let latestSessionRejected = false;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async (dateISO) => dateISO === '2026-11-30' ? null : provider(dateISO), () => {});
+} catch (e) {
+  latestSessionRejected = String(e).includes('latest requested F&O session (2026-11-30) could not be downloaded');
+}
+if (!latestSessionRejected) throw new Error('backtest silently moved past a failed latest selected trading session');
+
+let mismatchedProviderDateRejected = false;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async () => provider('2026-11-27'), () => {});
+} catch (e) {
+  mismatchedProviderDateRejected = String(e).includes('returned 2026-11-27 for requested session 2026-11-30');
+}
+if (!mismatchedProviderDateRejected) throw new Error('backtest accepted a provider response for the wrong trading date');
+
+let shortWindowCalls = 0;
+let shortWindowRejected = false;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async (dateISO) => {
+    shortWindowCalls++;
+    if (shortWindowCalls > 1 && shortWindowCalls <= 14) return null;
+    return provider(dateISO);
+  }, () => {});
+} catch (e) {
+  shortWindowRejected = String(e).includes('Only 29 of 30 requested trading sessions');
+}
+if (!shortWindowRejected) throw new Error('backtest silently accepted fewer sessions than the requested history window');
+
+const res = await runBacktest('NIFTY', '2026-11-30', 30, provider, () => {});
 console.log('days:', res.nDays, 'samples:', res.nSamples, 'baseline:', res.baseline.toFixed(2));
 for (const r of res.rows) {
   console.log(`${r.chosen ? '*' : ' '} ${r.name}: train ${(r.trainAcc * 100).toFixed(1)} val ${(r.valAcc * 100).toFixed(1)} test ${(r.testAcc * 100).toFixed(1)} score ${r.score.toFixed(3)}`);
 }
 console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
-const stored = loadStoredModel();
+const stored = loadStoredModel('NIFTY');
+if (loadStoredModel('BANKNIFTY') !== null) throw new Error('NIFTY model leaked into BANKNIFTY');
 if (!stored) throw new Error('model not persisted');
+if (!loadStoredModel('NIFTY', '2026-11-30')) throw new Error('model should be available for its training-through date');
+if (!loadStoredModel('NIFTY', '2026-11-30')) throw new Error('recent model should remain usable on the next calendar day');
+if (loadStoredModel('NIFTY', '2026-11-26') !== null) throw new Error('model trained on future data was accepted');
+if (loadStoredModel('NIFTY', '2026-12-08') !== null) throw new Error('model older than seven calendar days was accepted');
 if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch');
+if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
+if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
+if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent validation sample');
+if (stored.version !== 8 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
+if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
+if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
+const modelStorageKey = 'nsr.chosenModel.v8.NIFTY';
+const originalStoredModel = store.get(modelStorageKey);
+store.set(modelStorageKey, JSON.stringify({ ...stored, params: null }));
+if (loadStoredModel('NIFTY') !== null) throw new Error('null model parameters should be rejected');
+const malformedParams = stored.name === 'Logistic regression' ? { w: [], b: 0 }
+  : stored.name === 'Ridge regression' ? { w: [], b: 0, t: 0.5 }
+  : stored.name === 'k-NN (k=7)' ? { X: [], y: [] }
+  : { W1: [], b1: [], W2: [], b2: 0 };
+store.set(modelStorageKey, JSON.stringify({ ...stored, params: malformedParams }));
+if (loadStoredModel('NIFTY') !== null) throw new Error('model with malformed parameter dimensions should be rejected');
+store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-feature', ...stored.featureNames.slice(1)] }));
+if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
+store.set(modelStorageKey, originalStoredModel);
+if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
+const oldModelKey = 'nsr.chosenModel.v7.NIFTY';
+store.set(oldModelKey, JSON.stringify({ ...stored, version: 6 }));
+store.delete(modelStorageKey);
+if (loadStoredModel('NIFTY') !== null) throw new Error('obsolete v6 model was accepted under the new schema');
+store.set(modelStorageKey, originalStoredModel);
+if (!loadStoredModel('NIFTY')) throw new Error('v7 model did not reload after old-schema rejection');
+let stillCurrent = true;
+let cancelledFetches = 0;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async () => {
+    cancelledFetches++;
+    stillCurrent = false;
+    return null;
+  }, () => {}, () => stillCurrent);
+  throw new Error('cancelled backtest unexpectedly completed');
+} catch (e) {
+  if (!String(e).includes('cancelled')) throw e;
+}
+if (cancelledFetches !== 1 || loadStoredModel('BANKNIFTY') !== null) {
+  throw new Error('cancelled backtest continued or persisted a partial model');
+}
 console.log('persisted model OK:', stored.name, 'samples', stored.nSamples);
 console.log('ALL BACKTEST TESTS PASSED');
