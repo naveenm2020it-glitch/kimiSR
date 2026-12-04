@@ -40,5 +40,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Fetch real NSE ZIP through the app proxy chain and parse it in Chromium
+      - name: Fetch and parse the previous NSE session (2-Dec-2026) in Chromium
+        env:
+          NSE_TEST_DATE: "2026-12-02"
+        run: python test/nse-live-smoke.py
+      - name: Fetch and parse the analysis NSE session (3-Dec-2026) in Chromium
+        env:
+          NSE_TEST_DATE: "2026-12-03"
         run: python test/nse-live-smoke.py
