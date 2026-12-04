@@ -19,7 +19,7 @@ function normalizeHeader(h: string): string {
 
 // accepted header spellings (normalized) per logical field
 const FIELD_ALIASES: Record<string, string[]> = {
-  tradDt: ['traddt', 'date', 'date1', 'tradedate'],
+  tradDt: ['traddt', 'bizdt', 'date', 'date1', 'tradedate'],
   ticker: ['tckrsymb', 'ticker', 'symbol', 'security'],
   expiry: ['xprydt', 'expirydate', 'expiry'],
   strike: ['strkpric', 'strikeprice', 'strike'],
@@ -27,7 +27,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   finType: ['fininstrmtp', 'instrument', 'instrumenttype'],
   open: ['opnpric', 'open', 'openprice'],
   high: ['hghpric', 'high', 'highprice'],
-  low: ['lwrpric', 'low', 'lowprice'],
+  low: ['lwpric', 'lwrpric', 'low', 'lowprice'],
   close: ['clspric', 'close', 'closeprice'],
   last: ['lastpric', 'last', 'lastprice'],
   prevClose: ['prvsclsgpric', 'prevclose', 'previousclose', 'prevcloseprice'],
@@ -35,6 +35,7 @@ const FIELD_ALIASES: Record<string, string[]> = {
   oiChg: ['chnginopnintrst', 'changeinoi', 'changeinopeninterest', 'oichange'],
   volume: ['ttltradgvol', 'volume', 'contracts', 'tradedqty', 'totaltradedquantity'],
   turnover: ['ttltrfval', 'turnover', 'totalturnover', 'tradedvalue'],
+  underlying: ['undrlygpric', 'undrlyngpric', 'underlyingprice', 'underlyingvalue'],
 };
 
 function buildColMap(headerCells: string[]): Record<string, number> {
@@ -138,6 +139,8 @@ export async function parseBhavcopy(
     };
     const close = price('close', price('last'));
     const turnover = price('turnover');
+    const underlyingValue = num(get('underlying'));
+    const underlying = Number.isFinite(underlyingValue) && underlyingValue > 0 ? underlyingValue : null;
     contracts.push({
       symbol,
       type,
@@ -152,6 +155,7 @@ export async function parseBhavcopy(
       oiChg,
       volume,
       turnover,
+      underlying,
     });
   }
 
