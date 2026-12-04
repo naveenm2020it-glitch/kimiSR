@@ -41,12 +41,12 @@ export default function App() {
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [reports, setReports] = useState<StoredReport[]>([]);
   const [usage, setUsage] = useState(0);
-  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel('NIFTY'));
+  const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel('NIFTY', tradeDate));
   const symbolRef = useRef(symbol);
   const loadRequestRef = useRef(0);
   const analysisRequestRef = useRef(0);
   const backtestRequestRef = useRef(0);
-  useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol)); }, [symbol]);
+  useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol, tradeDate)); }, [symbol, tradeDate]);
 
   const [windowDays, setWindowDays] = useState(60);
   const [btRunning, setBtRunning] = useState(false);
@@ -156,7 +156,7 @@ export default function App() {
       if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
       setBtResult(result);
       setBtProgress(100);
-      setModel(loadStoredModel(runSymbol));
+      setModel(loadStoredModel(runSymbol, end));
       toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
         description: `Test accuracy ${(result.chosenTestAcc * 100).toFixed(1)}% vs baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Model passed the activation gate.' : 'Heuristic ranking remains active.'}`,
       });
@@ -184,7 +184,7 @@ export default function App() {
           </span>
           <div className="ml-auto flex items-center gap-2 text-[10px]">
             <span className={`rounded border px-2 py-0.5 ${model?.hasEdge ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
-              {model?.hasEdge ? `ML validated: ${model.name}` : model ? 'ML: no validated edge' : 'ML: not trained'}
+              {model?.hasEdge ? `ML validated: ${model.name}` : model ? 'ML: no validated edge' : 'ML: no date-matched model'}
             </span>
             <span className="rounded border border-border text-muted-foreground px-2 py-0.5 hidden md:inline">
               {(usage / 1048576).toFixed(1)} MB local
