@@ -1,10 +1,11 @@
+import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { INDEX_SYMBOLS } from '@/lib/bhavcopy';
-import { fmtDate } from '@/lib/nse';
-import { Download, Play, Loader2 } from 'lucide-react';
+import { fmtDate, foBhavcopyUrls } from '@/lib/nse';
+import { Download, Play, Loader2, Upload } from 'lucide-react';
 
 interface Props {
   symbol: string;
@@ -12,12 +13,14 @@ interface Props {
   tradeDate: string;
   setTradeDate: (d: string) => void;
   loadingData: boolean;
+  importingData: boolean;
   dataLoaded: boolean;
   dataInfo: string;
   expiries: string[];
   expiry: string | null;
   setExpiry: (e: string) => void;
   onLoadData: () => void;
+  onImportFile: (file: File) => void;
   analyzing: boolean;
   canAnalyze: boolean;
   onAnalyze: () => void;
@@ -30,6 +33,7 @@ const selectCls =
   'w-full h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 export function ControlsPanel(p: Props) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-4">
       <Card>
@@ -65,7 +69,7 @@ export function ControlsPanel(p: Props) {
           <Button
             className="w-full"
             onClick={p.onLoadData}
-            disabled={p.loadingData}
+            disabled={p.loadingData || p.importingData}
             variant="secondary"
           >
             {p.loadingData ? (
@@ -74,6 +78,33 @@ export function ControlsPanel(p: Props) {
               <><Download className="mr-2 h-4 w-4" /> Download NSE report for {fmtDate(p.tradeDate)}</>
             )}
           </Button>
+          <Button
+            className="w-full"
+            variant="outline"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={p.loadingData || p.importingData}
+          >
+            {p.importingData ? (
+              <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Importing local file…</>
+            ) : (
+              <><Upload className="mr-2 h-4 w-4" /> Import downloaded NSE ZIP/CSV</>
+            )}
+          </Button>
+          <input
+            ref={fileInputRef}
+            id="nse-manual-import"
+            type="file"
+            accept=".zip,.csv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              if (file) p.onImportFile(file);
+              e.currentTarget.value = '';
+            }}
+          />
+          <a className="block text-xs text-primary underline underline-offset-2" href={foBhavcopyUrls(p.tradeDate)[0]} target="_blank" rel="noreferrer">
+            Download official NSE ZIP directly
+          </a>
           {p.dataLoaded && (
             <Badge variant="outline" className="text-emerald-500 border-emerald-500/30 bg-emerald-500/10 w-full justify-start px-2 py-1 font-normal">
               {p.dataInfo}
@@ -118,8 +149,8 @@ export function ControlsPanel(p: Props) {
             )}
           </Button>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            The official NSE F&amp;O bhavcopy is retrieved through public CORS proxies and stored
-            in your browser. Your saved files, reports and analysis are not uploaded.
+            The app first tries free public CORS proxies. If they fail, download the NSE ZIP directly
+            above and import it here. Your saved files, reports and analysis stay in this browser.
           </p>
         </CardContent>
       </Card>
