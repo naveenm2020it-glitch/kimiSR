@@ -114,6 +114,7 @@ export async function parseBhavcopy(
   }
 
   const contracts: ContractRow[] = [];
+  const seenContracts = new Set<string>();
   let fileTradeDate: string | null = null;
   for (let i = 1; i < lines.length; i++) {
     const cells = lines[i].split(delimiter);
@@ -121,7 +122,7 @@ export async function parseBhavcopy(
     const dt = isoFromAnyDate(get('tradDt') ?? '');
     if (!dt) continue;
     fileTradeDate = fileTradeDate ?? dt;
-    if (dt !== fileTradeDate) continue; // defensive: keep one session per file
+    if (dt !== fileTradeDate) throw new Error(`Bhavcopy contains multiple trade dates: ${fileTradeDate} and ${dt}`);
     const rawOpt = (get('optType') ?? '').trim().toUpperCase();
     const strikeValue = num(get('strike'));
     const type = classifyType(rawOpt, get('finType') ?? '', strikeValue);
@@ -144,6 +145,9 @@ export async function parseBhavcopy(
     const turnover = price('turnover');
     const underlyingValue = num(get('underlying'));
     const underlying = Number.isFinite(underlyingValue) && underlyingValue > 0 ? underlyingValue : null;
+    const contractKey = `${symbol}|${type}|${expiry}|${strike}`;
+    if (seenContracts.has(contractKey)) throw new Error(`Duplicate contract row in NSE bhavcopy: ${contractKey}`);
+    seenContracts.add(contractKey);
     contracts.push({
       symbol,
       type,
