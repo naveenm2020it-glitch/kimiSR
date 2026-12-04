@@ -102,8 +102,13 @@ async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promi
     if (!isNseFoTradingSessionDate(iso)) continue;
     try {
       return (await fetchDay(iso)).day;
-    } catch {
-      return null;
+    } catch (e) {
+      throw new Error(
+        `Required previous NSE F&O session data for ${iso} could not be loaded. ` +
+        `${e instanceof Error ? e.message : String(e)} ` +
+        `Set the app's trading date to ${iso}, import that session's official NSE ZIP/CSV, ` +
+        `then restore the analysis date and retry.`,
+      );
     }
   }
   return null;
