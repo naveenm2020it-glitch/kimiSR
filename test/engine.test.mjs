@@ -40,6 +40,7 @@ async function main() {
   const d3 = await parseBhavcopy(synthDay('2026-12-01', 25950, -80), 'fo3.CSV', '2026-12-01');
   console.log('parsed rows:', d1.day.contracts.length, d2.day.contracts.length, d3.day.contracts.length);
   if (d1.day.contracts.length !== 35) throw new Error('row count mismatch');
+  if (d1.day.contracts.filter((c) => c.type === 'FUT').length !== 1) throw new Error('blank UDiFF futures strike/option type was not parsed');
 
   const archive = new JSZip();
   archive.file('BhavCopy.csv', new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)));
