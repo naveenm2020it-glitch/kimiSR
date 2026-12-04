@@ -161,7 +161,7 @@ export default function App() {
             free · local · data-driven levels from official NSE reports
           </span>
           <div className="ml-auto flex items-center gap-2 text-[10px]">
-            <span className={`rounded border px-2 py-0.5 ${model ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
+            <span className={`rounded border px-2 py-0.5 ${model?.hasEdge ? 'border-emerald-500/30 text-emerald-500 bg-emerald-500/10' : 'border-border text-muted-foreground'}`}>
               {model?.hasEdge ? `ML validated: ${model.name}` : model ? 'ML: no validated edge' : 'ML: not trained'}
             </span>
             <span className="rounded border border-border text-muted-foreground px-2 py-0.5 hidden md:inline">
