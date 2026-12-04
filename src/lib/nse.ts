@@ -127,8 +127,7 @@ export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffe
 
 /** Prefer the controlled server-side NSE relay; use short CORS-proxy attempts only as a fallback. */
 export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: ArrayBuffer) => Promise<void>): Promise<FetchOutcome> {
-  const archiveUrl = foBhavcopyUrls(dateISO)[0];
-  let relayError = 'relay did not respond';
+    let relayError = 'relay did not respond';
   try {
     const relayUrl = NSE_RELAY_BASE + '/api/nse/bhavcopy?date=' + encodeURIComponent(dateISO);
     const { response, bytes } = await fetchResourceWithTimeout(relayUrl, RELAY_TIMEOUT_MS);
