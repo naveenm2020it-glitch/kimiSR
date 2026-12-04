@@ -197,6 +197,21 @@ def main():
             assert n_after == n_before - 1, f"delete failed: {n_before} -> {n_after}"
             print("file delete OK")
 
+            # Manual NSE ZIP import bypasses unreliable public CORS proxies and stays local.
+            manual_date = proxy_matches[1]
+            page.locator("#nse-manual-import").set_input_files({
+                "name": "manual-nse.zip",
+                "mimeType": "application/zip",
+                "buffer": synth_zip(manual_date),
+            })
+            page.wait_for_selector("text=NSE-format bhavcopy imported locally", timeout=20000)
+            page.get_by_role("button", name=re.compile("Download NSE report")).click()
+            page.wait_for_selector("text=from your local storage", timeout=20000)
+            print("manual NSE ZIP import and cache-first reload OK")
+            page.get_by_role("button", name="Generate S/R levels").click()
+            page.wait_for_selector("text=pts away", timeout=20000)
+            print("analysis from manually imported NSE ZIP OK")
+
             # mobile viewport check
             page.set_viewport_size({"width": 375, "height": 800})
             page.wait_for_timeout(600)
