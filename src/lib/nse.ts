@@ -72,7 +72,7 @@ export interface FetchOutcome {
 }
 
 const PROXY_TIMEOUT_MS = 12000;
-const RELAY_TIMEOUT_MS = 120000;
+const RELAY_TIMEOUT_MS = 150000;
 
 async function fetchResourceWithTimeout(url: string, ms: number): Promise<{ response: Response; bytes: ArrayBuffer }> {
   const controller = new AbortController();
