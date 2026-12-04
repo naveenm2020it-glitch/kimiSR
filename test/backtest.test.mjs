@@ -77,5 +77,20 @@ store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-fea
 if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
 store.set(modelStorageKey, originalStoredModel);
 if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
+let stillCurrent = true;
+let cancelledFetches = 0;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-28', 30, async () => {
+    cancelledFetches++;
+    stillCurrent = false;
+    return null;
+  }, () => {}, () => stillCurrent);
+  throw new Error('cancelled backtest unexpectedly completed');
+} catch (e) {
+  if (!String(e).includes('cancelled')) throw e;
+}
+if (cancelledFetches !== 1 || loadStoredModel('BANKNIFTY') !== null) {
+  throw new Error('cancelled backtest continued or persisted a partial model');
+}
 console.log('persisted model OK:', stored.name, 'samples', stored.nSamples);
 console.log('ALL BACKTEST TESTS PASSED');
