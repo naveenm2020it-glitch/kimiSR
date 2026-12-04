@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, underlyingPriceCoverage } from './levels';
+import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, rankCandidatesByProximity, selectNearestCandidates, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
@@ -193,8 +193,8 @@ export async function analyze(
     }
     return chosen;
   };
-  const supports = pick('S').map((s, i) => ({ ...s, rank: i + 1 }));
-  const resistances = pick('R').map((s, i) => ({ ...s, rank: i + 1 }));
+  const supports = rankCandidatesByProximity(pick('S'), snap.close);
+  const resistances = rankCandidatesByProximity(pick('R'), snap.close);
   if (supports.length < 2 || resistances.length < 2) {
     throw new Error('Could not find two distinct levels on each side of the close.');
   }
