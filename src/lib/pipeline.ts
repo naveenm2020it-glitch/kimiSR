@@ -202,7 +202,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   const bar = '======================================================================';
   const thin = '----------------------------------------------------------------------';
   const l = (s: ScoredLevel) =>
-    `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  ranking score ${(s.score * 100).toFixed(0)}%  [${s.source}]`;
+    `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  ranking score ${(s.score * 100).toFixed(0)}/100  [${s.source}]`;
 
   const lines: string[] = [
     bar,
@@ -240,7 +240,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .sort((a, b) => b.level - a.level)
       .map(
         (c) =>
-          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}%  ${c.source}`,
+          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  ${c.source}`,
       ),
     '',
     bar,
@@ -253,7 +253,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '',
   );
   const csvRows = [
-    'level,side,rank,ranking_score_pct,picked,source',
+    'level,side,rank,ranking_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
