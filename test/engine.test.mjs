@@ -105,8 +105,13 @@ async function main() {
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
   const midcpCandidate = { level: 26025, side: 'S', source: 'MIDCPNIFTY strike-spacing test' };
-  const midcpFeature = extractFeatures(midcpCandidate, { ...snap, symbol: 'MIDCPNIFTY' }, [midcpCandidate]);
+  const midcpGrid = Array.from({ length: 9 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 25 }));
+  const midcpFeature = extractFeatures(midcpCandidate, { ...snap, symbol: 'MIDCPNIFTY', strikes: midcpGrid }, [midcpCandidate]);
   if (midcpFeature[5] !== 1) throw new Error(`MIDCPNIFTY 25-point strike proximity was miscalculated: ${midcpFeature[5]}`);
+  const finniftyCandidate = { level: 26150, side: 'R', source: 'FINNIFTY far-expiry spacing test' };
+  const finniftyGrid = Array.from({ length: 5 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 100 }));
+  const finniftyFeature = extractFeatures(finniftyCandidate, { ...snap, symbol: 'FINNIFTY', strikes: finniftyGrid }, [finniftyCandidate]);
+  if (finniftyFeature[5] !== 0) throw new Error(`FINNIFTY 100-point far-expiry strike spacing was miscalculated: ${finniftyFeature[5]}`);
 
   const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
   const otherExpiry = [
