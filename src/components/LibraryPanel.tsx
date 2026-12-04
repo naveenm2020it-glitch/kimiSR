@@ -143,18 +143,18 @@ export function LibraryPanel(p: Props) {
         {p.model ? (
           <div className="rounded-md border border-border px-3 py-2.5 space-y-1">
             <div className="flex items-center gap-2">
-              <Badge className={p.model.hasEdge ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal" : "font-normal"}>{p.model.hasEdge ? "Held-out edge detected" : "No validated edge"}</Badge>
+              <Badge className={p.model.hasEdge ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal" : "font-normal"}>{p.model.hasEdge ? "Proxy-label edge detected" : "No proxy-label edge"}</Badge>
               <span className="text-xs font-medium">{p.model.name}</span>
             </div>
             <div className="text-[11px] text-muted-foreground tnum">
               {p.model.nSamples} training samples · test accuracy {(p.model.testAcc * 100).toFixed(1)}% · baseline {(p.model.baseline * 100).toFixed(1)}% · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
-            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the held-out performance gate. Reports continue to use heuristic ranking.</p>}
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the held-out proxy-label gate. Reports continue to use heuristic ranking; this metric does not establish trading profitability.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is used only when it demonstrates an edge on an untouched holdout set.
+            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is used only when it demonstrates a material improvement on enough independent untouched holdout sessions. Proxy-label accuracy does not establish trading profitability.
           </p>
         )}
 
