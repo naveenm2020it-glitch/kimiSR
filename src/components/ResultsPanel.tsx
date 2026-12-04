@@ -145,9 +145,12 @@ export function ResultsPanel({ outcome }: Props) {
     <div className="space-y-4">
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
-          <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-            {report.symbol} · levels for {fmtDate(report.forDate)}
-          </CardTitle>
+          <div className="min-w-0">
+            <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+              {report.symbol} · levels for {fmtDate(report.forDate)}
+            </CardTitle>
+            <p className="mt-1 text-[11px] text-muted-foreground">Source data: {fmtDate(report.tradeDate)} · Target session: {fmtDate(report.forDate)}</p>
+          </div>
           <Badge variant="outline" className="tnum font-normal">
             {outcome.fetchedVia.fromCache ? 'data: local copy' : `data: NSE via ${outcome.fetchedVia.proxy}`}
           </Badge>
