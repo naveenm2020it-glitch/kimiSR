@@ -34,6 +34,7 @@ jobs:
             throw new Error('Unexpected relay health response: ' + JSON.stringify(healthJson));
           }
           console.log('Relay health: OK');
+          console.log('Checking official NSE UDiFF date: ' + date);
 
           const url = base + '/api/nse/bhavcopy?date=' + encodeURIComponent(date);
           let lastError = 'no response';
