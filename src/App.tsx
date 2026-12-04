@@ -138,8 +138,8 @@ export default function App() {
       const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null, () => request === analysisRequestRef.current && symbolRef.current === requestSymbol);
       if (request !== analysisRequestRef.current) return;
       setOutcome(res);
-      toast.success(`Levels generated for ${res.report.forDate}`, {
-        description: `${res.report.symbol}: S1/R1 derived from ${res.candidates.length} data-driven candidates.`,
+      toast.success(`Levels generated for next trading session ${fmtDate(res.report.forDate)}`, {
+        description: `Based on ${fmtDate(res.report.tradeDate)} NSE data: ${res.report.symbol} S1/R1 derived from ${res.candidates.length} data-driven candidates.`,
       });
     } catch (e) {
       if (request !== analysisRequestRef.current) return;
@@ -222,7 +222,17 @@ export default function App() {
           symbol={symbol}
           setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
-          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
+          setTradeDate={(d) => {
+            if (!isNseFoCalendarCovered(d)) {
+              setStatusError(`The official NSE F&O holiday calendar for ${d.slice(0, 4)} is not available. The date was not selected.`);
+              return;
+            }
+            if (!isNseFoTradingSessionDate(d)) {
+              setStatusError(`${fmtDate(d)} is not a scheduled NSE F&O trading session. Saturday, Sunday and NSE F&O holidays cannot be downloaded.`);
+              return;
+            }
+            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+          }}
           loadingData={loadingData}
           importingData={importingData}
           dataLoaded={loadedDay !== null}
