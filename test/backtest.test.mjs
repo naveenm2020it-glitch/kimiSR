@@ -76,12 +76,20 @@ if (overlaps(trainDeps, validationDeps) || overlaps(trainDeps, testDeps) || over
 }
 if (![35, 36, 47, 48].every((i) => split.purged.includes(i))) throw new Error('expected embargo dates were not purged');
 
+let latestSessionRejected = false;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async (dateISO) => dateISO === '2026-11-30' ? null : provider(dateISO), () => {});
+} catch (e) {
+  latestSessionRejected = String(e).includes('latest requested F&O session (2026-11-30) could not be downloaded');
+}
+if (!latestSessionRejected) throw new Error('backtest silently moved past a failed latest selected trading session');
+
 let shortWindowCalls = 0;
 let shortWindowRejected = false;
 try {
   await runBacktest('BANKNIFTY', '2026-11-30', 30, async (dateISO) => {
     shortWindowCalls++;
-    if (shortWindowCalls <= 13) return null;
+    if (shortWindowCalls > 1 && shortWindowCalls <= 14) return null;
     return provider(dateISO);
   }, () => {});
 } catch (e) {
