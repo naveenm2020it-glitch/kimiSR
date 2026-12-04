@@ -79,6 +79,7 @@ function classifyType(optType: string, finType: string, strike: number): OptType
 export interface ParseResult {
   day: DayData;
   rowCount: number;
+  ignoredNonDerivativeRows: number;
 }
 
 /** Parse raw bhavcopy bytes (plain CSV text or a zip wrapping it). */
@@ -116,26 +117,40 @@ export async function parseBhavcopy(
   const contracts: ContractRow[] = [];
   const seenContracts = new Set<string>();
   let fileTradeDate: string | null = null;
+  let ignoredNonDerivativeRows = 0;
   for (let i = 1; i < lines.length; i++) {
     const cells = lines[i].split(delimiter);
     const get = (k: string) => (col[k] !== undefined ? cells[col[k]] : undefined);
+    const rawOpt = (get('optType') ?? '').trim().toUpperCase();
+    const finType = (get('finType') ?? '').trim().toUpperCase();
+    const knownDerivativeRow = OPTION_TYPES.includes(rawOpt as OptType) ||
+      ['IDF', 'IDO', 'STF', 'STO'].includes(finType) || finType.includes('FUT');
     const dt = isoFromAnyDate(get('tradDt') ?? '');
-    if (!dt) continue;
+    if (!dt) {
+      if (knownDerivativeRow) throw new Error(`Invalid trade date in derivative contract row ${i + 1}.`);
+      ignoredNonDerivativeRows++;
+      continue;
+    }
     fileTradeDate = fileTradeDate ?? dt;
     if (dt !== fileTradeDate) throw new Error(`Bhavcopy contains multiple trade dates: ${fileTradeDate} and ${dt}`);
-    const rawOpt = (get('optType') ?? '').trim().toUpperCase();
     const strikeValue = num(get('strike'));
-    const type = classifyType(rawOpt, get('finType') ?? '', strikeValue);
-    if (!type) continue;
+    const type = classifyType(rawOpt, finType, strikeValue);
+    if (!type) {
+      if (knownDerivativeRow) throw new Error(`Could not classify derivative contract row ${i + 1} (type ${finType || 'unknown'}, option ${rawOpt || 'blank'}).`);
+      ignoredNonDerivativeRows++;
+      continue;
+    }
     const strike = type === 'FUT' ? 0 : strikeValue;
     const oi = num(get('oi'));
     const oiChg = num(get('oiChg'));
     const volume = num(get('volume'));
-    if (![oi, oiChg, volume].every(Number.isFinite) || oi < 0 || volume < 0) continue;
+    if (![oi, oiChg, volume].every(Number.isFinite) || oi < 0 || volume < 0) {
+      throw new Error(`Invalid OI, OI change or volume in derivative contract row ${i + 1} (${get('ticker') ?? 'unknown'} ${rawOpt || finType}).`);
+    }
     const expiry = isoFromAnyDate(get('expiry') ?? '');
-    if (!expiry) continue;
+    if (!expiry) throw new Error(`Invalid or missing expiry date in derivative contract row ${i + 1}.`);
     const symbol = (get('ticker') ?? '').trim().toUpperCase();
-    if (!symbol) continue;
+    if (!symbol) throw new Error(`Missing symbol in derivative contract row ${i + 1}.`);
     // No-trade option rows can still carry valid OI. Missing prices are unknown, not a reason to discard the position.
     const price = (key: string, fallback = 0) => {
       const value = num(get(key));
@@ -173,7 +188,7 @@ export async function parseBhavcopy(
         'That date was probably a holiday — pick the previous trading day.',
     );
   }
-  return { day: { tradeDate: fileTradeDate, sourceName: fileName, contracts }, rowCount: contracts.length };
+  return { day: { tradeDate: fileTradeDate, sourceName: fileName, contracts }, rowCount: contracts.length, ignoredNonDerivativeRows };
 }
 
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'] as const;

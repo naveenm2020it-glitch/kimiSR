@@ -49,6 +49,7 @@ try { buildDataset([...gapDays, gapDays[0]], 'NIFTY'); } catch (e) { duplicateSe
 if (!duplicateSessionRejected) throw new Error('dataset builder accepted duplicate trading-session data');
 if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
 if (!gapDataset.daysUsed.includes('2026-10-26') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
+if (!gapDataset.excludedSessions.some((item) => item.date === '2026-10-28') || !gapDataset.excludedSessions.some((item) => item.date === '2026-10-30')) throw new Error('gap-affected sessions were not exposed with explicit exclusion reasons');
 
 const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
 const specialGapDays = [];
@@ -85,7 +86,7 @@ let latestSessionRejected = false;
 try {
   await runBacktest('BANKNIFTY', '2026-11-30', 30, async (dateISO) => dateISO === '2026-11-30' ? null : provider(dateISO), () => {});
 } catch (e) {
-  latestSessionRejected = String(e).includes('latest requested F&O session (2026-11-30) could not be downloaded');
+  latestSessionRejected = String(e).includes('Required NSE F&O session 2026-11-30 returned no data') && String(e).includes('without replacing it with an older date');
 }
 if (!latestSessionRejected) throw new Error('backtest silently moved past a failed latest selected trading session');
 
@@ -106,9 +107,21 @@ try {
     return provider(dateISO);
   }, () => {});
 } catch (e) {
-  shortWindowRejected = String(e).includes('5 consecutive NSE session downloads failed') && String(e).includes('2026-11-27');
+  shortWindowRejected = String(e).includes('Required NSE F&O session 2026-11-27 returned no data') && String(e).includes('without replacing it with an older date');
 }
-if (!shortWindowRejected) throw new Error('backtest silently accepted fewer sessions than the requested history window');
+if (!shortWindowRejected || shortWindowCalls !== 2) throw new Error('backtest silently replaced a missing requested session with older history');
+
+let holidayEndDateRejected = false;
+let holidayEndDateCalls = 0;
+try {
+  await runBacktest('NIFTY', '2026-11-29', 30, async (dateISO) => {
+    holidayEndDateCalls++;
+    return provider(dateISO);
+  }, () => {});
+} catch (e) {
+  holidayEndDateRejected = String(e).includes('2026-11-29 is not a verified NSE F&O trading session');
+}
+if (!holidayEndDateRejected || holidayEndDateCalls !== 0) throw new Error('backtest silently moved its end date off a non-trading day');
 
 const res = await runBacktest('NIFTY', '2026-11-30', 30, provider, () => {});
 console.log('days:', res.nDays, 'samples:', res.nSamples, 'baseline:', res.baseline.toFixed(2));

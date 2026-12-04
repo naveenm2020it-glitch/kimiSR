@@ -29,6 +29,7 @@ interface Dataset {
   sessionDates: string[];
   daysUsed: string[];
   nDays: number;
+  excludedSessions: { date: string; reason: string }[];
 }
 
 /** Detect any missing scheduled session between two downloaded sessions. */
@@ -61,30 +62,61 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const rowDates: string[] = [];
   const rowSessionIndexes: number[] = [];
   const daysUsed: string[] = [];
+  const excludedSessions: { date: string; reason: string }[] = [];
+  if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
+  if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
   for (let i = 1; i < sorted.length - 1; i++) {
     const day = sorted[i];
     const prevDay = sorted[i - 1];
     const nextDay = sorted[i + 1];
     if (hasMissingTradingSessionBetween(prevDay.tradeDate, day.tradeDate, available) ||
-      hasMissingTradingSessionBetween(day.tradeDate, nextDay.tradeDate, available)) continue;
+      hasMissingTradingSessionBetween(day.tradeDate, nextDay.tradeDate, available)) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'A scheduled NSE F&O session is missing immediately before or after this date; no feature or label was created across the gap.' });
+      continue;
+    }
     const snap = buildSnapshot(day, prevDay, nextDay, symbol, null);
-    if (!snap || !snap.nextFut || snap.prevClose <= 0) continue;
+    if (!snap) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Required option-chain, underlying-close or futures snapshot is incomplete.' });
+      continue;
+    }
+    if (!snap.nextFut) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'The matching futures contract has no valid next-session OHLC; an outcome label cannot be computed.' });
+      continue;
+    }
+    if (snap.prevClose <= 0) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Previous-session underlying close is unavailable.' });
+      continue;
+    }
     const nearCandidates = generateCandidates(snap)
       .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
     const cands = selectNearestCandidates(snap, nearCandidates, MAX_CANDS_PER_SIDE);
-    if (cands.length < 3) continue;
-    if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) continue;
-    daysUsed.push(day.tradeDate);
+    if (cands.length < 3 || !cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Not enough valid support and resistance candidates to form a balanced training session.' });
+      continue;
+    }
+    const sessionRows: { features: number[]; label: number }[] = [];
+    let invalidFeature = false;
     for (const c of cands) {
       const features = extractFeatures(c, snap, cands);
-      if (features.some((v) => !Number.isFinite(v))) continue;
-      X.push(features);
-      y.push(labelCandidate(c, snap.nextFut));
+      if (features.some((v) => !Number.isFinite(v))) {
+        invalidFeature = true;
+        break;
+      }
+      sessionRows.push({ features, label: labelCandidate(c, snap.nextFut) });
+    }
+    if (invalidFeature || !sessionRows.length) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'One or more candidate feature vectors were non-computable; the session was excluded as a whole.' });
+      continue;
+    }
+    daysUsed.push(day.tradeDate);
+    for (const row of sessionRows) {
+      X.push(row.features);
+      y.push(row.label);
       rowDates.push(day.tradeDate);
       rowSessionIndexes.push(i);
     }
   }
-  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length };
+  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length, excludedSessions };
 }
 
 /**
@@ -124,58 +156,29 @@ export async function runBacktest(
 ): Promise<BacktestResult> {
   const ensureCurrent = () => { if (!isCurrent()) throw new Error('Backtest cancelled because its selected index or settings changed.'); };
   ensureCurrent();
-  const dates = recentWeekdays(endDateISO, windowDays + 12);
+  if (![30, 60, 90].includes(windowDays)) throw new RangeError('Backtest history window must be 30, 60 or 90 trading sessions.');
+  if (!isNseFoTradingSessionDate(endDateISO)) throw new Error(`Backtest end date ${endDateISO} is not a verified NSE F&O trading session. Select an actual trading date; the app will not silently move the window backwards.`);
+  const dates = recentWeekdays(endDateISO, windowDays);
   const days: DayData[] = [];
-  const unavailableDates: string[] = [];
-  let failures = 0;
-  let consecutiveFailures = 0;
-  const failureDetails: string[] = [];
   for (let i = 0; i < dates.length; i++) {
     ensureCurrent();
     const d = dates[i];
-    onProgress({ phase: 'downloading', done: i + 1, total: dates.length, message: `Fetching ${d}` });
+    onProgress({ phase: 'downloading', done: i + 1, total: windowDays, message: `Fetching ${d}` });
     let day: DayData | null = null;
-    let failureReason = 'No data was returned for this session.';
     try { day = await provideDay(d); } catch (error) {
-      failureReason = error instanceof Error ? error.message : String(error);
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Required NSE F&O session ${d} could not be loaded. Backtest stopped without replacing it with an older date. ${reason}`);
     }
     ensureCurrent();
-    if (day && day.tradeDate !== d) throw new Error(`Backtest provider returned ${day.tradeDate} for requested session ${d}.`);
-    if (day) {
-      days.push(day);
-      consecutiveFailures = 0;
-    } else {
-      failures++;
-      consecutiveFailures++;
-      unavailableDates.push(d);
-      failureDetails.push(`${d}: ${failureReason}`);
-      if (i === 0) {
-        throw new Error(`The latest requested F&O session (${d}) could not be downloaded. ${failureReason} The backtest stopped instead of silently ending on an older session.`);
-      }
-      if (consecutiveFailures >= 5 && days.length < windowDays) {
-        throw new Error(
-          `Backtest stopped after ${consecutiveFailures} consecutive NSE session downloads failed. ` +
-          `First affected sessions: ${failureDetails.slice(-5).join(' | ')}. ` +
-          `No missing session was replaced with another date. Check the NSE download service or import the official ZIP files, then retry.`,
-        );
-      }
-    }
-    if (days.length >= windowDays) break;
+    if (!day) throw new Error(`Required NSE F&O session ${d} returned no data. Backtest stopped without replacing it with an older date.`);
+    if (day.tradeDate !== d) throw new Error(`Backtest provider returned ${day.tradeDate} for requested session ${d}.`);
+    days.push(day);
   }
-  if (days.length < 20) {
-    throw new Error(`Only ${days.length} usable trading days fetched (need at least 20). Check your connection and try again.`);
-  }
-  if (days.length < windowDays) {
-    throw new Error(
-      `Only ${days.length} of ${windowDays} requested trading sessions were downloaded (${failures} unavailable). ` +
-      `The backtest was stopped rather than silently using a shorter history window. ` +
-      `First failures: ${failureDetails.slice(0, 5).join(' | ')}.`,
-    );
-  }
+  if (days.length !== windowDays) throw new Error(`Backtest data coverage mismatch: received ${days.length} of ${windowDays} requested sessions.`);
 
   ensureCurrent();
   onProgress({ phase: 'training', done: 0, total: 1, message: 'Building labelled dataset…' });
-  const ds = buildDataset(days, symbol, unavailableDates);
+  const ds = buildDataset(days, symbol);
   if (ds.X.length < 40) {
     throw new Error(`Dataset too small (${ds.X.length} samples). Try a longer window.`);
   }
@@ -276,6 +279,8 @@ export async function runBacktest(
   return {
     nSamples: trainIdx.length + valIdx.length + testIdx.length,
     nDays: trainDays.size + valDays.size + testDays.size,
+    eligibleSessions: ds.nDays,
+    excludedSessions: ds.excludedSessions,
     baseline,
     rows: finalRows,
     chosenModel: winnerName,

@@ -190,9 +190,21 @@ export function LibraryPanel(p: Props) {
           {p.btResult && (
             <div className="space-y-2">
               <div className="text-[11px] text-muted-foreground tnum">
-                {p.btResult.nDays} days · {p.btResult.nSamples} candidate-levels · naive baseline{' '}
+                {p.btResult.nDays} evaluated sessions · {p.btResult.eligibleSessions} labelable sessions · {p.btResult.nSamples} candidate-levels · naive baseline{' '}
                 {(p.btResult.baseline * 100).toFixed(1)}%
               </div>
+              {p.btResult.excludedSessions.length > 0 && (
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2 space-y-1">
+                  <p className="text-[10px] font-medium text-amber-600">Explicitly excluded sessions ({p.btResult.excludedSessions.length})</p>
+                  <ul className="space-y-1">
+                    {p.btResult.excludedSessions.map((item) => (
+                      <li key={item.date} className="text-[10px] text-muted-foreground">
+                        <span className="font-medium text-foreground">{fmtDate(item.date)}:</span> {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <table className="w-full text-[11px]">
                 <thead>
                   <tr className="text-left text-muted-foreground border-b border-border">
