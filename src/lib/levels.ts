@@ -2,7 +2,7 @@
 // expiry-specific open interest, traded extremes and side-specific option volume.
 
 import type {
-  Candidate, ContractRow, DayData, FutData, MarketSnapshot, Side, StrikeData,
+  Candidate, ContractRow, DayData, FutData, MarketSnapshot, ScoredLevel, Side, StrikeData,
 } from '@/types';
 
 function mergeFut(rows: ContractRow[]): FutData | null {
@@ -229,6 +229,14 @@ export function selectNearestCandidates(snap: MarketSnapshot, candidates: Candid
     .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level)
     .slice(0, maxPerSide);
   return [...nearest('S'), ...nearest('R')];
+}
+
+/** Assign S1/R1 to the nearest selected level and S2/R2 to the next level outward. */
+export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceClose: number): ScoredLevel[] {
+  if (!Number.isFinite(referenceClose) || referenceClose <= 0) throw new RangeError('Reference close must be a positive finite number.');
+  return candidates.slice()
+    .sort((a, b) => Math.abs(a.level - referenceClose) - Math.abs(b.level - referenceClose) || a.level - b.level)
+    .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
 }
 
 export const FEATURE_NAMES = [
