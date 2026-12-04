@@ -57,7 +57,7 @@ export function reportFileName(dateISO: string, isZip = true): string {
 }
 
 const PROXY_BUILDERS: ((u: string) => string)[] = [
-  (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}`,
+  (u) => `https://proxy.cors.dev/${u}`,
   (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
   (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
 ];
@@ -76,7 +76,7 @@ async function fetchResourceWithTimeout(url: string, ms: number): Promise<{ resp
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    const response = await fetch(url, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
     const bytes = response.ok ? await response.arrayBuffer() : new ArrayBuffer(0);
     return { response, bytes };
   } finally {
