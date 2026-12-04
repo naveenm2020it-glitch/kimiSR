@@ -94,29 +94,31 @@ export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffe
     }
   }
   let lastErr = 'all proxies failed';
+  const failures: string[] = [];
   for (const t of targets) {
     try {
       const { response: res, bytes: buf } = await fetchResourceWithTimeout(t.full, TIMEOUT_MS);
-      if (!res.ok) { lastErr = `HTTP ${res.status} via ${t.via}`; continue; }
-      if (buf.byteLength < 500) { lastErr = `empty/too-small reply via ${t.via}`; continue; }
+      if (!res.ok) { lastErr = `HTTP ${res.status} via ${t.via}`; failures.push(lastErr); continue; }
+      if (buf.byteLength < 500) { lastErr = `empty/too-small reply via ${t.via}`; failures.push(lastErr); continue; }
       // A proxy error page can also be >500 bytes; check zip magic or text header.
       const head = new Uint8Array(buf.slice(0, 4));
       const isZip = head[0] === 0x50 && head[1] === 0x4b;
       const isText = !isZip;
-      if (t.expectsZip && !isZip) { lastErr = `expected zip via ${t.via}`; continue; }
+      if (t.expectsZip && !isZip) { lastErr = `expected zip via ${t.via}`; failures.push(lastErr); continue; }
       if (isText) {
         const sample = new TextDecoder().decode(buf.slice(0, 512));
         if (/<html|<!doctype|error|denied|blocked|forbidden|cloudflare|attention required/i.test(sample)) {
-          lastErr = `proxy error page via ${t.via}`; continue;
+          lastErr = `proxy error page via ${t.via}`; failures.push(lastErr); continue;
         }
       }
       if (validate) await validate(buf);
       return { ok: true, bytes: buf, usedProxy: t.via, viaZip: isZip };
     } catch (e) {
-      lastErr = e instanceof Error ? e.message : String(e);
+      lastErr = `${t.via}: ${e instanceof Error ? e.message : String(e)}`;
+      failures.push(lastErr);
     }
   }
-  return { ok: false, bytes: null, usedProxy: '-', viaZip: false, error: lastErr };
+  return { ok: false, bytes: null, usedProxy: '-', viaZip: false, error: failures.length ? failures.join('; ') : lastErr };
 }
 
 /** Most recent known F&O trading sessions, inclusive of the supplied date. */
