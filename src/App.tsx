@@ -92,7 +92,7 @@ export default function App() {
       setLoadedDay(res.day);
       setDataInfo(
         `NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
-        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`),
+        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`) + ` · ${res.day.ignoredNonDerivativeRows ?? 0} unrelated rows ignored`,
       );
       setOutcome(null);
     } catch (e) {
@@ -116,7 +116,7 @@ export default function App() {
       const day = await importBhavcopyFile(file, requestedDate);
       if (request !== loadRequestRef.current) return;
       setLoadedDay(day);
-      setDataInfo(`NSE-format bhavcopy imported locally · ${day.contracts.length.toLocaleString('en-IN')} contracts · ${file.name}`);
+      setDataInfo(`NSE-format bhavcopy imported locally · ${day.contracts.length.toLocaleString('en-IN')} contracts · ${day.ignoredNonDerivativeRows ?? 0} unrelated rows ignored · ${file.name}`);
       setOutcome(null);
     } catch (e) {
       if (request !== loadRequestRef.current) return;
