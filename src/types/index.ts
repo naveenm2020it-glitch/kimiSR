@@ -118,7 +118,7 @@ export interface BacktestResult {
 }
 
 export interface StoredModel {
-  version: 3;
+  version: 4;
   symbol: string;
   name: string;
   params: unknown;
@@ -130,6 +130,7 @@ export interface StoredModel {
   hasEdge: boolean;
   nSamples: number;
   trainedAt: number;
+  trainedThrough: string; // latest trading session included in the training data
 }
 
 // ---------- Storage types ----------
