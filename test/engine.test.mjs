@@ -8,11 +8,11 @@ import { buildDataset } from '../src/lib/backtest';
 
 function synthDay(dateISO, close, drift) {
   const rows = [];
-  const header = 'TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymbBbl?|TckrSymb|SctySrs|XpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|LwrPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd';
+  const header = 'TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymbBbl?|TckrSymb|SctySrs|XpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd|UndrlygPric';
   rows.push(header);
   const prev = close - drift;
   // futures
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'FUTIDX', 'NIFTY', 'XX', '2026-12-10', 0, 'XX', 'NIFTY FUT', prev, close + 30, close - 40, close, close, prev, 100000, 5000, 200000, 1000000, 1000].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'FUTIDX', 'NIFTY', 'XX', '2026-12-10', 0, 'XX', 'NIFTY FUT', prev, close + 30, close - 40, close, close, prev, 100000, 5000, 200000, 1000000, 1000, close - 20].join('|'));
   for (let k = close - 400; k <= close + 400; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(1000, 120000 - dist * 220 + (k % 100 === 0 ? 30000 : 0));
@@ -21,8 +21,8 @@ function synthDay(dateISO, close, drift) {
     const peChg = (k % 100 === 50 ? 11000 : -2500) + Math.round((k - close) / 10);
     const ceVol = Math.max(500, 60000 - dist * 80);
     const peVol = Math.max(500, 55000 - dist * 75);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000, 400].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, close - 20].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, close - 20].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
@@ -42,6 +42,9 @@ async function main() {
   const zipBytes = await archive.generateAsync({ type: 'arraybuffer' });
   const zippedDay = await parseBhavcopy(zipBytes, 'BhavCopy_NSE_FO.zip', '2026-11-27');
   if (zippedDay.rowCount !== 35) throw new Error('official ZIP parsing row count mismatch');
+  const bizDateRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replace('TradDt|', 'BizDt|');
+  const bizDateDay = await parseBhavcopy(new TextEncoder().encode(bizDateRows).buffer, 'biz-date.CSV', '2026-11-27');
+  if (bizDateDay.rowCount !== 35) throw new Error('BizDt-only date header was not accepted');
 
   const rawRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
   const illiquid = rawRows.findIndex((line) => line.split('|')[10] === 'CE');
@@ -57,7 +60,9 @@ async function main() {
 
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
-  console.log('close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
+  console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
+  if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
+  if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
 
   const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
   const otherExpiry = [
@@ -73,8 +78,8 @@ async function main() {
   const painContracts = [
     futRow,
     ...painStrikes.flatMap((strike) => [
-      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1 },
-      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1 },
+      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
     ]),
   ];
   const painSnap = buildSnapshot({ ...d2.day, contracts: painContracts }, null, null, 'NIFTY', '2026-12-03');
