@@ -123,15 +123,14 @@ export async function runBacktest(
     ensureCurrent();
     const d = dates[i];
     onProgress({ phase: 'downloading', done: i + 1, total: dates.length, message: `Fetching ${d}` });
-    try {
-      const day = await provideDay(d);
-      ensureCurrent();
-      if (day) days.push(day);
-      else { failures++; unavailableDates.push(d); }
-    } catch {
-      ensureCurrent();
+    let day: DayData | null = null;
+    try { day = await provideDay(d); } catch { /* record the failed session below */ }
+    ensureCurrent();
+    if (day) days.push(day);
+    else {
       failures++;
       unavailableDates.push(d);
+      if (i === 0) throw new Error(`The latest requested F&O session (${d}) could not be downloaded. The backtest was stopped instead of silently ending on an older session.`);
     }
     if (days.length >= windowDays) break;
     if (failures > 15 && days.length < 15) {
