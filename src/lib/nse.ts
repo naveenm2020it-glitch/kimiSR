@@ -8,7 +8,6 @@ export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
   return [
     `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`,
-    `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.CSV`,
   ];
 }
 
