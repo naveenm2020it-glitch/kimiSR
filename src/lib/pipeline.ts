@@ -4,7 +4,7 @@
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
 import { allExpiries, buildSnapshot, extractFeatures, generateCandidates } from './levels';
-import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { fetchViaProxies, foBhavcopyUrls, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -67,15 +67,18 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
 }
 
 /** Walk backwards/forwards over weekdays until a fetchable trading day is found. */
-async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1, attempts = 6): Promise<DayData | null> {
+/** Find the immediately preceding known F&O session; never skip an unexplained weekday download failure. */
+async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promise<DayData | null> {
   const d = new Date(dateISO + 'T00:00:00Z');
-  for (let i = 0; i < attempts; i++) {
-    do { d.setUTCDate(d.getUTCDate() + direction); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== dateISO) return null;
+  for (let i = 0; i < 15; i++) {
+    d.setUTCDate(d.getUTCDate() + direction);
     const iso = d.toISOString().slice(0, 10);
+    if (!isNseFoTradingSessionDate(iso)) continue;
     try {
       return (await fetchDay(iso)).day;
     } catch {
-      // holiday / unavailable — keep walking
+      return null;
     }
   }
   return null;
@@ -179,7 +182,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: model?.name ?? (storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model trained on nearest expiry; selected expiry differs)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
-    snapshotNote: `Levels estimated for the next weekday (${nextWeekday(tradeDateISO)}); NSE exchange holidays are not checked automatically. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -221,7 +224,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Symbol: ${report.symbol}    Generated: ${new Date(report.createdAt).toLocaleString('en-IN')}`,
     bar,
     `  Analysis date (NSE data) : ${report.tradeDate}`,
-    `  Expected next weekday    : ${report.forDate} (NSE holidays are not checked)`,
+    `  Expected next F&O session : ${report.forDate} (built-in holiday calendar covers 2026 only)`,
     `  Expiry used              : ${report.expiry}`,
     `  Reference close          : ${report.close.toFixed(2)}`,
     `  Model                    : ${report.modelName}` +
