@@ -136,7 +136,7 @@ store.set(oldModelKey, JSON.stringify({ ...stored, version: 6 }));
 store.delete(modelStorageKey);
 if (loadStoredModel('NIFTY') !== null) throw new Error('obsolete v6 model was accepted under the new schema');
 store.set(modelStorageKey, originalStoredModel);
-if (!loadStoredModel('NIFTY')) throw new Error('v5 model did not reload after old-schema rejection');
+if (!loadStoredModel('NIFTY')) throw new Error('v7 model did not reload after old-schema rejection');
 let stillCurrent = true;
 let cancelledFetches = 0;
 try {
