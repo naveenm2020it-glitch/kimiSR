@@ -13,7 +13,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoTradingSessionDate } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -22,6 +22,7 @@ function localDateISO(d: Date): string {
 function latestWeekday(): string {
   const d = new Date();
   d.setDate(d.getDate() - 1); // yesterday by default (yesterday's data is usually published)
+  if (!isNseFoCalendarCovered(localDateISO(d))) return localDateISO(d);
   while (!isNseFoTradingSessionDate(localDateISO(d))) d.setDate(d.getDate() - 1);
   return localDateISO(d);
 }
