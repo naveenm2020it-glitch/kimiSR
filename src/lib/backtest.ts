@@ -1,14 +1,12 @@
-// Autonomous backtesting: builds a labelled dataset from downloaded NSE
-// bhavcopies, trains every candidate model walk-forward (chronological
-// train/val/test), scores them with an overfit penalty, and persists the
-// winner. No human model-selection decisions anywhere.
+// Autonomous backtesting with date-grouped chronological train/validation/test splits.
+// Model selection uses validation only; the final test window remains out of selection.
 
 import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
 import { buildSnapshot, extractFeatures, generateCandidates, labelCandidate, FEATURE_NAMES } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { recentWeekdays } from './nse';
 
-const MODEL_KEY = 'nsr.chosenModel.v1';
+const MODEL_KEY = 'nsr.chosenModel.v2';
 const MAX_CANDS_PER_SIDE = 6;
 
 export interface DayProvider {
@@ -25,15 +23,17 @@ export interface BacktestProgress {
 interface Dataset {
   X: number[][];
   y: number[];
+  rowDates: string[];
   daysUsed: string[];
   nDays: number;
 }
 
-/** Build feature/label rows from consecutive trading days (needs prev+next day context). */
+/** Build feature/label rows from consecutive trading days; all rows retain their source session date. */
 export function buildDataset(days: DayData[], symbol: string): Dataset {
-  const sorted = [...days].sort((a, b) => (a.tradeDate < b.tradeDate ? -1 : 1));
+  const sorted = [...days].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
   const X: number[][] = [];
   const y: number[] = [];
+  const rowDates: string[] = [];
   const daysUsed: string[] = [];
   for (let i = 1; i < sorted.length - 1; i++) {
     const day = sorted[i];
@@ -46,11 +46,14 @@ export function buildDataset(days: DayData[], symbol: string): Dataset {
     if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) continue;
     daysUsed.push(day.tradeDate);
     for (const c of cands) {
-      X.push(extractFeatures(c, snap, cands));
-      y.push(labelCandidate(c, snap.nextFut!));
+      const features = extractFeatures(c, snap, cands);
+      if (features.some((v) => !Number.isFinite(v))) continue;
+      X.push(features);
+      y.push(labelCandidate(c, snap.nextFut));
+      rowDates.push(day.tradeDate);
     }
   }
-  return { X, y, daysUsed, nDays: daysUsed.length };
+  return { X, y, rowDates, daysUsed, nDays: daysUsed.length };
 }
 
 function rowsToComparison(rows: ModelComparisonRow[]): ModelComparisonRow[] {
@@ -64,7 +67,7 @@ export async function runBacktest(
   provideDay: DayProvider,
   onProgress: (p: BacktestProgress) => void,
 ): Promise<BacktestResult> {
-  const dates = recentWeekdays(endDateISO, windowDays + 12); // extra: absorbs holidays/weekends
+  const dates = recentWeekdays(endDateISO, windowDays + 12);
   const days: DayData[] = [];
   let failures = 0;
   for (let i = 0; i < dates.length; i++) {
@@ -92,64 +95,88 @@ export async function runBacktest(
     throw new Error(`Dataset too small (${ds.X.length} samples). Try a longer window.`);
   }
 
-  const scaler = fitScaler(ds.X);
-  const Xs = ds.X.map((x) => applyScaler(x, scaler));
-  const n = Xs.length;
-  const iVal = Math.floor(n * 0.6);
-  const iTest = Math.floor(n * 0.8);
-  const Xtr = Xs.slice(0, iVal), ytr = ds.y.slice(0, iVal);
-  const Xva = Xs.slice(iVal, iTest), yva = ds.y.slice(iVal, iTest);
-  const Xte = Xs.slice(iTest), yte = ds.y.slice(iTest);
+  const uniqueDays = [...new Set(ds.rowDates)].sort();
+  const trainEnd = Math.floor(uniqueDays.length * 0.6);
+  const valEnd = Math.floor(uniqueDays.length * 0.8);
+  if (trainEnd < 5 || valEnd <= trainEnd || uniqueDays.length - valEnd < 3) {
+    throw new Error(`Not enough independent trading sessions for a date-grouped backtest (${uniqueDays.length} usable days). Try a longer window.`);
+  }
+  const trainDays = new Set(uniqueDays.slice(0, trainEnd));
+  const valDays = new Set(uniqueDays.slice(trainEnd, valEnd));
+  const testDays = new Set(uniqueDays.slice(valEnd));
+  const trainIdx: number[] = [], valIdx: number[] = [], testIdx: number[] = [];
+  ds.rowDates.forEach((date, i) => {
+    if (trainDays.has(date)) trainIdx.push(i);
+    else if (valDays.has(date)) valIdx.push(i);
+    else if (testDays.has(date)) testIdx.push(i);
+  });
+  const rows = (idx: number[]) => idx.map((i) => ds.X[i]);
+  const labels = (idx: number[]) => idx.map((i) => ds.y[i]);
+  const XtrRaw = rows(trainIdx), ytr = labels(trainIdx);
+  const XvaRaw = rows(valIdx), yva = labels(valIdx);
+  const XteRaw = rows(testIdx), yte = labels(testIdx);
+  if (XtrRaw.length < 20 || XvaRaw.length < 5 || XteRaw.length < 5) {
+    throw new Error('Train, validation or test partition is too small. Increase the history window.');
+  }
 
-  const baseline = Math.max(
-    yte.reduce((a, v) => a + v, 0) / yte.length,
-    1 - yte.reduce((a, v) => a + v, 0) / yte.length,
-  );
+  // Fit scaling on training rows only. Validation/test data never influences feature scaling.
+  const scaler = fitScaler(XtrRaw);
+  const Xtr = XtrRaw.map((x) => applyScaler(x, scaler));
+  const Xva = XvaRaw.map((x) => applyScaler(x, scaler));
+  const Xte = XteRaw.map((x) => applyScaler(x, scaler));
+  const trainPositiveRate = ytr.reduce((a, v) => a + v, 0) / ytr.length;
+  const baseline = Math.max(trainPositiveRate, 1 - trainPositiveRate);
 
   onProgress({ phase: 'training', done: 1, total: 2, message: 'Training and evaluating 4 candidate models…' });
-  const rows: ModelComparisonRow[] = [];
+  const rowsOut: ModelComparisonRow[] = [];
   const fitted: { name: string; params: unknown }[] = [];
   for (const m of makeModels()) {
     m.fit(Xtr, ytr);
     const trainAcc = accuracy(m, Xtr, ytr);
     const valAcc = accuracy(m, Xva, yva);
     const testAcc = accuracy(m, Xte, yte);
-    const overfit = Math.max(0, trainAcc - Math.max(valAcc, testAcc));
-    const score = testAcc - 0.5 * overfit + 0.1 * valAcc;
-    rows.push({ name: m.name, trainAcc, valAcc, testAcc, overfitPenalty: 0.5 * overfit, score, chosen: false });
+    const overfit = Math.max(0, trainAcc - valAcc);
+    // Test accuracy is displayed for reporting only and is not part of the model-selection score.
+    const score = valAcc - 0.5 * overfit;
+    rowsOut.push({ name: m.name, trainAcc, valAcc, testAcc, overfitPenalty: 0.5 * overfit, score, chosen: false });
     fitted.push({ name: m.name, params: m.getParams() });
   }
 
-  const ranked = rowsToComparison(rows);
+  const ranked = rowsToComparison(rowsOut);
   const winnerName = ranked[0].name;
-  const hasEdge = ranked[0].testAcc > baseline + 0.03;
-  const finalRows = rows.map((r) => ({ ...r, chosen: r.name === winnerName }));
+  const winnerTestAcc = ranked[0].testAcc;
+  const hasEdge = winnerTestAcc > baseline + 0.03;
+  const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
-  // persist winner
+  // Persist exactly the selected model that was evaluated; v2 invalidates models trained with leaked splits/features.
   const winnerParams = fitted.find((f) => f.name === winnerName)!.params;
   const stored: StoredModel = {
-    version: 1,
+    version: 2,
     name: winnerName,
     params: winnerParams,
     scaler,
     featureNames: [...FEATURE_NAMES],
     trainAcc: ranked[0].trainAcc,
-    testAcc: ranked[0].testAcc,
-    nSamples: n,
+    testAcc: winnerTestAcc,
+    nSamples: Xtr.length,
     trainedAt: Date.now(),
   };
-  localStorage.setItem(MODEL_KEY, JSON.stringify(stored));
+  try {
+    localStorage.setItem(MODEL_KEY, JSON.stringify(stored));
+  } catch {
+    throw new Error('Backtest completed but the selected model could not be saved in browser storage. Free some device storage and retry.');
+  }
 
   return {
-    nSamples: n,
-    nDays: ds.nDays,
+    nSamples: ds.X.length,
+    nDays: uniqueDays.length,
     baseline,
     rows: finalRows,
     chosenModel: winnerName,
-    chosenTestAcc: ranked[0].testAcc,
+    chosenTestAcc: winnerTestAcc,
     hasEdge,
     finishedAt: Date.now(),
-    daysUsed: ds.daysUsed,
+    daysUsed: uniqueDays,
   };
 }
 
@@ -158,7 +185,12 @@ export function loadStoredModel(): StoredModel | null {
     const raw = localStorage.getItem(MODEL_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredModel;
-    return parsed.version === 1 ? parsed : null;
+    if (parsed.version !== 2 || !Array.isArray(parsed.featureNames) || parsed.featureNames.length !== FEATURE_NAMES.length) return null;
+    if (!Array.isArray(parsed.scaler?.mean) || !Array.isArray(parsed.scaler?.std) ||
+      parsed.scaler.mean.length !== FEATURE_NAMES.length || parsed.scaler.std.length !== FEATURE_NAMES.length ||
+      !parsed.scaler.mean.every(Number.isFinite) || !parsed.scaler.std.every((v) => Number.isFinite(v) && v > 0)) return null;
+    instantiateByName(parsed.name);
+    return parsed;
   } catch {
     return null;
   }
@@ -168,10 +200,11 @@ export function clearStoredModel(): void {
   localStorage.removeItem(MODEL_KEY);
 }
 
-/** Score one candidate's reaction probability with the stored winner model. */
+/** Score a candidate with the stored ranking model (not a calibrated probability). */
 export function scoreCandidate(stored: StoredModel, rawFeatures: number[]): number {
   const model = instantiateByName(stored.name);
   model.setParams(stored.params);
   const scaler: Scaler = stored.scaler;
-  return model.predictProba(applyScaler(rawFeatures, scaler));
+  const score = model.predictProba(applyScaler(rawFeatures, scaler));
+  return Number.isFinite(score) ? Math.max(0, Math.min(1, score)) : 0.5;
 }
