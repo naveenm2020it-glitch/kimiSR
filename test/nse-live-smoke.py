@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 PORT = 8735
 BASE = f"http://127.0.0.1:{PORT}"
-TRADE_DATE = os.environ.get("NSE_TEST_DATE", "2026-11-27")
+TRADE_DATE = os.environ.get("NSE_TEST_DATE", "2026-12-03")
 
 
 def wait_for_server(process):
