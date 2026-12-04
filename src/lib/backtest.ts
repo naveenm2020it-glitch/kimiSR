@@ -190,7 +190,6 @@ export async function runBacktest(
 
   onProgress({ phase: 'training', done: 1, total: 2, message: 'Training and evaluating 4 candidate models…' });
   const rowsOut: ModelComparisonRow[] = [];
-  const fitted: { name: string; params: unknown }[] = [];
   for (const m of makeModels()) {
     ensureCurrent();
     m.fit(Xtr, ytr);
@@ -201,7 +200,6 @@ export async function runBacktest(
     // Test accuracy is displayed for reporting only and is not part of the model-selection score.
     const score = valAcc - 0.5 * overfit;
     rowsOut.push({ name: m.name, trainAcc, valAcc, testAcc, overfitPenalty: 0.5 * overfit, score, chosen: false });
-    fitted.push({ name: m.name, params: m.getParams() });
   }
 
   const ranked = rowsToComparison(rowsOut);
