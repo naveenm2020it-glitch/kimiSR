@@ -3,7 +3,7 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
 import { buildSnapshot, generateCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
-import { foBhavcopyUrls, NSE_BASE } from '../src/lib/nse';
+import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
 
@@ -32,6 +32,17 @@ const enc = new TextEncoder();
 globalThis.TextEncoder = TextEncoder;
 
 async function main() {
+  if (!isNseFoHoliday('2026-11-24') || isNseFoHoliday('2026-11-25')) throw new Error('NSE F&O holiday calendar is incorrect');
+  if (!isNseFoSpecialSession('2026-11-08')) throw new Error('2026 Muhurat F&O special session was not marked as a trading session');
+  const recentTradingDates = recentWeekdays('2026-11-25', 3);
+  if (recentTradingDates.join(',') !== '2026-11-25,2026-11-23,2026-11-20') throw new Error(`F&O backtest dates included a holiday or missed the right sessions: ${recentTradingDates}`);
+  if (nextWeekday('2026-11-23') !== '2026-11-25') throw new Error('next F&O session did not skip the 24-Nov holiday');
+  if (nextWeekday('2026-11-06') !== '2026-11-08') throw new Error('next F&O session skipped the Muhurat Sunday session');
+  if (nextWeekday('2026-12-24') !== '2026-12-28') throw new Error('next F&O session did not skip the Christmas holiday/weekend');
+  let invalidCountRejected = false;
+  try { recentWeekdays('2026-11-25', -1); } catch { invalidCountRejected = true; }
+  if (!invalidCountRejected) throw new Error('negative trading-session count was accepted');
+
   const nseUrls = foBhavcopyUrls('2026-12-04');
   const expectedNseUrl = `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip`;
   if (nseUrls.length !== 1 || nseUrls[0] !== expectedNseUrl) throw new Error('fetcher must target the current official UDiFF F&O ZIP URL');
