@@ -47,7 +47,7 @@ function retryDelay(response, attempt) {
 }
 
 function relayLog(event, details) {
-  process.stdout.write(JSON.stringify({ event, ...details, timestamp: new Date().toISOString() }) + '\\n');
+  process.stdout.write(JSON.stringify({ event, ...details, timestamp: new Date().toISOString() }) + String.fromCharCode(10));
 }
 
 export async function fetchNseArchive(date, fetchImpl = fetch) {
@@ -87,6 +87,7 @@ export async function fetchNseArchive(date, fetchImpl = fetch) {
         const bytes = new Uint8Array(buffer);
         if (!zipIsValid(bytes)) {
           failures.push(host + ' returned a non-ZIP or invalid-size response');
+          relayLog('nse_upstream_failure', { date, host, attempt, error: 'non-ZIP or invalid-size response', responseBytes: bytes.byteLength });
           break;
         }
         relayLog('nse_upstream_success', { date, host, attempt, zipBytes: bytes.byteLength });
