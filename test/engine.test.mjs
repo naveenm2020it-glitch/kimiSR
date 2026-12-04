@@ -1,6 +1,7 @@
 // Engine smoke test: synthetic UDiFF bhavcopy -> parse -> snapshot -> candidates
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
+import JSZip from 'jszip';
 import { buildSnapshot, generateCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
 import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
@@ -35,6 +36,12 @@ async function main() {
   const d3 = await parseBhavcopy(synthDay('2026-12-01', 25950, -80), 'fo3.CSV', '2026-12-01');
   console.log('parsed rows:', d1.day.contracts.length, d2.day.contracts.length, d3.day.contracts.length);
   if (d1.day.contracts.length !== 35) throw new Error('row count mismatch');
+
+  const archive = new JSZip();
+  archive.file('BhavCopy.csv', new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)));
+  const zipBytes = await archive.generateAsync({ type: 'arraybuffer' });
+  const zippedDay = await parseBhavcopy(zipBytes, 'BhavCopy_NSE_FO.zip', '2026-11-27');
+  if (zippedDay.rowCount !== 35) throw new Error('official ZIP parsing row count mismatch');
 
   const rawRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
   const illiquid = rawRows.findIndex((line) => line.split('|')[10] === 'CE');
