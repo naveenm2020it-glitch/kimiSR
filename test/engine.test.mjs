@@ -117,6 +117,8 @@ async function main() {
   }
   const noOiDay = { ...d2.day, contracts: d2.day.contracts.map((c) => c.type === 'FUT' ? c : { ...c, oi: 0, oiChg: 0, volume: 0 }) };
   if (buildSnapshot(noOiDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('snapshot accepted an option chain with no open interest');
+  const oneSidedDay = { ...d2.day, contracts: d2.day.contracts.filter((c) => c.type !== 'PE') };
+  if (buildSnapshot(oneSidedDay, d1.day, d3.day, 'NIFTY', null) !== null) throw new Error('max pain was computed from an incomplete one-sided option chain');
 
   const cands = generateCandidates(snap);
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
