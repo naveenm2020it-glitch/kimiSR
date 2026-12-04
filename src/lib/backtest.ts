@@ -202,8 +202,10 @@ export async function runBacktest(
   const ranked = rowsToComparison(rowsOut);
   const winnerName = ranked[0].name;
   const winnerTestAcc = ranked[0].testAcc;
-  // Require enough independent sessions and a material proxy-label lift; this is not trade profitability.
-  const hasEdge = testIdx.length >= 60 && testDays.size >= 10 && winnerTestAcc > baseline + 0.05;
+  // Keep the holdout test untouched: activation is decided from validation data only.
+  // This is a proxy-label ranking gate, not evidence of trading profitability.
+  const winnerValAcc = ranked[0].valAcc;
+  const hasEdge = valIdx.length >= 60 && valDays.size >= 10 && winnerValAcc > baseline + 0.05;
   const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
   // After the untouched test evaluation, refit the selected architecture on all completed labelled sessions for future use.
