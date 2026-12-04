@@ -128,24 +128,39 @@ export async function runBacktest(
   const days: DayData[] = [];
   const unavailableDates: string[] = [];
   let failures = 0;
+  let consecutiveFailures = 0;
+  const failureDetails: string[] = [];
   for (let i = 0; i < dates.length; i++) {
     ensureCurrent();
     const d = dates[i];
     onProgress({ phase: 'downloading', done: i + 1, total: dates.length, message: `Fetching ${d}` });
     let day: DayData | null = null;
-    try { day = await provideDay(d); } catch { /* record the failed session below */ }
+    let failureReason = 'No data was returned for this session.';
+    try { day = await provideDay(d); } catch (error) {
+      failureReason = error instanceof Error ? error.message : String(error);
+    }
     ensureCurrent();
     if (day && day.tradeDate !== d) throw new Error(`Backtest provider returned ${day.tradeDate} for requested session ${d}.`);
-    if (day) days.push(day);
-    else {
+    if (day) {
+      days.push(day);
+      consecutiveFailures = 0;
+    } else {
       failures++;
+      consecutiveFailures++;
       unavailableDates.push(d);
-      if (i === 0) throw new Error(`The latest requested F&O session (${d}) could not be downloaded. The backtest was stopped instead of silently ending on an older session.`);
+      failureDetails.push(`${d}: ${failureReason}`);
+      if (i === 0) {
+        throw new Error(`The latest requested F&O session (${d}) could not be downloaded. ${failureReason} The backtest stopped instead of silently ending on an older session.`);
+      }
+      if (consecutiveFailures >= 5 && days.length < windowDays) {
+        throw new Error(
+          `Backtest stopped after ${consecutiveFailures} consecutive NSE session downloads failed. ` +
+          `First affected sessions: ${failureDetails.slice(-5).join(' | ')}. ` +
+          `No missing session was replaced with another date. Check the NSE download service or import the official ZIP files, then retry.`,
+        );
+      }
     }
     if (days.length >= windowDays) break;
-    if (failures > 15 && days.length < 15) {
-      throw new Error('Too many download failures — NSE archives may be unreachable right now. Try again later.');
-    }
   }
   if (days.length < 20) {
     throw new Error(`Only ${days.length} usable trading days fetched (need at least 20). Check your connection and try again.`);
