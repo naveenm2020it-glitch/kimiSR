@@ -21,6 +21,15 @@ assert.equal(archive.bytes.byteLength, 1024);
 assert.equal(archive.source, 'https://nsearchives.nseindia.com');
 assert.equal(hostCalls.length, 2);
 
+let transientAttempts = 0;
+const retriedArchive = await fetchNseArchive('2026-12-03', async () => {
+  transientAttempts++;
+  if (transientAttempts === 1) return new Response('temporarily unavailable', { status: 503, headers: { 'retry-after': '0' } });
+  return new Response(zip, { status: 200 });
+});
+assert.equal(retriedArchive.source, 'https://archives.nseindia.com');
+assert.equal(transientAttempts, 2);
+
 const invalidFetch = async () => new Response('<html>blocked</html>', { status: 200 });
 await assert.rejects(() => fetchNseArchive('2026-12-03', invalidFetch), /non-ZIP/);
 
