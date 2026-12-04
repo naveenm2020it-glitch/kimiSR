@@ -38,7 +38,7 @@ export function isNseFoSpecialSession(dateISO: string): boolean {
   return NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
 }
 
-/** Candidate URLs for the F&O bhavcopy of a given trading day (new UDiFF format). */
+/** Candidate URL for the official UDiFF F&O bhavcopy for one trading day. */
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
   return [
@@ -113,7 +113,6 @@ export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffe
   return { ok: false, bytes: null, usedProxy: '-', viaZip: false, error: lastErr };
 }
 
-/** List of weekday dates going back `count` calendar days (most recent first). */
 /** Most recent known F&O trading sessions, inclusive of the supplied date. */
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
