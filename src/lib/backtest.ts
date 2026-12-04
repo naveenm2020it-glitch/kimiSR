@@ -6,7 +6,7 @@ import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandid
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
-const MODEL_KEY_PREFIX = 'nsr.chosenModel.v5';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v6';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
@@ -217,7 +217,7 @@ export async function runBacktest(
   const trainedThrough = ds.sessionDates[latestTrainingSession];
   if (!trainedThrough) throw new Error('The final model training date could not be verified.');
   const stored: StoredModel = {
-    version: 5,
+    version: 6,
     symbol,
     name: winnerName,
     params: finalModel.getParams(),
@@ -278,7 +278,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     const validTrainedDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) && Number.isFinite(trainedDate.getTime()) && trainedDate.toISOString().slice(0, 10) === parsed.trainedThrough;
     const validTargetDate = !asOfDate || (/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && targetDate !== null && Number.isFinite(targetDate.getTime()) && targetDate.toISOString().slice(0, 10) === asOfDate);
     const modelAgeDays = targetDate && validTrainedDate ? (targetDate.getTime() - trainedDate.getTime()) / 86400000 : null;
-    if (parsed.version !== 5 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
+    if (parsed.version !== 6 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
       (modelAgeDays !== null && (modelAgeDays < 0 || modelAgeDays > 7)) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
       typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline) || parsed.baseline < 0 || parsed.baseline > 1 ||
@@ -301,6 +301,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
 
 export function clearStoredModel(symbol: string): void {
   localStorage.removeItem(modelKey(symbol));
+  localStorage.removeItem(`nsr.chosenModel.v5.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v4.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v3.${symbol}`);
 }
