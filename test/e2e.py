@@ -115,6 +115,12 @@ def main():
             page.wait_for_timeout(800)
 
             assert page.locator("h1").inner_text().strip().upper().startswith("NSE"), "header missing"
+            manifest_href = page.locator('link[rel="manifest"]').get_attribute("href")
+            assert manifest_href, "PWA manifest link missing"
+            manifest = page.evaluate("(url) => fetch(url).then((response) => response.json())", manifest_href)
+            assert manifest.get("start_url") == "./", f"unexpected PWA start_url: {manifest.get('start_url')}"
+            assert manifest.get("scope") == "./", f"unexpected PWA scope: {manifest.get('scope')}"
+            print("PWA manifest uses relative start URL and scope")
 
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
@@ -190,6 +196,15 @@ def main():
             overflow = page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth + 1")
             assert not overflow, "horizontal scroll on mobile"
             print("mobile viewport OK")
+
+            # Confirm that the installed PWA shell can reopen without a network connection.
+            page.unroute("**/*", handle_route)
+            page.wait_for_function("Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)", timeout=20000)
+            page.context.set_offline(True)
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("h1", timeout=10000)
+            print("offline app-shell navigation OK")
+            page.context.set_offline(False)
 
             browser.close()
     finally:
