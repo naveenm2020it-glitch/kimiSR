@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
-import { buildDataset } from '../src/lib/backtest';
+import { buildDataset, scoreCandidate } from '../src/lib/backtest';
 
 function synthDay(dateISO, close, drift) {
   const rows = [];
@@ -71,6 +71,23 @@ async function main() {
   if (zippedDay.rowCount !== 35) throw new Error('official ZIP parsing row count mismatch');
   const bizDateDay = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'biz-date.CSV', '2026-11-27');
   if (bizDateDay.rowCount !== 35) throw new Error('official BizDt header was not accepted');
+  const unrelatedRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const unrelatedCells = new Array(unrelatedRows[0].split('|').length).fill('');
+  unrelatedCells[0] = '2026-11-27'; unrelatedCells[3] = 'EQ'; unrelatedCells[6] = 'RELIANCE';
+  unrelatedRows.push(unrelatedCells.join('|'));
+  const withUnrelated = await parseBhavcopy(new TextEncoder().encode(unrelatedRows.join('\n')).buffer, 'unrelated-row.CSV', '2026-11-27');
+  if (withUnrelated.ignoredNonDerivativeRows !== 1 || withUnrelated.day.ignoredNonDerivativeRows !== 1) {
+    throw new Error('ignored non-derivative rows were not explicitly counted on parsed day data');
+  }
+  const multiFileZip = new JSZip();
+  multiFileZip.file('first.csv', new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)));
+  multiFileZip.file('second.csv', new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)));
+  const multiFileZipBytes = await multiFileZip.generateAsync({ type: 'arraybuffer' });
+  let ambiguousZipRejected = false;
+  try { await parseBhavcopy(multiFileZipBytes, 'ambiguous.zip', '2026-11-27'); } catch (e) {
+    ambiguousZipRejected = String(e).includes('multiple data files');
+  }
+  if (!ambiguousZipRejected) throw new Error('ZIP with multiple data files was silently reduced to the first file');
 
   const duplicateContractRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
   duplicateContractRows.push(duplicateContractRows[1]);
@@ -225,6 +242,15 @@ async function main() {
 
   const f = extractFeatures(cands[0], snap, cands);
   if (f.length !== 13 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
+  const invalidScoreModel = {
+    name: 'Logistic regression',
+    params: { w: new Array(13).fill(0), b: 0 },
+    scaler: { mean: new Array(13).fill(0), std: new Array(13).fill(1) },
+  };
+  let nonFiniteScoreRejected = false;
+  try { scoreCandidate(invalidScoreModel, [...new Array(12).fill(0), Number.NaN]); }
+  catch (e) { nonFiniteScoreRejected = String(e).includes('non-finite score'); }
+  if (!nonFiniteScoreRejected) throw new Error('non-finite model score was silently replaced with a neutral score');
 
   const lab = labelCandidate(cands[0], snap.nextFut);
   console.log('sample label:', lab);
