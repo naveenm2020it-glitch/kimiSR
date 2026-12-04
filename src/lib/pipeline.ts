@@ -4,7 +4,7 @@
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
 import { buildSnapshot, extractFeatures, generateCandidates } from './levels';
-import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName } from './nse';
+import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
   findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -26,14 +26,26 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
       return { day, fromCache: true, proxy: 'local storage' };
     }
   }
-  const outcome = await fetchViaProxies(foBhavcopyUrls(dateISO)[0]);
-  if (!outcome.ok || !outcome.bytes) {
+  const urls = foBhavcopyUrls(dateISO);
+  let outcome: FetchOutcome | null = null;
+  let sourceUrl = urls[0];
+  let lastError = 'all official URL variants failed';
+  for (const url of urls) {
+    const attempt = await fetchViaProxies(url);
+    if (attempt.ok && attempt.bytes) {
+      outcome = attempt;
+      sourceUrl = url;
+      break;
+    }
+    lastError = attempt.error ?? lastError;
+  }
+  if (!outcome || !outcome.bytes) {
     throw new Error(
-      `Could not download the NSE bhavcopy for ${dateISO}. ` +
-      `Reason: ${outcome.error ?? 'unknown'}. This date may be a holiday, or all free data proxies are temporarily busy — retry in a minute.`,
+      `Could not download the official NSE UDiFF bhavcopy for ${dateISO}. ` +
+      `Reason: ${lastError}. This date may be a holiday, or the free CORS proxies may be unavailable — retry later or select a valid trading date.`,
     );
   }
-  const name = reportFileName(dateISO) + (outcome.viaZip ? '.zip' : '');
+  const name = reportFileName(dateISO, outcome.viaZip);
   const { day } = await parseBhavcopy(outcome.bytes, name, dateISO);
   const meta: StoredFile = {
     id: `bhav-${dateISO}`,
@@ -42,7 +54,7 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
     kind: 'bhavcopy',
     size: outcome.bytes.byteLength,
     savedAt: Date.now(),
-    url: foBhavcopyUrls(dateISO)[0],
+    url: sourceUrl,
   };
   await saveDownloadedFile(meta, new Blob([outcome.bytes]));
   return { day, fromCache: false, proxy: outcome.usedProxy };
@@ -69,16 +81,16 @@ function heuristicScore(feats: number[]): number {
   return 0.45 * feats[3] + 0.35 * feats[1] + 0.2 * proximity;
 }
 
-function reasonFor(cand: Candidate, prob: number): string[] {
+function reasonFor(cand: Candidate, score: number): string[] {
   const reasons: string[] = [`Source pattern: ${cand.source}`];
-  if (prob >= 0.62) reasons.push('High model confidence');
-  else if (prob >= 0.5) reasons.push('Moderate model confidence');
-  else reasons.push('Low model confidence — treat as weak');
-  if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest absorbs moves near this strike');
-  if (cand.source.includes('writing')) reasons.push('Fresh option writing during the session marks a defended zone');
-  if (cand.source.includes('Volume')) reasons.push('Heaviest intraday trading occurred at this strike');
-  if (cand.source.includes('Max pain')) reasons.push('Options expiry pull towards this strike');
-  if (cand.source.includes('traded') || cand.source.includes('day')) reasons.push('Actual traded extreme of the session');
+  if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
+  else if (score >= 0.5) reasons.push('Mid-range relative ranking score; this is not a calibrated probability');
+  else reasons.push('Lower relative ranking score — treat as a weaker candidate');
+  if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest is concentrated at this strike');
+  if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
+  if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
+  if (cand.source.includes('Max pain')) reasons.push('Open-interest-weighted intrinsic payout estimate; not a price forecast');
+  if (cand.source.includes('traded') || cand.source.includes('day')) reasons.push('Observed daily futures trading extreme');
   return reasons;
 }
 
@@ -112,16 +124,17 @@ export async function analyze(
       (c) => Math.abs(c.level - snap.close) / snap.close <= 0.02,
     );
   }
-  if (cands.length < 2) throw new Error('Not enough option data near the close to derive levels.');
+  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  const model = loadStoredModel();
+  const storedModel = loadStoredModel();
+  const model = storedModel?.hasEdge ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
 
   const scored: ScoredLevel[] = cands.map((c) => {
     const f = feats.get(c)!;
-    const probability = model ? scoreCandidate(model, f) : heuristicScore(f);
-    return { ...c, probability, rank: 0, reasons: reasonFor(c, probability) };
+    const score = model ? scoreCandidate(model, f) : heuristicScore(f);
+    return { ...c, score, rank: 0, reasons: reasonFor(c, score) };
   });
 
   // pick top-2 per side, enforcing minimum separation
@@ -137,7 +150,7 @@ export async function analyze(
   };
   const supports = pick('S').map((s, i) => ({ ...s, rank: i + 1 }));
   const resistances = pick('R').map((s, i) => ({ ...s, rank: i + 1 }));
-  if (supports.length === 0 || resistances.length === 0) {
+  if (supports.length < 2 || resistances.length < 2) {
     throw new Error('Could not find two distinct levels on each side of the close.');
   }
 
@@ -150,9 +163,9 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: model?.name ?? 'Heuristic pre-model scoring (run backtest to train ML)',
+    modelName: model?.name ?? (storedModel ? 'Heuristic ranking (ML edge not validated)' : 'Heuristic ranking (no trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
-    snapshotNote: `Levels derived for ${nextWeekday(tradeDateISO)} intraday session, from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Previous close reference: ${snap.close.toFixed(2)}.`,
+    snapshotNote: `Levels estimated for the next weekday (${nextWeekday(tradeDateISO)}); NSE exchange holidays are not checked automatically. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference futures close: ${snap.close.toFixed(2)}.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -181,7 +194,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   const bar = '======================================================================';
   const thin = '----------------------------------------------------------------------';
   const l = (s: ScoredLevel) =>
-    `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  confidence ${(s.probability * 100).toFixed(0)}%  [${s.source}]`;
+    `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  ranking score ${(s.score * 100).toFixed(0)}%  [${s.source}]`;
 
   const lines: string[] = [
     bar,
@@ -189,7 +202,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Symbol: ${report.symbol}    Generated: ${new Date(report.createdAt).toLocaleString('en-IN')}`,
     bar,
     `  Analysis date (NSE data) : ${report.tradeDate}`,
-    `  Levels valid for session : ${report.forDate} (next trading day, intraday)`,
+    `  Expected next weekday    : ${report.forDate} (NSE holidays are not checked)`,
     `  Expiry used              : ${report.expiry}`,
     `  Reference close          : ${report.close.toFixed(2)}`,
     `  Model                    : ${report.modelName}` +
@@ -223,21 +236,21 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       ),
     '',
     bar,
-    '  Method: candidate levels are derived purely from NSE bhavcopy data',
-    '  (open-interest walls, fresh writing, volume hotspots, max pain and',
-    '  traded extremes). A machine-learning model trained by in-app',
-    '  backtesting ranks the candidates. Not investment advice.',
+    '  Method: selected-expiry open-interest walls/additions, side-specific',
+    '  option volume, max pain and matching-expiry futures extremes.',
+    '  Daily OHLC proxy labels cannot prove intraday rejection. Model scores',
+    '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
     '',
   );
   const csvRows = [
-    'level,side,rank,confidence_pct,picked,source',
+    'level,side,rank,ranking_score_pct,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
       .map((c) => {
         const picked = report.levels.some((p) => p.side === c.side && p.level === c.level);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},,${(c.probability * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},,${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
