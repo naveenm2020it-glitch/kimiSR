@@ -164,9 +164,7 @@ export default function App() {
         runSymbol,
         end,
         windowDays,
-        async (d) => {
-          try { return (await fetchDay(d)).day; } catch { return null; }
-        },
+        async (d) => (await fetchDay(d)).day,
         (p) => {
           if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
           if (p.phase === 'downloading') {
