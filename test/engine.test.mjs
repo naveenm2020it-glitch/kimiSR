@@ -50,6 +50,23 @@ async function main() {
   const bizDateDay = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'biz-date.CSV', '2026-11-27');
   if (bizDateDay.rowCount !== 35) throw new Error('official BizDt header was not accepted');
 
+  const legacyRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const legacyFutureIndex = legacyRows.findIndex((line) => line.split('|')[3] === 'IDF');
+  const legacyFutureCells = legacyRows[legacyFutureIndex].split('|');
+  legacyFutureCells[3] = 'FUTIDX'; legacyFutureCells[9] = '0'; legacyFutureCells[10] = 'XX';
+  legacyRows[legacyFutureIndex] = legacyFutureCells.join('|');
+  const legacyFuture = await parseBhavcopy(new TextEncoder().encode(legacyRows.join('\n')).buffer, 'legacy-futures.CSV', '2026-11-27');
+  if (legacyFuture.day.contracts.filter((c) => c.type === 'FUT').length !== 1) throw new Error('legacy FUTIDX/XX futures row was not recognised');
+
+  const monthNameRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replaceAll('2026-11-27', '27-Nov-2026');
+  const monthNameDate = await parseBhavcopy(new TextEncoder().encode(monthNameRows).buffer, 'month-name-date.CSV', '2026-11-27');
+  if (monthNameDate.day.tradeDate !== '2026-11-27') throw new Error('dd-Mon-yyyy trade date was not normalised');
+
+  const invalidDateRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replaceAll('2026-11-27', '2026-02-31');
+  let invalidDateRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(invalidDateRows).buffer, 'invalid-date.CSV', '2026-02-31'); } catch { invalidDateRejected = true; }
+  if (!invalidDateRejected) throw new Error('impossible calendar date was accepted');
+
   const rawRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
   const illiquid = rawRows.findIndex((line) => line.split('|')[10] === 'CE');
   if (illiquid < 0) throw new Error('synthetic option row not found');
