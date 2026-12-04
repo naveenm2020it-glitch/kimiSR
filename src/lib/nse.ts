@@ -2,7 +2,7 @@
 // The primary source is the allow-listed Render relay; short, concurrent public-proxy fallbacks are secondary.
 
 export const NSE_BASE = 'https://nsearchives.nseindia.com';
-const NSE_RELAY_BASE = (import.meta.env.VITE_NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
+const NSE_RELAY_BASE = ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 
 // NSE F&O trading calendar for 2026 from circular NSE/FAOP/71777 (12 Dec 2025).
 const NSE_FO_HOLIDAYS_2026 = new Set([
