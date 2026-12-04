@@ -260,7 +260,7 @@ export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Cand
   const volShare = strikeRow ? volAt(strikeRow) / totVol : 0;
 
   // Distance to the nearest round strike level (not distance to the half-step).
-  const step = snap.symbol === 'BANKNIFTY' ? 100 : 50;
+  const step = snap.symbol === 'BANKNIFTY' ? 100 : snap.symbol === 'MIDCPNIFTY' ? 25 : 50;
   const offset = ((cand.level % step) + step) % step;
   const roundProx = Math.max(0, 1 - Math.min(offset, step - offset) / (step / 2));
 
