@@ -27,7 +27,7 @@ A chronological 60% train / 20% validation / 20% test split is grouped by tradin
 candidates from one session cannot leak across partitions. Scaling is fit on training data only;
 models are selected using validation data only. The test window is reserved for final evaluation.
 A model is activated only when the held-out test accuracy beats the training-set majority baseline
-by more than 3 percentage points, with at least 20 test candidates across 5 sessions.
+by more than 5 percentage points, with at least 60 test candidates across 10 independent sessions. This is a daily-OHLC proxy-label gate, not evidence of trading profitability.
 
 The training label is only a daily-OHLC proxy: the next session's high/low range intersects the
 level within a small tolerance and the close finishes on the expected side. Daily bhavcopy data
