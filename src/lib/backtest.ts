@@ -6,7 +6,8 @@ import { buildSnapshot, extractFeatures, generateCandidates, labelCandidate, FEA
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { recentWeekdays } from './nse';
 
-const MODEL_KEY = 'nsr.chosenModel.v2';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v3';
+const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
 export interface DayProvider {
@@ -184,7 +185,8 @@ export async function runBacktest(
   // Persist exactly the selected model that was evaluated; v2 invalidates models trained with leaked splits/features.
   const winnerParams = fitted.find((f) => f.name === winnerName)!.params;
   const stored: StoredModel = {
-    version: 2,
+    version: 3,
+    symbol,
     name: winnerName,
     params: winnerParams,
     scaler,
@@ -197,7 +199,7 @@ export async function runBacktest(
     trainedAt: Date.now(),
   };
   try {
-    localStorage.setItem(MODEL_KEY, JSON.stringify(stored));
+    localStorage.setItem(modelKey(symbol), JSON.stringify(stored));
   } catch {
     throw new Error('Backtest completed but the selected model could not be saved in browser storage. Free some device storage and retry.');
   }
@@ -215,12 +217,12 @@ export async function runBacktest(
   };
 }
 
-export function loadStoredModel(): StoredModel | null {
+export function loadStoredModel(symbol: string): StoredModel | null {
   try {
-    const raw = localStorage.getItem(MODEL_KEY);
+    const raw = localStorage.getItem(modelKey(symbol));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredModel;
-    if (parsed.version !== 2 || !Array.isArray(parsed.featureNames) || parsed.featureNames.length !== FEATURE_NAMES.length || typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline)) return null;
+    if (parsed.version !== 3 || parsed.symbol !== symbol || !Array.isArray(parsed.featureNames) || parsed.featureNames.length !== FEATURE_NAMES.length || typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline)) return null;
     if (!Array.isArray(parsed.scaler?.mean) || !Array.isArray(parsed.scaler?.std) ||
       parsed.scaler.mean.length !== FEATURE_NAMES.length || parsed.scaler.std.length !== FEATURE_NAMES.length ||
       !parsed.scaler.mean.every(Number.isFinite) || !parsed.scaler.std.every((v) => Number.isFinite(v) && v > 0)) return null;
@@ -231,8 +233,8 @@ export function loadStoredModel(): StoredModel | null {
   }
 }
 
-export function clearStoredModel(): void {
-  localStorage.removeItem(MODEL_KEY);
+export function clearStoredModel(symbol: string): void {
+  localStorage.removeItem(modelKey(symbol));
 }
 
 /** Score a candidate with the stored ranking model (not a calibrated probability). */
