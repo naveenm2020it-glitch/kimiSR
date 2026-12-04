@@ -8,8 +8,7 @@ model** through chronological validation and holdout testing. No paid data, no A
 ## What it does
 
 1. **You pick a trading date** (and the instrument: NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY).
-2. The app **downloads the official NSE F&O bhavcopy** for that date free of charge and stores
-   it locally on your device (you can save it to disk or delete it at any time).
+2. The app first tries to **download the official NSE F&O bhavcopy** through free public CORS proxies. If those proxies fail, open the direct NSE ZIP link in the app and import the downloaded `.zip` or `.csv` file (up to 25 MB). Imported and downloaded files are stored locally on your device and can be saved to disk or deleted.
 3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. Futures are selected separately and are never merged across expiries.
 4. Candidate levels use the selected option expiry, its OI/volume, and the official UDiFF underlying close.
    Matching front-month futures OHLC is shifted by the same-session closing basis into the underlying price scale.
@@ -40,7 +39,7 @@ not a percentage probability or a trade signal.
 
 - NSE F&O bhavcopy (UDiFF format), free official archive:
   `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
-- NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. The browser reaches the archive through free public CORS proxies; proxy availability is not guaranteed.
+- NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. Public CORS proxy availability is not guaranteed, so the app also supports direct manual ZIP/CSV import.
 - Downloaded bhavcopies, generated reports and models are stored locally in your browser. The app uses free public CORS proxies to retrieve NSE archive files; those services can observe the request and your network address, but your saved files, reports and analysis are not uploaded.
 
 ## Deploy this repository to GitHub Pages (free)
@@ -73,8 +72,8 @@ To create a production build manually, run `npm run build` (output in `dist/`).
 
 ## Privacy
 
-All data lives in your browser (IndexedDB / localStorage). Clearing site data removes
-downloaded reports, generated reports and the trained model.
+All saved data lives in your browser (IndexedDB / localStorage). Clearing site data removes
+downloaded or imported bhavcopies, generated reports and the trained model.
 
 ## Disclaimer
 
