@@ -113,8 +113,8 @@ if (loadStoredModel('NIFTY', '2026-12-08') !== null) throw new Error('model olde
 if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch');
 if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
 if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
-if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent holdout sample');
-if (stored.version !== 7 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
+if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent validation sample');
+if (stored.version !== 8 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
 const modelStorageKey = 'nsr.chosenModel.v7.NIFTY';
@@ -131,7 +131,7 @@ store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-fea
 if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
 store.set(modelStorageKey, originalStoredModel);
 if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
-const oldModelKey = 'nsr.chosenModel.v6.NIFTY';
+const oldModelKey = 'nsr.chosenModel.v7.NIFTY';
 store.set(oldModelKey, JSON.stringify({ ...stored, version: 6 }));
 store.delete(modelStorageKey);
 if (loadStoredModel('NIFTY') !== null) throw new Error('obsolete v6 model was accepted under the new schema');
