@@ -105,7 +105,7 @@ def main():
                         proxy_matches.append(m.group(1))
                         blob = synth_zip(m.group(1))
                         print("stubbed NSE ZIP:", m.group(1), "bytes:", len(blob), "url:", url[:180])
-                        return route.fulfill(status=200, content_type="application/zip", body=blob)
+                        return route.fulfill(status=200, content_type="application/zip", headers={"Access-Control-Allow-Origin": "*"}, body=blob)
                     print("unmatched proxy request:", url)
                     return route.fulfill(status=404, body="not found")
                 return route.continue_()
