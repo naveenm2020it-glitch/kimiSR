@@ -112,6 +112,10 @@ async function main() {
   const finniftyGrid = Array.from({ length: 5 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 100 }));
   const finniftyFeature = extractFeatures(finniftyCandidate, { ...snap, symbol: 'FINNIFTY', strikes: finniftyGrid }, [finniftyCandidate]);
   if (finniftyFeature[5] !== 0) throw new Error(`FINNIFTY 100-point far-expiry strike spacing was miscalculated: ${finniftyFeature[5]}`);
+  const finniftyNearCandidate = { level: 26150, side: 'R', source: 'FINNIFTY near-expiry spacing test' };
+  const finniftyNearGrid = Array.from({ length: 9 }, (_, i) => ({ ...snap.strikes[0], strike: 26000 + i * 50 }));
+  const finniftyNearFeature = extractFeatures(finniftyNearCandidate, { ...snap, symbol: 'FINNIFTY', strikes: finniftyNearGrid }, [finniftyNearCandidate]);
+  if (finniftyNearFeature[5] !== 1) throw new Error(`FINNIFTY 50-point near-expiry strike spacing was miscalculated: ${finniftyNearFeature[5]}`);
 
   const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
   const otherExpiry = [
