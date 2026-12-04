@@ -1,6 +1,6 @@
 // Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
-import { runBacktest, loadStoredModel } from '../src/lib/backtest';
+import { runBacktest, loadStoredModel, createChronologicalSessionSplit } from '../src/lib/backtest';
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
@@ -43,6 +43,17 @@ const provider = async (dateISO) => {
   cache.set(dateISO, day);
   return day;
 };
+
+const split = createChronologicalSessionSplit(60);
+const dependencies = (sessions) => new Set(sessions.flatMap((i) => [i - 1, i, i + 1]));
+const trainDeps = dependencies(split.train);
+const validationDeps = dependencies(split.validation);
+const testDeps = dependencies(split.test);
+const overlaps = (a, b) => [...a].some((x) => b.has(x));
+if (overlaps(trainDeps, validationDeps) || overlaps(trainDeps, testDeps) || overlaps(validationDeps, testDeps)) {
+  throw new Error('temporal dependency leakage remains across train/validation/test partitions');
+}
+if (![35, 36, 47, 48].every((i) => split.purged.includes(i))) throw new Error('expected embargo dates were not purged');
 
 const res = await runBacktest('NIFTY', '2026-11-28', 30, provider, () => {});
 console.log('days:', res.nDays, 'samples:', res.nSamples, 'baseline:', res.baseline.toFixed(2));
