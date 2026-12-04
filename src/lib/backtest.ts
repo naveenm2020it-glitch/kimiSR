@@ -166,7 +166,11 @@ export async function runBacktest(
     throw new Error(`Only ${days.length} usable trading days fetched (need at least 20). Check your connection and try again.`);
   }
   if (days.length < windowDays) {
-    throw new Error(`Only ${days.length} of ${windowDays} requested trading sessions were downloaded. The backtest was stopped rather than silently using a shorter history window.`);
+    throw new Error(
+      `Only ${days.length} of ${windowDays} requested trading sessions were downloaded (${failures} unavailable). ` +
+      `The backtest was stopped rather than silently using a shorter history window. ` +
+      `First failures: ${failureDetails.slice(0, 5).join(' | ')}.`,
+    );
   }
 
   ensureCurrent();
