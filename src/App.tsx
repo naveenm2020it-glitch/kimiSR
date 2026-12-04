@@ -5,7 +5,7 @@ import { ControlsPanel } from '@/components/ControlsPanel';
 import { ResultsPanel } from '@/components/ResultsPanel';
 import { LibraryPanel } from '@/components/LibraryPanel';
 import type { AnalysisOutcome } from '@/lib/pipeline';
-import { analyze, fetchDay } from '@/lib/pipeline';
+import { analyze, fetchDay, importBhavcopyFile } from '@/lib/pipeline';
 import { allExpiries } from '@/lib/levels';
 import { loadStoredModel, runBacktest } from '@/lib/backtest';
 import type { BacktestResult, DayData, StoredFile, StoredModel, StoredReport } from '@/types';
@@ -32,6 +32,7 @@ export default function App() {
   const [tradeDate, setTradeDate] = useState(latestWeekday);
   const [loadedDay, setLoadedDay] = useState<DayData | null>(null);
   const [loadingData, setLoadingData] = useState(false);
+  const [importingData, setImportingData] = useState(false);
   const [dataInfo, setDataInfo] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<string | null>(null);
@@ -100,6 +101,28 @@ export default function App() {
       setStatusError(e instanceof Error ? e.message : String(e));
     } finally {
       if (request === loadRequestRef.current) setLoadingData(false);
+      refreshLibrary();
+    }
+  };
+
+  const handleImportFile = async (file: File) => {
+    const request = ++loadRequestRef.current;
+    const requestedDate = tradeDate;
+    setImportingData(true);
+    setStatusError(null);
+    try {
+      const day = await importBhavcopyFile(file, requestedDate);
+      if (request !== loadRequestRef.current) return;
+      setLoadedDay(day);
+      setDataInfo(`NSE-format bhavcopy imported locally · ${day.contracts.length.toLocaleString('en-IN')} contracts · ${file.name}`);
+      setOutcome(null);
+    } catch (e) {
+      if (request !== loadRequestRef.current) return;
+      setLoadedDay(null);
+      setDataInfo('');
+      setStatusError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (request === loadRequestRef.current) setImportingData(false);
       refreshLibrary();
     }
   };
@@ -199,14 +222,16 @@ export default function App() {
           symbol={symbol}
           setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
-          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
+          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
           loadingData={loadingData}
+          importingData={importingData}
           dataLoaded={loadedDay !== null}
           dataInfo={dataInfo}
           expiries={expiries}
           expiry={expiry}
           setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; setAnalyzing(false); setOutcome(null); setStatusError(null); }}
           onLoadData={handleLoadData}
+          onImportFile={handleImportFile}
           analyzing={analyzing}
           canAnalyze={loadedDay !== null}
           onAnalyze={handleAnalyze}
