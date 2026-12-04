@@ -136,7 +136,7 @@ export default function App() {
       setBtProgress(100);
       setModel(loadStoredModel());
       toast.success(`Autonomous backtest complete — best model: ${result.chosenModel}`, {
-        description: `Test hit-rate ${(result.chosenTestAcc * 100).toFixed(1)}% on ${result.nSamples} samples.`,
+        description: `Test accuracy on daily-OHLC proxy labels ${(result.chosenTestAcc * 100).toFixed(1)}% on ${result.nSamples} samples.`,
       });
     } catch (e) {
       setBtError(e instanceof Error ? e.message : String(e));
