@@ -1,7 +1,7 @@
 # KimiSR quality review and handover
 
 Review date: 4 December 2026  
-Verified application revision: `a4f659bf0d808057e0d1ce1d78996a3863693fd2`  
+Verified application revision: `f37f4122df9c2400c3e640ffeb7da711d41445c6`  
 Working branch: `fix/quant-data-backtest-correctness`  
 Pull request: [#1 – Fix NSE data handling and backtest validation](https://github.com/naveenm2020it-glitch/kimiSR/pull/1)
 
@@ -20,11 +20,11 @@ Pull request: [#1 – Fix NSE data handling and backtest validation](https://git
 
 ## Automated verification
 
-The following workflows passed for revision `a4f659bf0d808057e0d1ce1d78996a3863693fd2`:
+The following workflows passed for revision `f37f4122df9c2400c3e640ffeb7da711d41445c6`:
 
 | Check | Push run | Pull-request run |
 |---|---|---|
-| Quality workflow | [47303448409](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47303448409) | [47303454002](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47303454002) |
+| Quality workflow | [47304210414](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47304210414) | [47304214955](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47304214955) |
 | Clean `npm ci` | Passed | Passed |
 | Dependency audit gate | Passed: 0 high, 0 critical | Passed: 0 high, 0 critical |
 | Production dependency audit | Passed: 0 vulnerabilities | Passed: 0 vulnerabilities |
@@ -38,10 +38,10 @@ Regression tests cover UDiFF parsing, legacy and blank-field futures rows, ZIP a
 
 The Playwright suite uses a synthetic UDiFF ZIP, not a live NSE download. It exercises a deliberately corrupt first proxy response followed by a valid second-proxy response, level generation, backtest flow, report view/delete, file save/delete, 375px mobile layout, PWA manifest scope and offline app-shell reload.
 
-The GitHub Pages PR build [47303453963](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47303453963) built and uploaded the Pages artifact successfully. Its deploy job was skipped as expected because the branch has not been merged into `main`.
+The GitHub Pages PR build [47304215044](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47304215044) built and uploaded the Pages artifact successfully. Its deploy job was skipped as expected because the branch has not been merged into `main`.
 
-Production build artifact: [kimiSR-production-build](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47303454002/artifacts/15826000199)  
-Artifact SHA-256: `ca8137b36d4a93fce89c8a2175abab486fb9e35f4e4d93b22fe210424d0c2c9b`  
+Production build artifact: [kimiSR-production-build](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47304214955/artifacts/15825329664)  
+Artifact SHA-256: `fda03fbe66ed6ef5f935a6ac1cf15a6aec9e42b23557a2361d62c67b4335f7b`  
 Artifact expiry: 3 January 2027.
 
 ## Dependency security
