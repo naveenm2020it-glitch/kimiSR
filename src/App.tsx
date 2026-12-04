@@ -159,7 +159,7 @@ export default function App() {
       setBtProgress(100);
       setModel(loadStoredModel(runSymbol, end));
       toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
-        description: `Test accuracy ${(result.chosenTestAcc * 100).toFixed(1)}% vs baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Model passed the activation gate.' : 'Heuristic ranking remains active.'}`,
+        description: `Validation ${(result.rows.find((r) => r.chosen)?.valAcc ?? 0) * 100}% · holdout test ${(result.chosenTestAcc * 100).toFixed(1)}% · baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Validation gate passed.' : 'Heuristic ranking remains active.'}`,
       });
     } catch (e) {
       if (request === backtestRequestRef.current && symbolRef.current === runSymbol) setBtError(e instanceof Error ? e.message : String(e));
