@@ -42,9 +42,8 @@ async function main() {
   const zipBytes = await archive.generateAsync({ type: 'arraybuffer' });
   const zippedDay = await parseBhavcopy(zipBytes, 'BhavCopy_NSE_FO.zip', '2026-11-27');
   if (zippedDay.rowCount !== 35) throw new Error('official ZIP parsing row count mismatch');
-  const bizDateRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replace('BizDt|', 'BizDt|');
-  const bizDateDay = await parseBhavcopy(new TextEncoder().encode(bizDateRows).buffer, 'biz-date.CSV', '2026-11-27');
-  if (bizDateDay.rowCount !== 35) throw new Error('BizDt-only date header was not accepted');
+  const bizDateDay = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'biz-date.CSV', '2026-11-27');
+  if (bizDateDay.rowCount !== 35) throw new Error('official BizDt header was not accepted');
 
   const rawRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
   const illiquid = rawRows.findIndex((line) => line.split('|')[10] === 'CE');
@@ -78,12 +77,12 @@ async function main() {
   const painContracts = [
     futRow,
     ...painStrikes.flatMap((strike) => [
-      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
-      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
+      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1, underlying: 26080 },
     ]),
   ];
   const painSnap = buildSnapshot({ ...d2.day, contracts: painContracts }, null, null, 'NIFTY', '2026-12-03');
-  if (!painSnap || painSnap.maxPain !== 26000) throw new Error(`max-pain payout direction is wrong: ${painSnap?.maxPain}`);
+  if (!painSnap || painSnap.maxPain !== 26200) throw new Error(`max-pain payout direction is wrong: ${painSnap?.maxPain}`);
 
 
   const cands = generateCandidates(snap);
