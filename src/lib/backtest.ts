@@ -114,6 +114,7 @@ export async function runBacktest(
       if (day) days.push(day);
       else failures++;
     } catch {
+      ensureCurrent();
       failures++;
     }
     if (days.length >= windowDays) break;
