@@ -66,7 +66,6 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   return { day, fromCache: false, proxy: outcome.usedProxy };
 }
 
-/** Walk backwards/forwards over weekdays until a fetchable trading day is found. */
 /** Find the immediately preceding known F&O session; never skip an unexplained weekday download failure. */
 async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promise<DayData | null> {
   const d = new Date(dateISO + 'T00:00:00Z');
