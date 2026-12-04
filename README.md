@@ -43,33 +43,33 @@ not a percentage probability or a trade signal.
 - NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. The browser reaches the archive through free public CORS proxies; proxy availability is not guaranteed.
 - Raw files are stored in your browser's IndexedDB — nothing is uploaded anywhere.
 
-## Deploy it yourself (no coding — 5 steps)
+## Deploy this repository to GitHub Pages (free)
 
-1. Create a GitHub account at https://github.com (free).
-2. Click **New repository**, name it `nse-sr-analyst`, keep it **Public**, and create it.
-3. On the repo page click **uploading an existing file**, then drag the **contents of this
-   folder** (or upload the ZIP and use *Extract* — GitHub's web UI accepts a ZIP upload of
-   the project files). Commit.
-4. In the repo, go to **Settings → Pages**, and under *Build and deployment* choose
-   **GitHub Actions** as the source.
-5. Open the **Actions** tab, watch the *Build and deploy to GitHub Pages* workflow finish,
-   then visit the URL it prints (e.g. `https://<your-username>.github.io/nse-sr-analyst/`).
+This repository now includes a GitHub Actions deployment workflow. You do not need to create a
+second repository, upload ZIP files, install a server, or pay for hosting.
 
-From then on, every change pushed to `main` redeploys automatically.
+1. Open this repository on GitHub and go to **Settings → Pages**.
+2. Under **Build and deployment → Source**, select **GitHub Actions** and save.
+3. Merge the reviewed changes into `main`. Every push to `main` then runs the
+   **Deploy KimiSR to GitHub Pages** workflow automatically.
+4. Open the repository's **Actions** tab. When that workflow is green, open its run summary and
+   select the published `github-pages` URL.
+
+GitHub Pages on GitHub Free requires a public repository. The first deployment happens only after
+Pages is enabled and the changes have reached `main`.
 
 ## Run locally (optional, still no coding)
 
-Install Node.js (free) from https://nodejs.org, then in this folder:
+Install Node.js (free) from https://nodejs.org, then in this folder run:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Run the automated engine and backtest checks with `npm test`. The CI workflow also runs lint,
-production build and browser end-to-end tests.
-
-and open http://localhost:3000. To create a production build: `npm run build` (output in `dist/`).
+Open http://localhost:3000 in your browser. Run the automated engine and backtest checks with
+`npm test`. GitHub Actions also runs lint, production build and browser end-to-end tests.
+To create a production build manually, run `npm run build` (output in `dist/`).
 
 ## Privacy
 
