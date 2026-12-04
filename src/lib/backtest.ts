@@ -1,5 +1,5 @@
-// Autonomous backtesting with date-grouped chronological train/validation/test splits.
-// Model selection uses validation only; the final test window remains out of selection.
+// Autonomous backtesting with purged chronological train/validation/test splits.
+// Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
 import { buildSnapshot, extractFeatures, generateCandidates, labelCandidate, FEATURE_NAMES } from './levels';
