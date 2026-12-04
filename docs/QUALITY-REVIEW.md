@@ -1,7 +1,7 @@
 # KimiSR quality review and handover
 
 Review date: 4 December 2026  
-Verified code revision: `2397408bc9e23e064a45ee310a1bbb431a926d8c`  
+Verified code revision: `05b3e038d9e41b43f653351d33c8e368b57cd31d`  
 Working branch: `fix/quant-data-backtest-correctness`  
 Pull request: [#1 – Fix NSE data handling and backtest validation](https://github.com/naveenm2020it-glitch/kimiSR/pull/1)
 
@@ -16,12 +16,13 @@ Pull request: [#1 – Fix NSE data handling and backtest validation](https://git
 - Failed expected-session downloads are treated as data gaps. Analysis no longer jumps over a failed previous session; backtests reject a missing latest session and refuse to silently run with fewer sessions than requested.
 - Backtests use chronological train/validation/test partitions with purged dependency boundaries. Scaling is fit on training rows, model choice uses validation rows, and the validation partition selects the model and controls the activation gate; the separate test partition is used only for final reporting and never controls activation. Missing scheduled sessions are inferred from the verified calendar even if the caller omits its unavailable-date list; duplicate dates and provider responses for the wrong requested date are rejected. After evaluation, the selected model architecture is refit on all completed labelled history for future inference.
 - Saved models are instrument-specific. Schema version 8 validates parameter dimensions, feature names, dates, scaler values, model age and instrument, and persists validation-gate and holdout-test sample/session counts separately. Models trained on future dates, older than seven calendar days, or from earlier schemas are rejected. Ridge threshold calibration now considers both all-positive and all-negative classifiers and evaluates only valid boundaries between distinct fitted values. The model is used only with the nearest expiry it was trained against.
-- Analysis stops when previous-session data or its underlying close is missing. Async request cancellation protects displayed results and report persistence. CSV output includes selected S1/S2/R1/R2 ranks.
+- Analysis stops when previous-session data or its underlying close is missing. Async request cancellation protects displayed results and report persistence. Starting a new download or manual import clears stale analysis results. CSV output includes selected S1/S2/R1/R2 ranks.
+- If the public CORS proxies fail, users can open the official NSE ZIP URL and import a `.zip` or `.csv` file up to 25 MB. The parser validates the selected session and saves the imported file in IndexedDB for cache-first analysis and later deletion.
 - PWA paths and offline navigation support GitHub Pages repository-subpath hosting. File storage uses IndexedDB transactions.
 
 ## Automated verification
 
-Pull-request quality workflow passed for code revision `2397408bc9e23e064a45ee310a1bbb431a926d8c` (the workflow regenerates and tests the patched lockfile before `npm ci`):
+Pull-request quality workflow passed for code revision `05b3e038d9e41b43f653351d33c8e368b57cd31d` (the workflow regenerates and tests the patched lockfile before `npm ci`):
 
 | Check | Result |
 |---|---|
@@ -34,12 +35,12 @@ Pull-request quality workflow passed for code revision `2397408bc9e23e064a45ee31
 | Playwright browser end-to-end test | Passed |
 | Production build artifact upload | Passed |
 
-Quality workflow: [Pull-request run #47310503214](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310503214)  
-GitHub Pages PR build: [Run #47310503227](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310503227). The build and Pages artifact upload passed; deployment was skipped because this change is still an unmerged PR.
+Quality workflow: [Pull-request run #47311674238](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47311674238)  
+GitHub Pages PR build: [Run #47311674242](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47311674242). The build and Pages artifact upload passed; deployment was skipped because this change is still an unmerged PR.
 
 Regression tests cover UDiFF parsing, legacy and blank-field futures rows, ZIP and corrupt-proxy fallback, valid no-trade OI, negative OI rejection, duplicate contract rejection, mixed-session file rejection, real calendar-date validation, option-expiry isolation, max-pain direction, incomplete option chains, same-side OI/volume, futures/underlying basis adjustment, 2026 F&O holidays, the Muhurat special session, rejection of unsupported calendar years, missing-session gaps, Tuesday expiry fixtures, MIDCPNIFTY/FINNIFTY strike intervals, nearest-candidate symmetry, train/validation/test purging, full-window download requirements, future/stale model rejection, malformed stored models, ridge all-positive/all-negative threshold calibration and final model refitting.
 
-The Playwright suite uses a synthetic UDiFF ZIP, not a live NSE download. It exercises a deliberately corrupt first proxy response followed by a valid second-proxy response, level generation, backtest flow, report view/delete, file save/delete, 375px mobile layout, PWA manifest scope and offline app-shell reload.
+The Playwright suite uses synthetic UDiFF ZIPs, not a live NSE download. It exercises a deliberately corrupt first proxy response followed by a valid second-proxy response, manual ZIP import, cache-first reload and level generation, backtest flow, report view/delete, file save/delete, 375px mobile layout, PWA manifest scope and offline app-shell reload.
 
 Production build artifact: [kimiSR-production-build](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47305440443/artifacts/15826096729)  
 Artifact SHA-256: `ca5d15dd117fc8ac673e7843bd774a5f2f733d2d748493f8786c2fce75c00f50`  
@@ -51,7 +52,7 @@ The full and production dependency audits both report zero vulnerabilities after
 
 ## Known limitations
 
-- A live download from the official NSE archive through the free public CORS proxies remains unverified. Chromium live-smoke run [#47310503569](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47310503569) failed at network fetch (`Failed to fetch`) before parsing; the corrupt-proxy browser test uses synthetic UDiFF data and verifies fallback mechanics, not real NSE reachability.
+- A live download from the official NSE archive through the free public CORS proxies remains unverified. Chromium live-smoke run [#47311674292](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47311674292) failed at network fetch (`Failed to fetch`) before parsing. Manual ZIP import works in synthetic browser tests, but the official NSE download path still needs user-side verification.
 - The embedded holiday/special-session calendar covers 2026 only. Other years are deliberately rejected until their official F&O calendar is added.
 - Futures OHLC basis adjustment is only a proxy for underlying index OHLC. Daily bars cannot establish intraday rejection, seller identity, execution quality or profitability.
 - Model proxy-label accuracy is not a calibrated probability or evidence of trading profitability.
@@ -66,4 +67,4 @@ The full and production dependency audits both report zero vulnerabilities after
 
 ## Release state
 
-PR #1 remains open and unmerged. The verified changes are isolated on `fix/quant-data-backtest-correctness`; `main` has not been changed. To publish on free GitHub Pages, configure **Settings → Pages → Build and deployment → Source: GitHub Actions**, then merge the reviewed PR into `main`.
+PR #1 remains open and unmerged. The verified changes are isolated on `fix/quant-data-backtest-correctness`; `main` has not been changed. Do not merge until the live NSE retrieval limitation is accepted or the official ZIP download/import path is verified on a real user device. The GitHub Pages PR build produces an artifact but does not deploy while the PR is unmerged.
