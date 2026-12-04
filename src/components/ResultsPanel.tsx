@@ -131,8 +131,8 @@ export function ResultsPanel({ outcome }: Props) {
               then press <span className="text-foreground font-medium">Generate S/R levels</span>.
             </p>
             <p className="text-xs text-muted-foreground">
-              Levels are derived from NSE open-interest walls, fresh writing, volume hotspots,
-              max pain and traded extremes — never from pivot-point formulas.
+              Levels are derived from option open-interest concentrations and additions, separate call/put volume,
+              max pain and basis-adjusted daily range proxies — never pivot formulas.
             </p>
           </div>
         </CardContent>
@@ -171,7 +171,7 @@ export function ResultsPanel({ outcome }: Props) {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-            All candidate levels scored by the model
+            All candidate levels by ranking score
           </CardTitle>
         </CardHeader>
         <CardContent>
