@@ -71,6 +71,22 @@ async function main() {
   const bizDateDay = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'biz-date.CSV', '2026-11-27');
   if (bizDateDay.rowCount !== 35) throw new Error('official BizDt header was not accepted');
 
+  const duplicateContractRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  duplicateContractRows.push(duplicateContractRows[1]);
+  let duplicateContractRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(duplicateContractRows.join('\n')).buffer, 'duplicate-contract.CSV', '2026-11-27'); }
+  catch (e) { duplicateContractRejected = String(e).includes('Duplicate contract row'); }
+  if (!duplicateContractRejected) throw new Error('duplicate contract rows were accepted and could inflate OI/volume');
+
+  const mixedSessionRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
+  const mixedSessionCells = mixedSessionRows[1].split('|');
+  mixedSessionCells[0] = '2026-11-30';
+  mixedSessionRows[1] = mixedSessionCells.join('|');
+  let mixedSessionRejected = false;
+  try { await parseBhavcopy(new TextEncoder().encode(mixedSessionRows.join('\n')).buffer, 'mixed-session.CSV', '2026-11-27'); }
+  catch (e) { mixedSessionRejected = String(e).includes('multiple trade dates'); }
+  if (!mixedSessionRejected) throw new Error('mixed-session bhavcopy rows were silently discarded');
+
   const legacyRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).split('\n');
   const legacyFutureIndex = legacyRows.findIndex((line) => line.split('|')[3] === 'IDF');
   const legacyFutureCells = legacyRows[legacyFutureIndex].split('|');
