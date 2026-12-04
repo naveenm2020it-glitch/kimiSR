@@ -55,14 +55,14 @@ function isoFromAnyDate(s: string): string | null {
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
     return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   };
-  let m = t.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:$|[T ])/);
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/);
   if (m) return toISO(Number(m[1]), Number(m[2]), Number(m[3]));
-  m = t.match(/^(\\d{1,2})-([A-Za-z]{3})-(\\d{4})$/);
+  m = t.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
   if (m) {
     const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(m[2].toUpperCase()) / 3 + 1;
     if (Number.isInteger(month)) return toISO(Number(m[3]), month, Number(m[1]));
   }
-  m = t.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);
+  m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (m) return toISO(Number(m[3]), Number(m[2]), Number(m[1]));
   return null;
 }
