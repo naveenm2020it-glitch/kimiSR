@@ -212,6 +212,16 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   return deduped;
 }
 
+/** Keep inference and backtest feature vectors on the same nearest-level candidate set. */
+export function selectNearestCandidates(snap: MarketSnapshot, candidates: Candidate[], maxPerSide = 6): Candidate[] {
+  if (!Number.isInteger(maxPerSide) || maxPerSide < 1) throw new RangeError('Candidate limit must be a positive integer.');
+  const nearest = (side: Side) => candidates
+    .filter((c) => c.side === side)
+    .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level)
+    .slice(0, maxPerSide);
+  return [...nearest('S'), ...nearest('R')];
+}
+
 export const FEATURE_NAMES = [
   'distance from close (%)',
   'OI at strike (share of side max)',
