@@ -50,7 +50,11 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   if (!outcome || !outcome.bytes) {
     throw new Error(
       `Could not download the official NSE UDiFF bhavcopy for ${dateISO}. ` +
-      `Reason: ${lastError}. This date may be a holiday, or the free CORS proxies may be unavailable — retry later or select a valid trading date.`,
+      `The date passed the app's 2026 F&O trading-calendar check, so this error does not indicate a holiday. ` +
+      `The free CORS proxy requests failed before the NSE file could be checked. ` +
+      `Download the official NSE ZIP directly using the link in the app, then choose "Import downloaded NSE ZIP/CSV". ` +
+      `If the direct NSE download is unavailable too, retry later; do not substitute another date's file.`,
+
     );
   }
   const name = reportFileName(dateISO, outcome.viaZip);
