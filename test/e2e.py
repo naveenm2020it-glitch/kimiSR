@@ -87,6 +87,7 @@ def main():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     errors = []
+    relay_requests = []
     proxy_requests = []
     proxy_matches = []
     try:
@@ -98,6 +99,18 @@ def main():
 
             def handle_route(route):
                 url = route.request.url
+                if "kimi-sr-nse-relay.onrender.com/api/nse/bhavcopy" in url:
+                    relay_requests.append(url)
+                    m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
+                    if not m:
+                        return route.fulfill(status=400, body="invalid date")
+                    ymd = m.group(1).replace("-", "")
+                    if len(relay_requests) == 1:
+                        blob = b"PK\\x03\\x04" + (b"corrupt relay payload " * 40)
+                        print("first relay response is intentionally corrupt to verify proxy fallback")
+                    else:
+                        blob = synth_zip(ymd)
+                    return route.fulfill(status=200, content_type="application/zip", headers={"Access-Control-Allow-Origin": "*"}, body=blob)
                 if any(h in url for h in ("proxy.cors.dev", "allorigins", "codetabs")):
                     proxy_requests.append(url)
                     m = re.search(r"BhavCopy_NSE_FO_0_0_0_(\d{8})", url)
@@ -137,13 +150,10 @@ def main():
                 print("E2E browser errors:", errors[:20])
                 raise
 
-            assert len(proxy_matches) >= 2, f"proxy fallback was not exercised: {proxy_requests}"
-            if "proxy.cors.dev" in proxy_requests[0]:
-                assert "allorigins.win" in proxy_requests[1], f"unexpected proxy fallback order: {proxy_requests}"
-            else:
-                assert "allorigins.win" in proxy_requests[0] and "codetabs" in proxy_requests[1], f"unexpected fallback after first proxy network failure: {proxy_requests}"
-                print("first proxy was not intercepted by the browser test runner; fallback continued through allorigins and codetabs")
-            print("invalid first intercepted proxy response was rejected; next proxy fallback succeeded")
+            assert relay_requests, "the NSE relay was not attempted"
+            assert proxy_requests, "proxy fallback was not exercised after the invalid relay response"
+            assert len(proxy_matches) >= 1, f"proxy fallback did not request a dated NSE ZIP: {proxy_requests}"
+            print("invalid relay ZIP was rejected; concurrent public fallback retrieved and validated the NSE ZIP")
 
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
@@ -202,7 +212,7 @@ def main():
             print("file delete OK")
 
             # Manual NSE ZIP import bypasses unreliable public CORS proxies and stays local.
-            manual_date = proxy_matches[1]
+            manual_date = proxy_matches[0]
             page.locator("#nse-manual-import").set_input_files({
                 "name": "manual-nse.zip",
                 "mimeType": "application/zip",

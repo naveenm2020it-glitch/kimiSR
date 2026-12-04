@@ -106,7 +106,7 @@ try {
     return provider(dateISO);
   }, () => {});
 } catch (e) {
-  shortWindowRejected = String(e).includes('Only 29 of 30 requested trading sessions');
+  shortWindowRejected = String(e).includes('5 consecutive NSE session downloads failed') && String(e).includes('2026-11-27');
 }
 if (!shortWindowRejected) throw new Error('backtest silently accepted fewer sessions than the requested history window');
 

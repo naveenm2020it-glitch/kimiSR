@@ -1,0 +1,201 @@
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+
+const ARCHIVE_HOSTS = ['https://archives.nseindia.com', 'https://nsearchives.nseindia.com'];
+const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_ORIGINS = [
+  'https://kimi-sr-analyst.onrender.com',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:8735',
+];
+
+function parseDate(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) throw new Error('Date must use YYYY-MM-DD format.');
+  const parsed = new Date(date + 'T00:00:00.000Z');
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw new Error('Date is not a valid calendar date.');
+  }
+  return date;
+}
+
+export function nseArchiveUrl(date, host = ARCHIVE_HOSTS[0]) {
+  const ymd = parseDate(date).replaceAll('-', '');
+  return host + '/content/fo/BhavCopy_NSE_FO_0_0_0_' + ymd + '_F_0000.csv.zip';
+}
+
+function zipIsValid(bytes) {
+  return bytes instanceof Uint8Array && bytes.byteLength >= 512 &&
+    bytes.byteLength <= MAX_ZIP_BYTES && bytes[0] === 0x50 && bytes[1] === 0x4b &&
+    (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
+}
+
+function wait(ms) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
+export async function fetchNseArchive(date, fetchImpl = fetch) {
+  parseDate(date);
+  const failures = [];
+  let notFoundHosts = 0;
+  for (const host of ARCHIVE_HOSTS) {
+    const url = nseArchiveUrl(date, host);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 18000);
+      try {
+        const response = await fetchImpl(url, {
+          method: 'GET',
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+            'Accept': 'application/zip, application/octet-stream, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': 'https://www.nseindia.com/',
+            'Origin': 'https://www.nseindia.com',
+          },
+        });
+        if (!response.ok) {
+          failures.push(host + ' returned HTTP ' + response.status);
+          if (response.status === 404 || response.status === 410) notFoundHosts++;
+          if (response.status === 404 || response.status === 403 || response.status === 410) break;
+          if (attempt < 2) await wait(500);
+          continue;
+        }
+        const buffer = await response.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        if (!zipIsValid(bytes)) {
+          failures.push(host + ' returned a non-ZIP or invalid-size response');
+          break;
+        }
+        return { bytes, source: host, url, fetchedAt: Date.now() };
+      } catch (error) {
+        failures.push(host + ' ' + (error instanceof Error ? error.message : String(error)));
+        if (attempt < 2) await wait(500);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  }
+  const error = new Error(failures.join('; ') || 'No NSE archive host responded.');
+  error.code = notFoundHosts === ARCHIVE_HOSTS.length ? 'NSE_ARCHIVE_NOT_FOUND' : 'NSE_UPSTREAM_UNAVAILABLE';
+  error.details = failures;
+  throw error;
+}
+
+export function createNseRelayServer(options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const allowedOrigins = new Set(options.allowedOrigins || (
+    process.env.ALLOWED_ORIGINS || DEFAULT_ORIGINS.join(',')
+  ).split(',').map((origin) => origin.trim()).filter(Boolean));
+  const cache = new Map();
+  const inFlight = new Map();
+  let cacheBytes = 0;
+
+  const server = createServer(async (request, response) => {
+    const origin = request.headers.origin;
+    response.setHeader('Vary', 'Origin');
+    if (origin && !allowedOrigins.has(origin)) {
+      response.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      response.end(JSON.stringify({ error: 'Origin is not allowed.' }));
+      return;
+    }
+    if (origin) {
+      response.setHeader('Access-Control-Allow-Origin', origin);
+      response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-NSE-Source');
+    }
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204);
+      response.end();
+      return;
+    }
+
+    const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+    if (request.method === 'GET' && pathname === '/healthz') {
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ status: 'ok', service: 'nse-archive-relay' }));
+      return;
+    }
+    if (request.method !== 'GET' || pathname !== '/api/nse/bhavcopy') {
+      response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      response.end(JSON.stringify({ error: 'Route not found.' }));
+      return;
+    }
+
+    const params = new URL(request.url || '/', 'http://localhost').searchParams;
+    let date;
+    try {
+      date = parseDate(params.get('date'));
+    } catch (error) {
+      response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      response.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error), code: 'INVALID_DATE' }));
+      return;
+    }
+
+    try {
+      let archive = cache.get(date);
+      if (archive && Date.now() - archive.fetchedAt > CACHE_TTL_MS) {
+        cacheBytes -= archive.bytes.byteLength;
+        cache.delete(date);
+        archive = null;
+      }
+      if (!archive) {
+        let pending = inFlight.get(date);
+        if (!pending) {
+          pending = fetchNseArchive(date, fetchImpl);
+          inFlight.set(date, pending);
+        }
+        try {
+          archive = await pending;
+          if (!cache.has(date)) {
+            while (cacheBytes + archive.bytes.byteLength > 30 * 1024 * 1024 && cache.size) {
+              const oldestKey = cache.keys().next().value;
+              if (!oldestKey) break;
+              const oldest = cache.get(oldestKey);
+              cacheBytes -= oldest?.bytes.byteLength || 0;
+              cache.delete(oldestKey);
+            }
+            cache.set(date, archive);
+            cacheBytes += archive.bytes.byteLength;
+          }
+        } finally {
+          if (inFlight.get(date) === pending) inFlight.delete(date);
+        }
+      }
+      const filename = 'BhavCopy_NSE_FO_0_0_0_' + date.replaceAll('-', '') + '_F_0000.csv.zip';
+      response.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Length': String(archive.bytes.byteLength),
+        'Content-Disposition': 'attachment; filename="' + filename + '"',
+        'Cache-Control': 'private, max-age=300',
+        'X-NSE-Source': archive.source,
+      });
+      response.end(Buffer.from(archive.bytes));
+    } catch (error) {
+      const code = error?.code || 'NSE_UPSTREAM_UNAVAILABLE';
+      const status = code === 'NSE_ARCHIVE_NOT_FOUND' ? 404 : 502;
+      response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({
+        error: error instanceof Error ? error.message : String(error),
+        code,
+        date,
+        details: Array.isArray(error?.details) ? error.details : [],
+      }));
+    }
+  });
+  return server;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 10000);
+  const server = createNseRelayServer();
+  server.listen(port, '0.0.0.0', () => {
+    process.stdout.write('NSE archive relay listening on port ' + port + '\n');
+  });
+}

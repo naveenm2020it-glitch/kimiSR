@@ -1,12 +1,12 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy';
-import { fetchViaProxies, foBhavcopyUrls, reportFileName } from '../src/lib/nse';
+import { fetchOfficialBhavcopy, foBhavcopyUrls, reportFileName } from '../src/lib/nse';
 
 export async function runLiveNseSmoke(dateISO = '2026-11-27') {
   const url = foBhavcopyUrls(dateISO)[0];
   if (!url) throw new Error(`No official NSE F&O archive URL was generated for ${dateISO}.`);
 
   let parsedSummary: Record<string, unknown> | null = null;
-  const outcome = await fetchViaProxies(url, async (bytes) => {
+  const outcome = await fetchOfficialBhavcopy(dateISO, async (bytes) => {
     const parsed = await parseBhavcopy(bytes, reportFileName(dateISO, true), dateISO);
     const nifty = parsed.day.contracts.filter((row) => row.symbol === 'NIFTY');
     const ceRows = nifty.filter((row) => row.type === 'CE');

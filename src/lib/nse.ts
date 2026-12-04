@@ -1,7 +1,9 @@
-// NSE report URL construction + free CORS-proxy fetch chain.
-// All data comes from NSE's official free archives (no API key, no login).
+// NSE UDiFF archive URL construction and resilient client download strategy.
+// The primary source is the allow-listed Render relay; short, concurrent public-proxy fallbacks are secondary.
 
-export const NSE_BASE = 'https://nsearchives.nseindia.com';
+export const NSE_BASE = 'https://archives.nseindia.com';
+const NSE_ARCHIVE_MIRROR = 'https://nsearchives.nseindia.com';
+const NSE_RELAY_BASE = ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 
 // NSE F&O trading calendar for 2026 from circular NSE/FAOP/71777 (12 Dec 2025).
 const NSE_FO_HOLIDAYS_2026 = new Set([
@@ -47,9 +49,8 @@ export function isNseFoSpecialSession(dateISO: string): boolean {
 /** Candidate URL for the official UDiFF F&O bhavcopy for one trading day. */
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
-  return [
-    `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`,
-  ];
+  const path = `/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`;
+  return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
 }
 
 export function reportFileName(dateISO: string, isZip = true): string {
@@ -65,12 +66,13 @@ const PROXY_BUILDERS: ((u: string) => string)[] = [
 export interface FetchOutcome {
   ok: boolean;
   bytes: ArrayBuffer | null;
-  usedProxy: string; // 'direct' | proxy host
+  usedProxy: string;
   viaZip: boolean;
   error?: string;
 }
 
-const TIMEOUT_MS = 45000;
+const PROXY_TIMEOUT_MS = 12000;
+const RELAY_TIMEOUT_MS = 150000;
 
 async function fetchResourceWithTimeout(url: string, ms: number): Promise<{ response: Response; bytes: ArrayBuffer }> {
   const controller = new AbortController();
@@ -84,41 +86,82 @@ async function fetchResourceWithTimeout(url: string, ms: number): Promise<{ resp
   }
 }
 
-/** Try to fetch a binary resource through the chain of free CORS proxies. */
+function isZip(bytes: ArrayBuffer): boolean {
+  if (bytes.byteLength < 512) return false;
+  const head = new Uint8Array(bytes, 0, 4);
+  return head[0] === 0x50 && head[1] === 0x4b &&
+    (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07);
+}
+
+/** Try all public fallbacks concurrently with a short timeout; never serialize long proxy waits. */
 export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffer) => Promise<void>): Promise<FetchOutcome> {
-  const targets: { full: string; via: string; expectsZip: boolean }[] = [];
-  const candidates = /\.zip$/i.test(url) ? [url] : [url, `${url}.zip`];
-  for (const build of PROXY_BUILDERS) {
-    for (const candidate of candidates) {
-      targets.push({ full: build(candidate), via: new URL(build(candidate)).host, expectsZip: /\.zip$/i.test(candidate) });
-    }
-  }
-  let lastErr = 'all proxies failed';
-  const failures: string[] = [];
-  for (const t of targets) {
+  const targets = PROXY_BUILDERS.map((build) => ({ full: build(url), via: new URL(build(url)).host }));
+  const controllers = targets.map(() => new AbortController());
+  const attempts = targets.map(async (target, index) => {
+    const controller = controllers[index];
+    const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
     try {
-      const { response: res, bytes: buf } = await fetchResourceWithTimeout(t.full, TIMEOUT_MS);
-      if (!res.ok) { lastErr = `HTTP ${res.status} via ${t.via}`; failures.push(lastErr); continue; }
-      if (buf.byteLength < 500) { lastErr = `empty/too-small reply via ${t.via}`; failures.push(lastErr); continue; }
-      // A proxy error page can also be >500 bytes; check zip magic or text header.
-      const head = new Uint8Array(buf.slice(0, 4));
-      const isZip = head[0] === 0x50 && head[1] === 0x4b;
-      const isText = !isZip;
-      if (t.expectsZip && !isZip) { lastErr = `expected zip via ${t.via}`; failures.push(lastErr); continue; }
-      if (isText) {
-        const sample = new TextDecoder().decode(buf.slice(0, 512));
-        if (/<html|<!doctype|error|denied|blocked|forbidden|cloudflare|attention required/i.test(sample)) {
-          lastErr = `proxy error page via ${t.via}`; failures.push(lastErr); continue;
-        }
-      }
-      if (validate) await validate(buf);
-      return { ok: true, bytes: buf, usedProxy: t.via, viaZip: isZip };
-    } catch (e) {
-      lastErr = `${t.via}: ${e instanceof Error ? e.message : String(e)}`;
-      failures.push(lastErr);
+      const response = await fetch(target.full, {
+        cache: 'no-store', credentials: 'omit', signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      if (!isZip(bytes)) throw new Error('response was not a valid ZIP archive');
+      if (validate) await validate(bytes);
+      return { ok: true, bytes, usedProxy: target.via, viaZip: true } satisfies FetchOutcome;
+    } finally {
+      clearTimeout(timer);
     }
+  });
+  try {
+    return await Promise.any(attempts);
+  } catch (error) {
+    const failures = error instanceof AggregateError
+      ? error.errors.map((item, i) => targets[i].via + ': ' + (item instanceof Error ? item.message : String(item)))
+      : [error instanceof Error ? error.message : String(error)];
+    return { ok: false, bytes: null, usedProxy: '-', viaZip: false, error: failures.join('; ') };
+  } finally {
+    controllers.forEach((controller) => controller.abort());
   }
-  return { ok: false, bytes: null, usedProxy: '-', viaZip: false, error: failures.length ? failures.join('; ') : lastErr };
+}
+
+/** Prefer the controlled server-side NSE relay; use short CORS-proxy attempts only as a fallback. */
+export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: ArrayBuffer) => Promise<void>): Promise<FetchOutcome> {
+    let relayError = 'relay did not respond';
+  try {
+    const relayUrl = NSE_RELAY_BASE + '/api/nse/bhavcopy?date=' + encodeURIComponent(dateISO);
+    const { response, bytes } = await fetchResourceWithTimeout(relayUrl, RELAY_TIMEOUT_MS);
+    if (!response.ok) {
+      let detail = '';
+      try { detail = (await response.text()).slice(0, 400); } catch { /* no response body */ }
+      throw new Error('HTTP ' + response.status + (detail ? ': ' + detail : ''));
+    }
+    if (!isZip(bytes)) throw new Error('relay returned an invalid ZIP archive');
+    if (validate) await validate(bytes);
+    return { ok: true, bytes, usedProxy: 'NSE archive relay', viaZip: true };
+  } catch (error) {
+    relayError = error instanceof Error ? error.message : String(error);
+  }
+
+  const fallbackAttempts = foBhavcopyUrls(dateISO).map(async (officialUrl) => {
+    const result = await fetchViaProxies(officialUrl, validate);
+    if (!result.ok) throw new Error(new URL(officialUrl).host + ': ' + (result.error || 'all proxy requests failed'));
+    return result;
+  });
+  try {
+    return await Promise.any(fallbackAttempts);
+  } catch (error) {
+    const failures = error instanceof AggregateError
+      ? error.errors.map((item) => item instanceof Error ? item.message : String(item))
+      : [error instanceof Error ? error.message : String(error)];
+    return {
+      ok: false,
+      bytes: null,
+      usedProxy: '-',
+      viaZip: false,
+      error: 'NSE relay: ' + relayError + '. Official archive host fallbacks: ' + failures.join(' | '),
+    };
+  }
 }
 
 /** Most recent known F&O trading sessions, inclusive of the supplied date. */
