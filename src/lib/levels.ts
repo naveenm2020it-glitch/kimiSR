@@ -6,7 +6,7 @@ import type {
 } from '@/types';
 
 function mergeFut(rows: ContractRow[]): FutData | null {
-  const valid = rows.filter((r) => r.close > 0 && Number.isFinite(r.close));
+  const valid = rows.filter((r) => [r.open, r.high, r.low, r.close].every((v) => Number.isFinite(v) && v > 0) && r.high >= r.low && r.open >= r.low && r.open <= r.high && r.close >= r.low && r.close <= r.high && Number.isFinite(r.volume) && r.volume >= 0);
   if (valid.length === 0) return null;
   const totVol = valid.reduce((a, r) => a + r.volume, 0);
   const wClose = totVol > 0
@@ -55,7 +55,7 @@ function underlyingClose(day: DayData | null, symbol: string): number | null {
 function alignFutureToUnderlying(fut: FutData | null, underlying: number | null): FutData | null {
   if (!fut || underlying === null || !Number.isFinite(underlying) || underlying <= 0) return null;
   const basis = fut.close - underlying;
-  return {
+  const aligned = {
     ...fut,
     open: fut.open - basis,
     high: fut.high - basis,
@@ -63,6 +63,8 @@ function alignFutureToUnderlying(fut: FutData | null, underlying: number | null)
     close: underlying,
     prevClose: fut.prevClose - basis,
   };
+  if ([aligned.open, aligned.high, aligned.low, aligned.close].some((v) => !Number.isFinite(v) || v <= 0) || aligned.high < aligned.low || aligned.open < aligned.low || aligned.open > aligned.high || aligned.close < aligned.low || aligned.close > aligned.high) return null;
+  return aligned;
 }
 
 export function allExpiries(day: DayData, symbol: string, onOrAfter: string): string[] {
