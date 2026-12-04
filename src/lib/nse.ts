@@ -64,7 +64,7 @@ export async function fetchViaProxies(url: string): Promise<FetchOutcome> {
       const isZip = head[0] === 0x50 && head[1] === 0x4b;
       const isText = !isZip;
       if (t.expectsZip && !isZip) { lastErr = `expected zip via ${t.via}`; continue; }
-            if (isText) {
+      if (isText) {
         const sample = new TextDecoder().decode(buf.slice(0, 512));
         if (/<html|<!doctype|error|denied|blocked|forbidden|cloudflare|attention required/i.test(sample)) {
           lastErr = `proxy error page via ${t.via}`; continue;
