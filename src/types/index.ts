@@ -108,6 +108,8 @@ export interface ModelComparisonRow {
 export interface BacktestResult {
   nSamples: number;
   nDays: number;
+  eligibleSessions: number;
+  excludedSessions: { date: string; reason: string }[];
   baseline: number; // majority-class hit rate
   rows: ModelComparisonRow[];
   chosenModel: string;
