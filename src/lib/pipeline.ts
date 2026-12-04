@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, extractFeatures, generateCandidates } from './levels';
+import { allExpiries, buildSnapshot, extractFeatures, generateCandidates } from './levels';
 import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
