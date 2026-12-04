@@ -49,7 +49,7 @@ def synth_csv(ymd: str) -> str:
     # Futures close is 20 points above the underlying; all OHLC values are valid.
     rows.append("|".join(map(str, [
         iso, "FO", "NSE", "IDF", 1, "", "NIFTY", future_expiry, future_expiry,
-        0, "XX", "NIFTY FUT", base + 10, base + 60, base - 30, base + 20,
+        "", "", "NIFTY FUT", base + 10, base + 60, base - 30, base + 20,
         base + 20, prev, base, base + 20, 120000, 6000, 220000, 1100000,
         1000, "1", 25, "", "", "", "", "",
     ])))
