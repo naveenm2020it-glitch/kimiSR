@@ -1,7 +1,7 @@
 # KimiSR quality review and handover
 
 Review date: 4 December 2026  
-Verified code revision: `05b3e038d9e41b43f653351d33c8e368b57cd31d`  
+Verified code revision: `647856541a2a7e12ac0a0220480268d81c30694d`  
 Working branch: `fix/quant-data-backtest-correctness`  
 Pull request: [#1 – Fix NSE data handling and backtest validation](https://github.com/naveenm2020it-glitch/kimiSR/pull/1)
 
@@ -22,7 +22,7 @@ Pull request: [#1 – Fix NSE data handling and backtest validation](https://git
 
 ## Automated verification
 
-Pull-request quality workflow passed for code revision `05b3e038d9e41b43f653351d33c8e368b57cd31d` (the workflow regenerates and tests the patched lockfile before `npm ci`):
+Pull-request quality workflow passed for code revision `647856541a2a7e12ac0a0220480268d81c30694d` (the workflow regenerates and tests the patched lockfile before `npm ci`):
 
 | Check | Result |
 |---|---|
@@ -35,8 +35,8 @@ Pull-request quality workflow passed for code revision `05b3e038d9e41b43f653351d
 | Playwright browser end-to-end test | Passed |
 | Production build artifact upload | Passed |
 
-Quality workflow: [Pull-request run #47311674238](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47311674238)  
-GitHub Pages PR build: [Run #47311674242](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47311674242). The build and Pages artifact upload passed; deployment was skipped because this change is still an unmerged PR.
+Quality workflow: [Pull-request run #377](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47312394345)  
+GitHub Pages PR build: [Run #124](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47312394352). The build and Pages artifact upload passed; deployment was skipped because this change is still an unmerged PR.
 
 Regression tests cover UDiFF parsing, legacy and blank-field futures rows, ZIP and corrupt-proxy fallback, valid no-trade OI, negative OI rejection, duplicate contract rejection, mixed-session file rejection, real calendar-date validation, option-expiry isolation, max-pain direction, incomplete option chains, same-side OI/volume, futures/underlying basis adjustment, 2026 F&O holidays, the Muhurat special session, rejection of unsupported calendar years, missing-session gaps, Tuesday expiry fixtures, MIDCPNIFTY/FINNIFTY strike intervals, nearest-candidate symmetry, train/validation/test purging, full-window download requirements, future/stale model rejection, malformed stored models, ridge all-positive/all-negative threshold calibration and final model refitting.
 
@@ -52,7 +52,7 @@ The full and production dependency audits both report zero vulnerabilities after
 
 ## Known limitations
 
-- A live download from the official NSE archive through the free public CORS proxies remains unverified. Chromium live-smoke run [#47311674292](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47311674292) failed at network fetch (`Failed to fetch`) before parsing. Manual ZIP import works in synthetic browser tests, but the official NSE download path still needs user-side verification.
+- A live download from the official NSE archive through the free public CORS proxies remains unverified. Chromium live-smoke run [#47312021614](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47312021614) failed before parsing: `proxy.cors.dev` returned HTTP 520, AllOrigins returned HTTP 408, and CodeTabs failed at fetch. The live smoke workflow is now manually dispatched so intermittent third-party proxy failures do not make the normal PR quality gate red. Manual ZIP import, local cache reload and analysis pass synthetic browser tests; verify a real NSE ZIP download/import on an actual device before relying on automatic retrieval.
 - The embedded holiday/special-session calendar covers 2026 only. Other years are deliberately rejected until their official F&O calendar is added.
 - Futures OHLC basis adjustment is only a proxy for underlying index OHLC. Daily bars cannot establish intraday rejection, seller identity, execution quality or profitability.
 - Model proxy-label accuracy is not a calibrated probability or evidence of trading profitability.
