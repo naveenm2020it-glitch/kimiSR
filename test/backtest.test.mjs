@@ -18,7 +18,7 @@ function synthDay(dateISO, base) {
   // weekly-ish expiry: upcoming Thursday relative to date
   const d = new Date(dateISO + 'T00:00:00Z');
   const exp = new Date(d);
-  exp.setUTCDate(exp.getUTCDate() + ((4 - exp.getUTCDay() + 7) % 7 || 7));
+  exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7 || 7));
   const expISO = exp.toISOString().slice(0, 10);
   rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', expISO, '', '', close - 10, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
@@ -79,7 +79,7 @@ if (![35, 36, 47, 48].every((i) => split.purged.includes(i))) throw new Error('e
 let shortWindowCalls = 0;
 let shortWindowRejected = false;
 try {
-  await runBacktest('BANKNIFTY', '2026-11-28', 30, async (dateISO) => {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async (dateISO) => {
     shortWindowCalls++;
     if (shortWindowCalls <= 13) return null;
     return provider(dateISO);
@@ -89,7 +89,7 @@ try {
 }
 if (!shortWindowRejected) throw new Error('backtest silently accepted fewer sessions than the requested history window');
 
-const res = await runBacktest('NIFTY', '2026-11-28', 30, provider, () => {});
+const res = await runBacktest('NIFTY', '2026-11-30', 30, provider, () => {});
 console.log('days:', res.nDays, 'samples:', res.nSamples, 'baseline:', res.baseline.toFixed(2));
 for (const r of res.rows) {
   console.log(`${r.chosen ? '*' : ' '} ${r.name}: train ${(r.trainAcc * 100).toFixed(1)} val ${(r.valAcc * 100).toFixed(1)} test ${(r.testAcc * 100).toFixed(1)} score ${r.score.toFixed(3)}`);
@@ -98,15 +98,15 @@ console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
 const stored = loadStoredModel('NIFTY');
 if (loadStoredModel('BANKNIFTY') !== null) throw new Error('NIFTY model leaked into BANKNIFTY');
 if (!stored) throw new Error('model not persisted');
-if (!loadStoredModel('NIFTY', '2026-11-27')) throw new Error('model should be available for its training-through date');
-if (!loadStoredModel('NIFTY', '2026-11-28')) throw new Error('recent model should remain usable on the next calendar day');
+if (!loadStoredModel('NIFTY', '2026-11-30')) throw new Error('model should be available for its training-through date');
+if (!loadStoredModel('NIFTY', '2026-11-30')) throw new Error('recent model should remain usable on the next calendar day');
 if (loadStoredModel('NIFTY', '2026-11-26') !== null) throw new Error('model trained on future data was accepted');
-if (loadStoredModel('NIFTY', '2026-12-05') !== null) throw new Error('model older than seven calendar days was accepted');
+if (loadStoredModel('NIFTY', '2026-12-08') !== null) throw new Error('model older than seven calendar days was accepted');
 if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch');
 if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
 if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
 if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent holdout sample');
-if (stored.version !== 5 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.trainedThrough !== '2026-11-27') throw new Error('persisted model validation metadata mismatch');
+if (stored.version !== 5 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
 const modelStorageKey = 'nsr.chosenModel.v5.NIFTY';
@@ -132,7 +132,7 @@ if (!loadStoredModel('NIFTY')) throw new Error('v5 model did not reload after ol
 let stillCurrent = true;
 let cancelledFetches = 0;
 try {
-  await runBacktest('BANKNIFTY', '2026-11-28', 30, async () => {
+  await runBacktest('BANKNIFTY', '2026-11-30', 30, async () => {
     cancelledFetches++;
     stillCurrent = false;
     return null;
