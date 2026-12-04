@@ -196,7 +196,7 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setBtResult(null); setBtError(null); setBtRunning(false); }}
+          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
           setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
           loadingData={loadingData}
@@ -204,7 +204,7 @@ export default function App() {
           dataInfo={dataInfo}
           expiries={expiries}
           expiry={expiry}
-          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; setAnalyzing(false); }}
+          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; setAnalyzing(false); setOutcome(null); setStatusError(null); }}
           onLoadData={handleLoadData}
           analyzing={analyzing}
           canAnalyze={loadedDay !== null}
