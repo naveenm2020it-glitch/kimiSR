@@ -123,20 +123,23 @@ export async function parseBhavcopy(
     const get = (k: string) => (col[k] !== undefined ? cells[col[k]] : undefined);
     const rawOpt = (get('optType') ?? '').trim().toUpperCase();
     const finType = (get('finType') ?? '').trim().toUpperCase();
+    const rawExpiry = (get('expiry') ?? '').trim();
+    const strikeValue = num(get('strike'));
     const knownDerivativeRow = OPTION_TYPES.includes(rawOpt as OptType) ||
       ['IDF', 'IDO', 'STF', 'STO'].includes(finType) || finType.includes('FUT');
+    const derivativeLikeRow = knownDerivativeRow || rawOpt !== '' || rawExpiry !== '' ||
+      (Number.isFinite(strikeValue) && strikeValue > 0);
     const dt = isoFromAnyDate(get('tradDt') ?? '');
     if (!dt) {
-      if (knownDerivativeRow) throw new Error(`Invalid trade date in derivative contract row ${i + 1}.`);
+      if (derivativeLikeRow) throw new Error(`Invalid trade date in derivative-like contract row ${i + 1}.`);
       ignoredNonDerivativeRows++;
       continue;
     }
     fileTradeDate = fileTradeDate ?? dt;
     if (dt !== fileTradeDate) throw new Error(`Bhavcopy contains multiple trade dates: ${fileTradeDate} and ${dt}`);
-    const strikeValue = num(get('strike'));
     const type = classifyType(rawOpt, finType, strikeValue);
     if (!type) {
-      if (knownDerivativeRow) throw new Error(`Could not classify derivative contract row ${i + 1} (type ${finType || 'unknown'}, option ${rawOpt || 'blank'}).`);
+      if (derivativeLikeRow) throw new Error(`Could not classify derivative-like contract row ${i + 1} (type ${finType || 'unknown'}, option ${rawOpt || 'blank'}).`);
       ignoredNonDerivativeRows++;
       continue;
     }
@@ -151,12 +154,11 @@ export async function parseBhavcopy(
     if (!expiry) throw new Error(`Invalid or missing expiry date in derivative contract row ${i + 1}.`);
     const symbol = (get('ticker') ?? '').trim().toUpperCase();
     if (!symbol) throw new Error(`Missing symbol in derivative contract row ${i + 1}.`);
-    // No-trade option rows can still carry valid OI. Missing prices are unknown, not a reason to discard the position.
-    const price = (key: string, fallback = 0) => {
-      const value = num(get(key));
-      return Number.isFinite(value) ? value : fallback;
-    };
-    const close = price('close', price('last'));
+    // No-trade option rows can still carry valid OI. Keep missing prices as NaN (unknown), never zero.
+    const price = (key: string) => num(get(key));
+    const closeValue = price('close');
+    const lastValue = price('last');
+    const close = Number.isFinite(closeValue) ? closeValue : lastValue;
     const turnover = price('turnover');
     const underlyingValue = num(get('underlying'));
     const underlying = Number.isFinite(underlyingValue) && underlyingValue > 0 ? underlyingValue : null;
