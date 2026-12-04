@@ -4,7 +4,7 @@
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
 import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates } from './levels';
-import { fetchViaProxies, foBhavcopyUrls, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { fetchViaProxies, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -18,6 +18,8 @@ export interface FetchDayResult {
 
 /** Cache-first day fetcher: local store -> NSE archives via proxy. */
 export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
+  if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet. Update the calendar before downloading or analysing this date.`);
+  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
   const cached = await findFileByDate(dateISO);
   if (cached) {
     const blob = await getFileBlob(cached.id);
