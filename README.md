@@ -41,7 +41,7 @@ not a percentage probability or a trade signal.
 - NSE F&O bhavcopy (UDiFF format), free official archive:
   `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
 - NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. The browser reaches the archive through free public CORS proxies; proxy availability is not guaranteed.
-- Raw files are stored in your browser's IndexedDB — nothing is uploaded anywhere.
+- Downloaded bhavcopies, generated reports and models are stored locally in your browser. The app uses free public CORS proxies to retrieve NSE archive files; those services can observe the request and your network address, but your saved files, reports and analysis are not uploaded.
 
 ## Deploy this repository to GitHub Pages (free)
 
