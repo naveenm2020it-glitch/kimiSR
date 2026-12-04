@@ -16,6 +16,7 @@ export interface ContractRow {
   oiChg: number;
   volume: number; // contracts
   turnover: number; // Rs lakhs (as published)
+  underlying?: number | null; // UDiFF UndrlygPric: underlying index/asset close for the contract
 }
 
 /** One trading day of F&O bhavcopy data */
@@ -52,11 +53,11 @@ export interface MarketSnapshot {
   tradeDate: string;
   symbol: string;
   expiry: string;
-  fut: FutData; // futures of the SELECTED expiry
-  prevFut: FutData | null; // previous trading day, nearest-month futures
-  nextFut: FutData | null; // next trading day, nearest-month futures (backtest label only)
+  fut: FutData; // spot-equivalent OHLC, futures OHLC adjusted by the same-day closing basis
+  prevFut: FutData | null; // previous session spot-equivalent OHLC
+  nextFut: FutData | null; // next session spot-equivalent OHLC (backtest label only)
   strikes: StrikeData[]; // sorted ascending
-  close: number; // futures close = "previous day's close" reference
+  close: number; // UDiFF underlying close (spot/index reference), not the futures close
   prevClose: number;
   maxPain: number;
   daysToExpiry: number;
