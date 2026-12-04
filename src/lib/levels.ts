@@ -38,6 +38,33 @@ function futuresForExpiry(day: DayData | null, symbol: string, expiry: string): 
   ));
 }
 
+/** Median UDiFF underlying close across option rows; keeps index strikes on the correct price scale. */
+function underlyingClose(day: DayData | null, symbol: string): number | null {
+  if (!day) return null;
+  const prices = day.contracts
+    .filter((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'))
+    .map((c) => c.underlying)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    .sort((a, b) => a - b);
+  if (prices.length === 0) return null;
+  const mid = Math.floor(prices.length / 2);
+  return prices.length % 2 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2;
+}
+
+/** Convert futures OHLC into the underlying's price scale using the same-session closing basis. */
+function alignFutureToUnderlying(fut: FutData | null, underlying: number | null): FutData | null {
+  if (!fut || underlying === null || !Number.isFinite(underlying) || underlying <= 0) return null;
+  const basis = fut.close - underlying;
+  return {
+    ...fut,
+    open: fut.open - basis,
+    high: fut.high - basis,
+    low: fut.low - basis,
+    close: underlying,
+    prevClose: fut.prevClose - basis,
+  };
+}
+
 export function allExpiries(day: DayData, symbol: string, onOrAfter: string): string[] {
   const set = new Set<string>();
   for (const c of day.contracts) {
@@ -60,7 +87,10 @@ export function buildSnapshot(
 
   const futureExpiry = nearestFutureExpiry(day, symbol);
   if (!futureExpiry) return null;
-  const fut = futuresForExpiry(day, symbol, futureExpiry);
+  const rawFut = futuresForExpiry(day, symbol, futureExpiry);
+  const spotClose = underlyingClose(day, symbol);
+  if (!rawFut || spotClose === null) return null;
+  const fut = alignFutureToUnderlying(rawFut, spotClose);
   if (!fut) return null;
 
   const opts = day.contracts.filter(
@@ -96,8 +126,11 @@ export function buildSnapshot(
   }
 
   // Keep the same futures contract across the target and adjacent sessions.
-  const prevFut = futuresForExpiry(prevDay, symbol, futureExpiry);
-  const nextFut = futuresForExpiry(nextDay, symbol, futureExpiry);
+  const prevUnderlying = underlyingClose(prevDay, symbol);
+  const nextUnderlying = underlyingClose(nextDay, symbol);
+  const prevFut = alignFutureToUnderlying(futuresForExpiry(prevDay, symbol, futureExpiry), prevUnderlying);
+  const nextFut = alignFutureToUnderlying(futuresForExpiry(nextDay, symbol, futureExpiry), nextUnderlying);
+  const prevClose = prevUnderlying ?? 0;
   const msPerDay = 86400000;
   const daysToExpiry = Math.max(0, Math.round((new Date(selectedExpiry).getTime() - new Date(day.tradeDate).getTime()) / msPerDay));
 
@@ -109,8 +142,8 @@ export function buildSnapshot(
     prevFut,
     nextFut,
     strikes,
-    close: fut.close,
-    prevClose: fut.prevClose,
+    close: spotClose,
+    prevClose,
     maxPain,
     daysToExpiry,
     availableExpiries: expiries,
@@ -157,11 +190,11 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   if (above.length) push([...above].sort((a, b) => b.ceVol - a.ceVol)[0].strike, 'R', 'Call volume hotspot');
 
   push(snap.maxPain, snap.maxPain < close ? 'S' : 'R', 'Max pain');
-  push(snap.fut.low, 'S', "Day's traded low");
-  push(snap.fut.high, 'R', "Day's traded high");
+  push(snap.fut.low, 'S', "Day's underlying-equivalent low");
+  push(snap.fut.high, 'R', "Day's underlying-equivalent high");
   if (snap.prevFut) {
-    push(snap.prevFut.low, 'S', 'Previous day low');
-    push(snap.prevFut.high, 'R', 'Previous day high');
+    push(snap.prevFut.low, 'S', 'Previous day underlying-equivalent low');
+    push(snap.prevFut.high, 'R', 'Previous day underlying-equivalent high');
   }
 
   const deduped: Candidate[] = [];
