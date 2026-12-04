@@ -145,7 +145,7 @@ export async function runBacktest(
   const ranked = rowsToComparison(rowsOut);
   const winnerName = ranked[0].name;
   const winnerTestAcc = ranked[0].testAcc;
-  const hasEdge = winnerTestAcc > baseline + 0.03;
+  const hasEdge = testIdx.length >= 20 && testDays.size >= 5 && winnerTestAcc > baseline + 0.03;
   const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
   // Persist exactly the selected model that was evaluated; v2 invalidates models trained with leaked splits/features.
@@ -158,6 +158,8 @@ export async function runBacktest(
     featureNames: [...FEATURE_NAMES],
     trainAcc: ranked[0].trainAcc,
     testAcc: winnerTestAcc,
+    baseline,
+    hasEdge,
     nSamples: Xtr.length,
     trainedAt: Date.now(),
   };
@@ -185,7 +187,7 @@ export function loadStoredModel(): StoredModel | null {
     const raw = localStorage.getItem(MODEL_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredModel;
-    if (parsed.version !== 2 || !Array.isArray(parsed.featureNames) || parsed.featureNames.length !== FEATURE_NAMES.length) return null;
+    if (parsed.version !== 2 || !Array.isArray(parsed.featureNames) || parsed.featureNames.length !== FEATURE_NAMES.length || typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.baseline)) return null;
     if (!Array.isArray(parsed.scaler?.mean) || !Array.isArray(parsed.scaler?.std) ||
       parsed.scaler.mean.length !== FEATURE_NAMES.length || parsed.scaler.std.length !== FEATURE_NAMES.length ||
       !parsed.scaler.mean.every(Number.isFinite) || !parsed.scaler.std.every((v) => Number.isFinite(v) && v > 0)) return null;
