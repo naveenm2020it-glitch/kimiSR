@@ -33,8 +33,8 @@ by more than 5 percentage points, with at least 60 test candidates across 10 ind
 The training label is only a daily-OHLC proxy: the next session's futures high/low range is shifted
 using that session's closing futures/underlying basis, then tested for an intersection with the level
 and a close on the expected side. This is not official underlying-index OHLC; the basis can vary
-intraday. Daily data cannot prove an intraday rejection or the path price took. Model output is a relative ranking score,
-not a calibrated probability or a trade signal.
+intraday. Daily data cannot prove an intraday rejection or the path price took. Model output is a relative ranking score on a 0–100 scale,
+not a percentage probability or a trade signal.
 
 ## Data source
 
