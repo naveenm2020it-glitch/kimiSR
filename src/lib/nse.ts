@@ -12,7 +12,7 @@ const NSE_FO_HOLIDAYS_2026 = new Set([
 const NSE_FO_SPECIAL_SESSIONS_2026 = new Set(['2026-11-08']);
 
 function parseISODate(dateISO: string): Date {
-  const match = dateISO.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  const match = dateISO.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) throw new RangeError(`Invalid calendar date: ${dateISO}`);
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day));
