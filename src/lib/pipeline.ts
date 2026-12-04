@@ -140,7 +140,7 @@ export async function analyze(
   // pick top-2 per side, enforcing minimum separation
   const minSep = snap.close * 0.0012;
   const pick = (side: 'S' | 'R') => {
-    const sorted = scored.filter((s) => s.side === side).sort((a, b) => b.probability - a.probability);
+    const sorted = scored.filter((s) => s.side === side).sort((a, b) => b.score - a.score);
     const chosen: ScoredLevel[] = [];
     for (const s of sorted) {
       if (chosen.every((c) => Math.abs(c.level - s.level) >= minSep)) chosen.push(s);
@@ -206,7 +206,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Expiry used              : ${report.expiry}`,
     `  Reference close          : ${report.close.toFixed(2)}`,
     `  Model                    : ${report.modelName}` +
-      (report.modelTestAccuracy !== null ? `  (backtest hit-rate ${(report.modelTestAccuracy * 100).toFixed(1)}%)` : ''),
+      (report.modelTestAccuracy !== null ? `  (test accuracy on daily-OHLC proxy labels ${(report.modelTestAccuracy * 100).toFixed(1)}%)` : ''),
     '',
     '  DERIVED LEVELS (near previous close, no pivot formulas used)',
     thin,
@@ -232,7 +232,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .sort((a, b) => b.level - a.level)
       .map(
         (c) =>
-          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.probability * 100).toFixed(0).padStart(3)}%  ${c.source}`,
+          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}%  ${c.source}`,
       ),
     '',
     bar,
