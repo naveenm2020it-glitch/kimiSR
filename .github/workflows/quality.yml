@@ -11,8 +11,6 @@ permissions:
 
 jobs:
   quality:
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -65,8 +63,25 @@ jobs:
           path: package-lock.json
           if-no-files-found: error
           retention-days: 7
-      - name: Commit regenerated dependency lockfile
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+
+  commit-lockfile:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out reviewed PR revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Regenerate patched dependency lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Commit tested dependency lockfile
         run: |
           if ! git diff --quiet -- package-lock.json; then
             git config user.name "github-actions[bot]"
