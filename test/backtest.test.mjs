@@ -82,10 +82,10 @@ if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch')
 if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
 if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
 if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent holdout sample');
-if (stored.version !== 4 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.trainedThrough !== '2026-11-27') throw new Error('persisted model validation metadata mismatch');
+if (stored.version !== 5 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline || stored.trainedThrough !== '2026-11-27') throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
-const modelStorageKey = 'nsr.chosenModel.v4.NIFTY';
+const modelStorageKey = 'nsr.chosenModel.v5.NIFTY';
 const originalStoredModel = store.get(modelStorageKey);
 store.set(modelStorageKey, JSON.stringify({ ...stored, params: null }));
 if (loadStoredModel('NIFTY') !== null) throw new Error('null model parameters should be rejected');
@@ -99,6 +99,12 @@ store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-fea
 if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
 store.set(modelStorageKey, originalStoredModel);
 if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
+const oldModelKey = 'nsr.chosenModel.v4.NIFTY';
+store.set(oldModelKey, JSON.stringify({ ...stored, version: 4 }));
+store.delete(modelStorageKey);
+if (loadStoredModel('NIFTY') !== null) throw new Error('obsolete v4 model was accepted under the new schema');
+store.set(modelStorageKey, originalStoredModel);
+if (!loadStoredModel('NIFTY')) throw new Error('v5 model did not reload after old-schema rejection');
 let stillCurrent = true;
 let cancelledFetches = 0;
 try {
