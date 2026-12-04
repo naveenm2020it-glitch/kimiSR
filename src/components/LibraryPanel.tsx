@@ -147,7 +147,7 @@ export function LibraryPanel(p: Props) {
               <span className="text-xs font-medium">{p.model.name}</span>
             </div>
             <div className="text-[11px] text-muted-foreground tnum">
-              {p.model.nSamples} final-fit samples · held-out test accuracy {(p.model.testAcc * 100).toFixed(1)}% · baseline {(p.model.baseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
+              {p.model.nSamples} final-fit samples · validation {(p.model.validationAcc * 100).toFixed(1)}% ({p.model.validationSamples} candidates / {p.model.validationSessions} sessions) · holdout test {(p.model.testAcc * 100).toFixed(1)}% ({p.model.testSamples} candidates / {p.model.testSessions} sessions) · baseline {(p.model.baseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
             <p className="text-[10px] text-muted-foreground">Holdout accuracy is measured before the final refit. After evaluation, the selected model is refit on all completed labelled history. Proxy-label accuracy does not establish trading profitability.</p>
