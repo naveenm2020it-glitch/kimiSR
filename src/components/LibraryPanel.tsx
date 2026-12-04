@@ -143,19 +143,17 @@ export function LibraryPanel(p: Props) {
         {p.model ? (
           <div className="rounded-md border border-border px-3 py-2.5 space-y-1">
             <div className="flex items-center gap-2">
-              <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal">Model trained</Badge>
+              <Badge className={p.model.hasEdge ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30 font-normal" : "font-normal"}>{p.model.hasEdge ? "Held-out edge detected" : "No validated edge"}</Badge>
               <span className="text-xs font-medium">{p.model.name}</span>
             </div>
             <div className="text-[11px] text-muted-foreground tnum">
-              {p.model.nSamples} samples · backtest hit-rate {(p.model.testAcc * 100).toFixed(1)}% · trained{' '}
+              {p.model.nSamples} training samples · test accuracy {(p.model.testAcc * 100).toFixed(1)}% · baseline {(p.model.baseline * 100).toFixed(1)}% · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No trained model yet — levels currently use heuristic scoring. Run the autonomous
-            backtest below: it downloads historical NSE reports, trains four candidate models,
-            and keeps the best performer. You make no decisions; the app picks everything.
+            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is used only when it demonstrates an edge on an untouched holdout set.
           </p>
         )}
 
@@ -210,16 +208,14 @@ export function LibraryPanel(p: Props) {
                       <td className="py-1 pr-2 text-right tnum">{(r.trainAcc * 100).toFixed(1)}%</td>
                       <td className="py-1 pr-2 text-right tnum">{(r.valAcc * 100).toFixed(1)}%</td>
                       <td className="py-1 pr-2 text-right tnum">{(r.testAcc * 100).toFixed(1)}%</td>
-                      <td className="py-1 text-right">{r.chosen ? (btHasEdge ? 'BEST' : 'best (weak edge)') : ''}</td>
+                      <td className="py-1 text-right">{r.chosen ? (btHasEdge ? 'SELECTED' : 'selected (no validated edge)') : ''}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               {!p.btResult.hasEdge && (
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Note: the winner only matched the naive baseline, so the app keeps using it (it is
-                  still the best of the four) but flags that the historical window gave it limited
-                  edge. More history usually helps.
+                  Note: no candidate model demonstrated a material edge on the untouched test window. Reports will continue using heuristic ranking; the selected model is saved for comparison but is not presented as validated.
                 </p>
               )}
             </div>
