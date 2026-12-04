@@ -65,6 +65,19 @@ if (overlaps(trainDeps, validationDeps) || overlaps(trainDeps, testDeps) || over
 }
 if (![35, 36, 47, 48].every((i) => split.purged.includes(i))) throw new Error('expected embargo dates were not purged');
 
+let shortWindowCalls = 0;
+let shortWindowRejected = false;
+try {
+  await runBacktest('BANKNIFTY', '2026-11-28', 30, async (dateISO) => {
+    shortWindowCalls++;
+    if (shortWindowCalls <= 13) return null;
+    return provider(dateISO);
+  }, () => {});
+} catch (e) {
+  shortWindowRejected = String(e).includes('Only 29 of 30 requested trading sessions');
+}
+if (!shortWindowRejected) throw new Error('backtest silently accepted fewer sessions than the requested history window');
+
 const res = await runBacktest('NIFTY', '2026-11-28', 30, provider, () => {});
 console.log('days:', res.nDays, 'samples:', res.nSamples, 'baseline:', res.baseline.toFixed(2));
 for (const r of res.rows) {
