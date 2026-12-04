@@ -113,7 +113,7 @@ export function buildSnapshot(
     }
   }
   const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
-  if (strikes.length === 0) return null;
+  if (strikes.length === 0 || !strikes.some((s) => s.ceOi > 0 || s.peOi > 0)) return null;
 
   // Max pain = minimum total intrinsic payout to option holders at each settlement strike.
   let maxPain = strikes[0].strike;
@@ -169,27 +169,33 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   const above = snap.strikes.filter((s) => s.strike > close * 1.001);
 
   if (below.length) {
-    const sortedPe = [...below].sort((a, b) => b.peOi - a.peOi);
-    push(sortedPe[0].strike, 'S', 'Put OI wall');
-    const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
-    if (second) push(second.strike, 'S', 'Secondary put OI wall');
+    const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi);
+    if (sortedPe.length) {
+      push(sortedPe[0].strike, 'S', 'Put OI wall');
+      const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
+      if (second) push(second.strike, 'S', 'Secondary put OI wall');
+    }
   }
   if (above.length) {
-    const sortedCe = [...above].sort((a, b) => b.ceOi - a.ceOi);
-    push(sortedCe[0].strike, 'R', 'Call OI wall');
-    const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
-    if (second) push(second.strike, 'R', 'Secondary call OI wall');
+    const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi);
+    if (sortedCe.length) {
+      push(sortedCe[0].strike, 'R', 'Call OI wall');
+      const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
+      if (second) push(second.strike, 'R', 'Secondary call OI wall');
+    }
   }
 
   // Positive OI change means new positions were added; bhavcopy cannot identify the seller.
-  const peAdditions = below.filter((s) => s.peOiChg > 0);
-  const ceAdditions = above.filter((s) => s.ceOiChg > 0);
+  const peAdditions = below.filter((s) => s.peOi > 0 && s.peOiChg > 0);
+  const ceAdditions = above.filter((s) => s.ceOi > 0 && s.ceOiChg > 0);
   if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg)[0].strike, 'S', 'Put OI addition');
   if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg)[0].strike, 'R', 'Call OI addition');
 
   // Keep put and call volume separate; CE and PE activity are not interchangeable.
-  if (below.length) push([...below].sort((a, b) => b.peVol - a.peVol)[0].strike, 'S', 'Put volume hotspot');
-  if (above.length) push([...above].sort((a, b) => b.ceVol - a.ceVol)[0].strike, 'R', 'Call volume hotspot');
+  const putVolume = below.filter((s) => s.peVol > 0).sort((a, b) => b.peVol - a.peVol);
+  const callVolume = above.filter((s) => s.ceVol > 0).sort((a, b) => b.ceVol - a.ceVol);
+  if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
+  if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
 
   push(snap.maxPain, snap.maxPain < close ? 'S' : 'R', 'Max pain');
   push(snap.fut.low, 'S', "Day's underlying-equivalent low");
