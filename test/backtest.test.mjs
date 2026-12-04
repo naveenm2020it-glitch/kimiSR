@@ -1,6 +1,6 @@
 // Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
-import { runBacktest, loadStoredModel, createChronologicalSessionSplit } from '../src/lib/backtest';
+import { runBacktest, loadStoredModel, createChronologicalSessionSplit, buildDataset } from '../src/lib/backtest';
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
@@ -34,6 +34,16 @@ function synthDay(dateISO, base) {
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
+
+const gapDates = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-27', '2026-11-30', '2026-12-01'];
+const gapDays = [];
+for (const dateISO of gapDates) {
+  const base = 26000 + ((gapDays.length * 37) % 14) * 50;
+  gapDays.push((await parseBhavcopy(synthDay(dateISO, base), `gap-${dateISO}.CSV`, dateISO)).day);
+}
+const gapDataset = buildDataset(gapDays, 'NIFTY', ['2026-11-26']);
+if (gapDataset.daysUsed.includes('2026-11-27')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
+if (!gapDataset.daysUsed.includes('2026-11-30')) throw new Error('backtest removed an unaffected session after the missing weekday');
 
 const cache = new Map();
 const provider = async (dateISO) => {
