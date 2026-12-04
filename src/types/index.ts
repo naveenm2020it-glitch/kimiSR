@@ -34,8 +34,8 @@ export interface StrikeData {
   peOiChg: number;
   ceVol: number;
   peVol: number;
-  ceClose: number;
-  peClose: number;
+  ceClose: number | null;
+  peClose: number | null;
 }
 
 export interface FutData {
