@@ -148,7 +148,8 @@ export async function runBacktest(
   const ranked = rowsToComparison(rowsOut);
   const winnerName = ranked[0].name;
   const winnerTestAcc = ranked[0].testAcc;
-  const hasEdge = testIdx.length >= 20 && testDays.size >= 5 && winnerTestAcc > baseline + 0.03;
+  // Require enough independent sessions and a material proxy-label lift; this is not trade profitability.
+  const hasEdge = testIdx.length >= 60 && testDays.size >= 10 && winnerTestAcc > baseline + 0.05;
   const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
   // Persist exactly the selected model that was evaluated; v2 invalidates models trained with leaked splits/features.
