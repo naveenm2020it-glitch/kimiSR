@@ -7,7 +7,7 @@ import { allExpiries, buildSnapshot, extractFeatures, generateCandidates } from 
 import { fetchViaProxies, foBhavcopyUrls, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
-  deleteDownloadedFile, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
+  deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
 
 export interface FetchDayResult {
@@ -169,7 +169,7 @@ export async function analyze(
   }
 
   const levelReport: LevelReport = {
-    id: `lvl-${Date.now()}`,
+    id: `lvl-${crypto.randomUUID()}`,
     createdAt: Date.now(),
     symbol,
     tradeDate: tradeDateISO,
@@ -194,6 +194,10 @@ export async function analyze(
   };
   if (!isCurrent()) throw new Error('Analysis cancelled because the selected index, date or expiry changed.');
   await saveGeneratedReport(stored);
+  if (!isCurrent()) {
+    await deleteGeneratedReport(stored.id);
+    throw new Error('Analysis cancelled because the selected index, date or expiry changed.');
+  }
 
   return {
     report: levelReport,
