@@ -40,6 +40,28 @@ async function main() {
   if (!snap) throw new Error('snapshot null');
   console.log('close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
 
+  const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
+  const otherExpiry = [
+    { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1 },
+    { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1 },
+    { ...futRow, expiry: '2026-12-31', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
+  ];
+  const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
+  if (!expirySnap || expirySnap.strikes.some((s) => s.strike === 28000)) throw new Error('default snapshot mixed option expiries');
+  if (Math.abs(expirySnap.close - snap.close) > 0.01) throw new Error('snapshot mixed futures expiries');
+
+  const painStrikes = [26000, 26100, 26200];
+  const painContracts = [
+    futRow,
+    ...painStrikes.flatMap((strike) => [
+      { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26000 ? 100000 : 0, oiChg: 0, volume: 1, turnover: 1 },
+      { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-03', strike, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: strike === 26200 ? 1000 : 0, oiChg: 0, volume: 1, turnover: 1 },
+    ]),
+  ];
+  const painSnap = buildSnapshot({ ...d2.day, contracts: painContracts }, null, null, 'NIFTY', '2026-12-03');
+  if (!painSnap || painSnap.maxPain !== 26000) throw new Error(`max-pain payout direction is wrong: ${painSnap?.maxPain}`);
+
+
   const cands = generateCandidates(snap);
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   if (cands.length < 4) throw new Error('too few candidates');
@@ -71,6 +93,7 @@ async function main() {
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
   if (ds.X[0].length !== 13) throw new Error('feature width mismatch');
+  if (ds.rowDates.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
 
   console.log('ALL ENGINE TESTS PASSED');
 }
