@@ -169,6 +169,21 @@ async function main() {
 
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
+  const confluenceLevel = snap.strikes.filter((s) => s.strike < snap.close * 0.999).sort((a, b) => b.strike - a.strike)[0]?.strike;
+  const confluenceSnap = {
+    ...snap,
+    strikes: snap.strikes.map((s) => ({
+      ...s,
+      peOi: s.strike === confluenceLevel ? 500000 : s.strike < snap.close ? 1000 : s.peOi,
+      peOiChg: s.strike === confluenceLevel ? 50000 : s.strike < snap.close ? -100 : s.peOiChg,
+      peVol: s.strike === confluenceLevel ? 500000 : s.strike < snap.close ? 100 : s.peVol,
+    })),
+  };
+  const confluenceCandidate = generateCandidates(confluenceSnap).find((c) => c.side === 'S' && c.level === confluenceLevel);
+  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI wall') ||
+    !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
+    throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
+  }
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
