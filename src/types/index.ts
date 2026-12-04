@@ -72,7 +72,7 @@ export interface Candidate {
 }
 
 export interface ScoredLevel extends Candidate {
-  probability: number; // model-estimated chance of a reaction (0-1)
+  score: number; // relative model/heuristic ranking score (not a calibrated probability)
   rank: number;
   reasons: string[];
 }
@@ -117,13 +117,15 @@ export interface BacktestResult {
 }
 
 export interface StoredModel {
-  version: 1;
+  version: 2;
   name: string;
   params: unknown;
   scaler: { mean: number[]; std: number[] };
   featureNames: string[];
   trainAcc: number;
   testAcc: number;
+  baseline: number;
+  hasEdge: boolean;
   nSamples: number;
   trainedAt: number;
 }
