@@ -1,14 +1,15 @@
 # NSE S/R Analyst
 
-A 100% free, browser-based app that downloads official NSE (National Stock Exchange of India)
+A free, browser-based app that downloads official NSE (National Stock Exchange of India)
 F&O bhavcopy reports, derives **two support and two resistance levels near the previous close**
 for the next trading day's intraday session, and **autonomously trains and selects an ML
-model** through chronological validation and holdout testing. No paid data, no API keys, no server, no coding needed.
+model** through chronological validation and holdout testing. It uses a small free download relay
+for NSE's archive because browsers cannot reliably read cross-origin archive files directly.
 
 ## What it does
 
 1. **You pick a trading date** (and the instrument: NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY).
-2. The app first tries to **download the official NSE F&O bhavcopy** through free public CORS proxies. If those proxies fail, open the direct NSE ZIP link in the app and import the downloaded `.zip` or `.csv` file (up to 25 MB). Imported and downloaded files are stored locally on your device and can be saved to disk or deleted.
+2. The app first requests the **official NSE F&O UDiFF bhavcopy** through the NSE-only download relay. The relay tries both official NSE archive hosts, validates the ZIP response, retries transient failures, and briefly caches the public archive in memory. If the relay cannot reach NSE, the browser tries three public CORS-proxy fallbacks concurrently with short timeouts. You can always open the official NSE ZIP link in the app and import the downloaded `.zip` or `.csv` file (up to 25 MB). Imported and downloaded files are stored locally on your device and can be saved to disk or deleted.
 3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. Futures are selected separately and are never merged across expiries.
 4. Candidate levels use the selected option expiry, its OI/volume, and the official UDiFF underlying close.
    Matching front-month futures OHLC is shifted by the same-session closing basis into the underlying price scale.
@@ -39,23 +40,23 @@ not a percentage probability or a trade signal.
 
 - NSE F&O bhavcopy (UDiFF format), free official archive:
   `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
-- NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. Public CORS proxy availability is not guaranteed, so the app also supports direct manual ZIP/CSV import.
-- Downloaded bhavcopies, generated reports and models are stored locally in your browser. The app uses free public CORS proxies to retrieve NSE archive files; those services can observe the request and your network address, but your saved files, reports and analysis are not uploaded.
+- NSE's reports page marks the legacy F&O CSV report discontinued from July 8, 2024 and identifies the UDiFF Common Bhavcopy Final ZIP as the supported report. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields.
+- Downloaded bhavcopies, generated reports and models are stored locally in your browser. The relay only fetches the requested public NSE archive and keeps a short-lived in-memory copy; it does not store user reports, models, or analysis. If the relay is unavailable, fallback proxy providers can observe the archive request and network address. The app also supports direct manual ZIP/CSV import.
 
 ## Live hosting (Render)
 
 **Open the live app:** https://kimi-sr-analyst.onrender.com
 
-This repository is deployed as a **free Render Static Site**. It serves the built React frontend through Render's CDN; it does not run a backend server or store your analysis data.
+The frontend is a **free Render Static Site**. A separate **free Render web service** fetches only allow-listed NSE UDiFF archive URLs for the frontend. Neither service stores user analysis data.
 
-- Repository branch: `main`
-- Build command: `npm ci && npm run build`
-- Publish directory: `dist`
-- Automatic deployment: enabled for pushes to `main`
+- Frontend: branch `main`, build `npm ci && npm run build`, publish directory `dist`.
+- Download relay: branch `main`, build `npm ci`, start `node server/nse-relay.mjs`.
+- The relay allows requests only from the live app and local development origins; it is not a general-purpose URL proxy.
+- Render free web services spin down after 15 minutes without traffic, so the first download after idle may take longer while the relay wakes. This is a hosting limitation, not a change in NSE data.
+- Both services automatically deploy when their configured branch receives a commit.
 
-Render service dashboard: https://dashboard.render.com/static/srv-dc997fjrjlhs73bla3mg
+Frontend dashboard: https://dashboard.render.com/static/srv-dc997fjrjlhs73bla3mg
 
-To change hosting settings, open the Render service dashboard. Future commits to `main` automatically trigger a new deployment.
 
 ## Run locally (optional)
 
