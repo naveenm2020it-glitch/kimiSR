@@ -55,7 +55,8 @@ async function main() {
 
   const nseUrls = foBhavcopyUrls('2026-12-04');
   const expectedNseUrl = `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip`;
-  if (nseUrls.length !== 1 || nseUrls[0] !== expectedNseUrl) throw new Error('fetcher must target the current official UDiFF F&O ZIP URL');
+  const expectedMirrorUrl = `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip`;
+  if (nseUrls.length !== 2 || nseUrls[0] !== expectedNseUrl || nseUrls[1] !== expectedMirrorUrl) throw new Error('fetcher must target both official UDiFF F&O archive hosts in priority order');
   const d1 = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'fo1.CSV', '2026-11-27');
   const d2 = await parseBhavcopy(synthDay('2026-11-30', 26100, 60), 'fo2.CSV', '2026-11-30');
   const d3 = await parseBhavcopy(synthDay('2026-12-01', 25950, -80), 'fo3.CSV', '2026-12-01');
