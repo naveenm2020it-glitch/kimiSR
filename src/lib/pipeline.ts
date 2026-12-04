@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates } from './levels';
+import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
@@ -142,6 +142,14 @@ export async function analyze(
   const main = await fetchDay(tradeDateISO);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
   if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
+  const mainCoverage = underlyingPriceCoverage(main.day, symbol);
+  if (mainCoverage.total && mainCoverage.missing) {
+    throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on ${tradeDateISO}: ${mainCoverage.valid} of ${mainCoverage.total} option rows are valid. The app will not calculate the spot reference from a partial chain.`);
+  }
+  const previousCoverage = underlyingPriceCoverage(prevDay, symbol);
+  if (previousCoverage.total && previousCoverage.missing) {
+    throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on the previous session ${prevDay.tradeDate}: ${previousCoverage.valid} of ${previousCoverage.total} option rows are valid. The app will not calculate day-to-day features from a partial chain.`);
+  }
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
     const hasOptions = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'));
