@@ -129,7 +129,7 @@ export async function analyze(
   }
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  const storedModel = loadStoredModel();
+  const storedModel = loadStoredModel(symbol);
   const model = storedModel?.hasEdge ? storedModel : null;
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) feats.set(c, extractFeatures(c, snap, cands));
