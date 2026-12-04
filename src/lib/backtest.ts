@@ -53,7 +53,8 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     available.add(day.tradeDate);
   }
   for (const date of unavailableDates) {
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error(`Invalid unavailable-session date: ${date}`);
+    if (!isNseFoTradingSessionDate(date)) throw new Error(`Unavailable-date list contains a non-session or unverified date: ${date}`);
+    if (available.has(date)) throw new Error(`Backtest date is marked both available and unavailable: ${date}`);
   }
   const X: number[][] = [];
   const y: number[] = [];
