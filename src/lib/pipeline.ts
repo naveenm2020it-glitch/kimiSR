@@ -163,7 +163,7 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: model?.name ?? (storedModel ? 'Heuristic ranking (ML edge not validated)' : 'Heuristic ranking (no trained ML model)'),
+    modelName: model?.name ?? (storedModel ? 'Heuristic ranking (ML proxy-label edge not validated)' : 'Heuristic ranking (no trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
     snapshotNote: `Levels estimated for the next weekday (${nextWeekday(tradeDateISO)}); NSE exchange holidays are not checked automatically. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference futures close: ${snap.close.toFixed(2)}.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
