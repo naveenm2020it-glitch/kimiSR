@@ -6,11 +6,11 @@ import type { ContractRow, DayData, OptType } from '@/types';
 import JSZip from 'jszip';
 
 const num = (v: string | undefined): number => {
-  if (v === undefined) return 0;
+  if (v === undefined) return Number.NaN;
   const s = v.trim();
-  if (s === '' || s === '-' || s === 'NA' || s === 'NaN') return 0;
+  if (s === '' || s === '-' || /^NA$/i.test(s) || /^NaN$/i.test(s)) return Number.NaN;
   const n = Number(s.replace(/,/g, ''));
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) ? n : Number.NaN;
 };
 
 function normalizeHeader(h: string): string {
@@ -67,10 +67,9 @@ const OPTION_TYPES: OptType[] = ['CE', 'PE'];
 
 function classifyType(optType: string, finType: string, strike: number): OptType | null {
   const ot = optType.trim().toUpperCase();
-  if (OPTION_TYPES.includes(ot as OptType)) return ot as OptType;
-  const ft = finType.toUpperCase();
-  if (ft.includes('FUT') || ft === 'IDF' || ft === 'STF' || (strike === 0 && ft !== '')) return 'FUT';
-  if (ft.endsWith('CE') || ft.endsWith('PE')) return ft.slice(-2) as OptType;
+  if (OPTION_TYPES.includes(ot as OptType) && strike > 0) return ot as OptType;
+  const ft = finType.trim().toUpperCase();
+  if (strike === 0 && (ft.includes('FUT') || ft === 'IDF' || ft === 'STF')) return 'FUT';
   return null;
 }
 
@@ -105,8 +104,10 @@ export async function parseBhavcopy(
   const delimiter = (firstLine.match(/\|/g) || []).length >= 3 ? '|' : ',';
   const headerCells = firstLine.split(delimiter);
   const col = buildColMap(headerCells);
-  if (col.tradDt === undefined || col.ticker === undefined || col.close === undefined) {
-    throw new Error('Unrecognised bhavcopy column layout');
+  const requiredFields = ['tradDt', 'ticker', 'expiry', 'strike', 'optType', 'finType', 'open', 'high', 'low', 'close', 'prevClose', 'oi', 'oiChg', 'volume'];
+  const missingFields = requiredFields.filter((field) => col[field] === undefined);
+  if (missingFields.length) {
+    throw new Error(`Bhavcopy is missing required columns: ${missingFields.join(', ')}`);
   }
 
   const contracts: ContractRow[] = [];
@@ -120,25 +121,36 @@ export async function parseBhavcopy(
     if (dt !== fileTradeDate) continue; // defensive: keep one session per file
     const rawOpt = (get('optType') ?? '').trim().toUpperCase();
     const strike = num(get('strike'));
-    let type = classifyType(rawOpt, get('finType') ?? '', strike);
-    if (type === 'CE' && rawOpt === 'PE') type = 'PE';
+    const open = num(get('open'));
+    const high = num(get('high'));
+    const low = num(get('low'));
+    const close = num(get('close'));
+    const prevClose = num(get('prevClose'));
+    const oi = num(get('oi'));
+    const oiChg = num(get('oiChg'));
+    const volume = num(get('volume'));
+    if ([strike, open, high, low, close, prevClose, oi, oiChg, volume].some((v) => !Number.isFinite(v))) continue;
+    const type = classifyType(rawOpt, get('finType') ?? '', strike);
     if (!type) continue;
     const expiry = isoFromAnyDate(get('expiry') ?? '');
     if (!expiry) continue;
+    const symbol = (get('ticker') ?? '').trim().toUpperCase();
+    if (!symbol) continue;
+    const turnover = num(get('turnover'));
     contracts.push({
-      symbol: (get('ticker') ?? '').trim().toUpperCase(),
+      symbol,
       type,
       expiry,
       strike,
-      open: num(get('open')),
-      high: num(get('high')),
-      low: num(get('low')),
-      close: num(get('close')) || num(get('last')),
-      prevClose: num(get('prevClose')),
-      oi: num(get('oi')),
-      oiChg: num(get('oiChg')),
-      volume: num(get('volume')),
-      turnover: num(get('turnover')),
+      open,
+      high,
+      low,
+      close,
+      prevClose,
+      oi,
+      oiChg,
+      volume,
+      turnover: Number.isFinite(turnover) ? turnover : 0,
     });
   }
 
