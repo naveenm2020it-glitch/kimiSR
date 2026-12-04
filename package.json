@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm run test:unit",
+    "test:unit": "esbuild test/engine.test.mjs test/backtest.test.mjs --bundle --platform=node --format=esm --outdir=/tmp/kimiSR-tests && node /tmp/kimiSR-tests/engine.test.js && node /tmp/kimiSR-tests/backtest.test.js",
+    "test:e2e": "python test/e2e.py"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
