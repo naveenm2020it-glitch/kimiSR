@@ -36,7 +36,7 @@ function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; b
         />
       </div>
       <div className="text-[10px] text-muted-foreground">
-        Model ranking score <span className="tnum text-foreground">{(level.score * 100).toFixed(0)}%</span> · {level.source}
+        Relative ranking score <span className="tnum text-foreground">{(level.score * 100).toFixed(0)}/100</span> · {level.source}
       </div>
     </div>
   );
@@ -48,8 +48,8 @@ function OiChart({ outcome }: { outcome: AnalysisOutcome }) {
     .filter((s) => Math.abs(s.strike - close) / close < 0.025 && s.strike % (close > 30000 ? 200 : close > 10000 ? 100 : 50) === 0 || Math.abs(s.strike - close) / close < 0.004)
     .map((s) => ({
       strike: s.strike,
-      'Call OI': Math.round(s.ceOi / 1000) / 100,
-      'Put OI': Math.round(s.peOi / 1000) / 100,
+      'Call OI': Math.round(s.ceOi / 1000),
+      'Put OI': Math.round(s.peOi / 1000),
     }));
   return (
     <div className="h-56 w-full">
@@ -60,7 +60,7 @@ function OiChart({ outcome }: { outcome: AnalysisOutcome }) {
           <YAxis tick={{ fontSize: 10, fill: 'hsl(0 0% 56%)' }} width={44} />
           <Tooltip
             contentStyle={{ background: 'hsl(160 9% 6%)', border: '1px solid hsl(160 6% 15%)', fontSize: 12 }}
-            formatter={(v: number) => [`${(v * 100).toLocaleString('en-IN')}k`, '']}
+            formatter={(v: number) => [`${v.toLocaleString('en-IN')}k`, '']}
           />
           <Legend wrapperStyle={{ fontSize: 11 }} />
           <ReferenceLine x={Math.round(close)} stroke="hsl(217 100% 59%)" strokeDasharray="4 3" />
@@ -198,7 +198,7 @@ export function ResultsPanel({ outcome }: Props) {
                         <td className={`py-1.5 pr-4 ${c.side === 'S' ? 'text-emerald-500' : 'text-red-400'}`}>
                           {c.side === 'S' ? 'Support' : 'Resistance'}
                         </td>
-                        <td className="py-1.5 pr-4 tnum">{(c.score * 100).toFixed(0)}%</td>
+                        <td className="py-1.5 pr-4 tnum">{(c.score * 100).toFixed(0)}/100</td>
                         <td className="py-1.5 pr-4 text-muted-foreground">{c.source}</td>
                         <td className="py-1.5">{picked ? 'Yes' : <span className="text-muted-foreground">—</span>}</td>
                       </tr>
