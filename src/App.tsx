@@ -142,6 +142,7 @@ export default function App() {
           try { return (await fetchDay(d)).day; } catch { return null; }
         },
         (p) => {
+          if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
           if (p.phase === 'downloading') {
             setBtProgress(Math.round((p.done / p.total) * 70));
             setBtMessage(p.message);
@@ -194,9 +195,9 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
+          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
-          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
+          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
           loadingData={loadingData}
           dataLoaded={loadedDay !== null}
           dataInfo={dataInfo}
