@@ -139,6 +139,17 @@ def main():
             assert manifest.get("scope") == "./", f"unexpected PWA scope: {manifest.get('scope')}"
             print("PWA manifest uses relative start URL and scope")
 
+            # Reject ordinary weekend dates, but retain the official 2026 Muhurat Sunday session.
+            date_input = page.locator('input[type="date"]')
+            initial_date = date_input.input_value()
+            date_input.fill("2026-11-28")
+            assert date_input.input_value() == initial_date, "Saturday selection should be rejected"
+            assert "not a scheduled NSE F&O trading session" in page.locator("body").inner_text(), "weekend warning missing"
+            date_input.fill("2026-11-08")
+            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should be accepted"
+            date_input.fill(initial_date)
+            assert date_input.input_value() == initial_date, "valid selected date was not restored"
+
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
             try:
@@ -167,6 +178,20 @@ def main():
             assert cards.count() == 4, f"expected 4 level cards, got {cards.count()}"
             page.screenshot(path="/tmp/e2e_results.png", full_page=False)
             print("4 level cards rendered")
+
+            # Changing the source date must clear the previous report instead of showing stale levels.
+            source_date = date_input.input_value()
+            alternate_date = "2026-12-02" if source_date != "2026-12-02" else "2026-12-01"
+            date_input.fill(alternate_date)
+            assert page.locator("text=pts away").count() == 0, "old result remained visible after changing source date"
+            date_input.fill(source_date)
+            assert page.locator("text=pts away").count() == 0, "old result returned before re-analysis"
+            page.get_by_role("button", name=re.compile("Download NSE report")).click()
+            page.wait_for_selector("text=from your local storage", timeout=20000)
+            page.get_by_role("button", name="Generate S/R levels").click()
+            page.wait_for_selector("text=pts away", timeout=20000)
+            assert f"Source data: " in page.locator("body").inner_text(), "source/target date context missing"
+            print("changing source date clears stale levels; report shows source and target dates")
 
             # Model & backtest tab: run short autonomous backtest (30 days)
             page.get_by_role("tab", name="Model").click()
