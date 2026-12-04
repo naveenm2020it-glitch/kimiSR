@@ -10,32 +10,35 @@ model** through walk-forward backtesting. No paid data, no API keys, no server, 
 1. **You pick a trading date** (and the instrument: NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY).
 2. The app **downloads the official NSE F&O bhavcopy** for that date free of charge and stores
    it locally on your device (you can save it to disk or delete it at any time).
-3. The **nearest applicable expiry is loaded automatically** — you can change it manually.
-4. Candidate levels are derived **purely from the NSE data** — open-interest walls, fresh
-   option writing, volume hotspots, max pain and actual traded extremes.
+3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. Futures are selected separately and are never merged across expiries.
+4. Candidate levels are derived from the selected option expiry and matching front-month futures —
+   side-specific OI walls/additions, CE/PE volume separately, max pain and futures extremes.
    **No pivot-point or standard formulas are used.**
-5. A machine-learning model (chosen by fully automatic backtesting over up to 90 trading days)
-   scores every candidate and picks the **two best supports and two best resistances**, each
-   near the previous day's close.
+5. A candidate-ranking model is evaluated over up to 90 trading sessions. It ranks levels only if it
+   beats a simple baseline on a separate held-out test window; otherwise transparent heuristic
+   ranking remains active. The app picks up to two supports and two resistances near the close.
 6. A **report is generated** (view in-app, download as `.txt` or `.csv`, delete when you like).
 
 ## How the ML part works (fully autonomous)
 
 The app trains four candidate models on the same labelled dataset built from downloaded
 historical bhavcopies: logistic regression, ridge regression, k-NN, and a small neural net.
-A chronological walk-forward split (60% train / 20% validation / 20% test) scores each model
-with an overfit penalty; **the best performer is kept automatically** and used for all future
-level scoring. You never choose a model — if the winner only matches the naive baseline the
-app says so honestly.
+A chronological 60% train / 20% validation / 20% test split is grouped by trading date so
+candidates from one session cannot leak across partitions. Scaling is fit on training data only;
+models are selected using validation data only. The test window is reserved for final evaluation.
+A model is activated only when the held-out test accuracy beats the training-set majority baseline
+by more than 3 percentage points, with at least 20 test candidates across 5 sessions.
 
-A "reaction" is defined as: on the next trading day, price trades to within 0.1% of the level
-**and** respects it (support: closes back above; resistance: closes back below).
+The training label is only a daily-OHLC proxy: the next session's high/low range intersects the
+level within a small tolerance and the close finishes on the expected side. Daily bhavcopy data
+cannot prove an intraday rejection or the path price took. Model output is a relative ranking score,
+not a calibrated probability or a trade signal.
 
 ## Data source
 
 - NSE F&O bhavcopy (UDiFF format), free official archive:
-  `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.CSV`
-- The browser reaches NSE through free public CORS proxies (with automatic fallbacks).
+  `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip`
+- NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The browser reaches the archive through free public CORS proxies; proxy availability is not guaranteed.
 - Raw files are stored in your browser's IndexedDB — nothing is uploaded anywhere.
 
 ## Deploy it yourself (no coding — 5 steps)
@@ -60,6 +63,9 @@ Install Node.js (free) from https://nodejs.org, then in this folder:
 npm install
 npm run dev
 ```
+
+Run the automated engine and backtest checks with `npm test`. The CI workflow also runs lint,
+production build and browser end-to-end tests.
 
 and open http://localhost:3000. To create a production build: `npm run build` (output in `dist/`).
 
