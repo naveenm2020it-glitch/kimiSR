@@ -90,7 +90,7 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
   if (cand.source.includes('Max pain')) reasons.push('Open-interest-weighted intrinsic payout estimate; not a price forecast');
-  if (cand.source.includes('traded') || cand.source.includes('day')) reasons.push('Observed daily futures trading extreme');
+  if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
   return reasons;
 }
 
@@ -112,7 +112,10 @@ export async function analyze(
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
-    throw new Error(`No F&O data for ${symbol} on ${tradeDateISO}. Try another date or instrument.`);
+    const hasOptions = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE'));
+    const hasUnderlying = main.day.contracts.some((c) => c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && typeof c.underlying === 'number' && Number.isFinite(c.underlying) && c.underlying > 0);
+    if (hasOptions && !hasUnderlying) throw new Error('This bhavcopy does not contain a valid UDiFF underlying close (UndrlygPric). The app will not compare index option strikes with unadjusted futures prices.');
+    throw new Error(`No usable F&O data for ${symbol} on ${tradeDateISO}. Try another date or instrument.`);
   }
 
   // keep candidates near the previous close (requirement), relax if needed
@@ -165,7 +168,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: model?.name ?? (storedModel ? 'Heuristic ranking (ML proxy-label edge not validated)' : 'Heuristic ranking (no trained ML model)'),
     modelTestAccuracy: model?.testAcc ?? null,
-    snapshotNote: `Levels estimated for the next weekday (${nextWeekday(tradeDateISO)}); NSE exchange holidays are not checked automatically. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference futures close: ${snap.close.toFixed(2)}.` ,
+    snapshotNote: `Levels estimated for the next weekday (${nextWeekday(tradeDateISO)}); NSE exchange holidays are not checked automatically. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -236,9 +239,10 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       ),
     '',
     bar,
-    '  Method: selected-expiry open-interest walls/additions, side-specific',
-    '  option volume, max pain and matching-expiry futures extremes.',
-    '  Daily OHLC proxy labels cannot prove intraday rejection. Model scores',
+    '  Method: selected-expiry OI walls/additions, side-specific option volume,',
+    '  max pain and futures OHLC shifted to the underlying scale using closing basis.',
+    '  Basis-adjusted futures OHLC is not official index OHLC. Daily proxy labels',
+    '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
     '',
