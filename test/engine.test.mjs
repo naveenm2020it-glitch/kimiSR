@@ -169,7 +169,7 @@ async function main() {
 
   const snap = buildSnapshot(d2.day, d1.day, d3.day, 'NIFTY', null);
   if (!snap) throw new Error('snapshot null');
-  const confluenceLevel = snap.close - 100;
+  const confluenceLevel = snap.strikes.filter((s) => s.strike < snap.close * 0.999).sort((a, b) => b.strike - a.strike)[0]?.strike;
   const confluenceSnap = {
     ...snap,
     strikes: snap.strikes.map((s) => ({
