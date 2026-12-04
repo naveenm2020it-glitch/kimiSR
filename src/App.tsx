@@ -15,11 +15,15 @@ import {
 } from '@/lib/storage';
 import { fmtDate } from '@/lib/nse';
 
+function localDateISO(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function latestWeekday(): string {
   const d = new Date();
-  d.setDate(d.getDate() - 1); // yesterday by default (yesterday's data is always published)
+  d.setDate(d.getDate() - 1); // yesterday by default (yesterday's data is usually published)
   while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  return localDateISO(d);
 }
 
 export default function App() {
@@ -39,6 +43,9 @@ export default function App() {
   const [usage, setUsage] = useState(0);
   const [model, setModel] = useState<StoredModel | null>(() => loadStoredModel('NIFTY'));
   const symbolRef = useRef(symbol);
+  const loadRequestRef = useRef(0);
+  const analysisRequestRef = useRef(0);
+  const backtestRequestRef = useRef(0);
   useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol)); }, [symbol]);
 
   const [windowDays, setWindowDays] = useState(60);
@@ -72,10 +79,13 @@ export default function App() {
   }, [expiries, expiry, expiryTouched]);
 
   const handleLoadData = async () => {
+    const request = ++loadRequestRef.current;
+    const requestedDate = tradeDate;
     setLoadingData(true);
     setStatusError(null);
     try {
-      const res = await fetchDay(tradeDate);
+      const res = await fetchDay(requestedDate);
+      if (request !== loadRequestRef.current) return;
       setLoadedDay(res.day);
       setDataInfo(
         `Official NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
@@ -83,34 +93,41 @@ export default function App() {
       );
       setOutcome(null);
     } catch (e) {
+      if (request !== loadRequestRef.current) return;
       setLoadedDay(null);
       setDataInfo('');
       setStatusError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoadingData(false);
+      if (request === loadRequestRef.current) setLoadingData(false);
       refreshLibrary();
     }
   };
 
   const handleAnalyze = async () => {
+    const request = ++analysisRequestRef.current;
+    const requestSymbol = symbol;
     setAnalyzing(true);
     setStatusError(null);
     try {
-      const res = await analyze(symbol, tradeDate, expiryTouched ? expiry : null);
+      const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null);
+      if (request !== analysisRequestRef.current) return;
       setOutcome(res);
       toast.success(`Levels generated for ${res.report.forDate}`, {
         description: `${res.report.symbol}: S1/R1 derived from ${res.candidates.length} data-driven candidates.`,
       });
     } catch (e) {
+      if (request !== analysisRequestRef.current) return;
       setStatusError(e instanceof Error ? e.message : String(e));
       toast.error('Analysis failed', { description: e instanceof Error ? e.message : String(e) });
     } finally {
-      setAnalyzing(false);
+      if (request === analysisRequestRef.current) setAnalyzing(false);
       refreshLibrary();
     }
   };
 
   const handleRunBacktest = async () => {
+    const request = ++backtestRequestRef.current;
+    const runSymbol = symbol;
     setBtRunning(true);
     setBtError(null);
     setBtResult(null);
@@ -118,7 +135,7 @@ export default function App() {
     try {
       const end = loadedDay ? loadedDay.tradeDate : tradeDate;
       const result = await runBacktest(
-        symbol,
+        runSymbol,
         end,
         windowDays,
         async (d) => {
@@ -134,16 +151,17 @@ export default function App() {
           }
         },
       );
+      if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
       setBtResult(result);
       setBtProgress(100);
-      setModel(loadStoredModel(symbol));
+      setModel(loadStoredModel(runSymbol));
       toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
         description: `Test accuracy ${(result.chosenTestAcc * 100).toFixed(1)}% vs baseline ${(result.baseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Model passed the activation gate.' : 'Heuristic ranking remains active.'}`,
       });
     } catch (e) {
-      setBtError(e instanceof Error ? e.message : String(e));
+      if (request === backtestRequestRef.current && symbolRef.current === runSymbol) setBtError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBtRunning(false);
+      if (request === backtestRequestRef.current) setBtRunning(false);
       refreshLibrary();
     }
   };
@@ -176,15 +194,15 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); setOutcome(null); setExpiry(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
+          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
-          setTradeDate={(d) => { setTradeDate(d); setLoadedDay(null); setDataInfo(''); setOutcome(null); setExpiryTouched(false); }}
+          setTradeDate={(d) => { setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null); }}
           loadingData={loadingData}
           dataLoaded={loadedDay !== null}
           dataInfo={dataInfo}
           expiries={expiries}
           expiry={expiry}
-          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); }}
+          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; setAnalyzing(false); }}
           onLoadData={handleLoadData}
           analyzing={analyzing}
           canAnalyze={loadedDay !== null}
