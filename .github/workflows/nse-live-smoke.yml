@@ -3,6 +3,8 @@ name: NSE live archive smoke test
 on:
   push:
     branches: ["fix/quant-data-backtest-correctness"]
+  pull_request:
+    branches: ["main"]
 
 permissions:
   contents: read
