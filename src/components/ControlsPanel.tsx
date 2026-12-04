@@ -149,8 +149,9 @@ export function ControlsPanel(p: Props) {
             )}
           </Button>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            The app first tries free public CORS proxies. If they fail, download the NSE ZIP directly
-            above and import it here. Your saved files, reports and analysis stay in this browser.
+            The app first uses its NSE download relay, then tries short-timeout public fallbacks.
+            If NSE does not publish or serve the file, download the official ZIP above and import it.
+            Your saved files, reports and analysis stay in this browser.
           </p>
         </CardContent>
       </Card>
