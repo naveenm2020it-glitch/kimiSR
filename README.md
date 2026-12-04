@@ -42,22 +42,22 @@ not a percentage probability or a trade signal.
 - NSE identifies the legacy F&O CSV bhavcopy as discontinued from July 8, 2024 and directs users to the UDiFF Common Bhavcopy Final ZIP. The parser recognises the UDiFF `LwPric` low-price and `UndrlygPric` underlying-price fields. Public CORS proxy availability is not guaranteed, so the app also supports direct manual ZIP/CSV import.
 - Downloaded bhavcopies, generated reports and models are stored locally in your browser. The app uses free public CORS proxies to retrieve NSE archive files; those services can observe the request and your network address, but your saved files, reports and analysis are not uploaded.
 
-## Deploy this repository to GitHub Pages (free)
+## Live hosting (Render)
 
-This repository now includes a GitHub Actions deployment workflow. You do not need to create a
-second repository, upload ZIP files, install a server, or pay for hosting.
+**Open the live app:** https://kimi-sr-analyst.onrender.com
 
-1. Open this repository on GitHub and go to **Settings → Pages**.
-2. Under **Build and deployment → Source**, select **GitHub Actions** and save.
-3. Merge the reviewed changes into `main`. Every push to `main` then runs the
-   **Deploy KimiSR to GitHub Pages** workflow automatically.
-4. Open the repository's **Actions** tab. When that workflow is green, open its run summary and
-   select the published `github-pages` URL.
+This repository is deployed as a **free Render Static Site**. It serves the built React frontend through Render's CDN; it does not run a backend server or store your analysis data.
 
-GitHub Pages on GitHub Free requires a public repository. The first deployment happens only after
-Pages is enabled and the changes have reached `main`.
+- Repository branch: `main`
+- Build command: `npm ci && npm run build`
+- Publish directory: `dist`
+- Automatic deployment: enabled for pushes to `main`
 
-## Run locally (optional, still no coding)
+Render service dashboard: https://dashboard.render.com/static/srv-dc997fjrjlhs73bla3mg
+
+To change hosting settings, open the Render service dashboard. Future commits to `main` automatically trigger a new deployment.
+
+## Run locally (optional)
 
 Install Node.js (free) from https://nodejs.org, then in this folder run:
 
