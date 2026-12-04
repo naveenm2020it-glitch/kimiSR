@@ -71,7 +71,7 @@ def synth_csv(ymd: str) -> str:
                 f"NIFTY {strike} {opt_type}", 10, 20, 5, 12, 12, 11, base, 12,
                 oi, oi_change, volume, 50000, 400, "1", 25, "", "", "", "", "",
             ])))
-    return "\\n".join(rows)
+    return "\n".join(rows)
 
 
 def synth_zip(ymd: str) -> bytes:
@@ -79,6 +79,7 @@ def synth_zip(ymd: str) -> bytes:
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("BhavCopy.csv", synth_csv(ymd))
     return buffer.getvalue()
+
 
 def main():
     server = subprocess.Popen(
