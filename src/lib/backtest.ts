@@ -24,6 +24,8 @@ interface Dataset {
   X: number[][];
   y: number[];
   rowDates: string[];
+  rowSessionIndexes: number[];
+  sessionDates: string[];
   daysUsed: string[];
   nDays: number;
 }
@@ -34,6 +36,7 @@ export function buildDataset(days: DayData[], symbol: string): Dataset {
   const X: number[][] = [];
   const y: number[] = [];
   const rowDates: string[] = [];
+  const rowSessionIndexes: number[] = [];
   const daysUsed: string[] = [];
   for (let i = 1; i < sorted.length - 1; i++) {
     const day = sorted[i];
@@ -54,9 +57,33 @@ export function buildDataset(days: DayData[], symbol: string): Dataset {
       X.push(features);
       y.push(labelCandidate(c, snap.nextFut));
       rowDates.push(day.tradeDate);
+      rowSessionIndexes.push(i);
     }
   }
-  return { X, y, rowDates, daysUsed, nDays: daysUsed.length };
+  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length };
+}
+
+/**
+ * Purge one session at each boundary. A sample on session i depends on:
+ * previous-session OHLC (i-1), current-session features (i), and next-session
+ * OHLC for its label (i+1). Adjacent partitions must not share any of these
+ * sessions, otherwise a boundary label can leak into the next partition.
+ */
+export function createChronologicalSessionSplit(sessionCount: number): {
+  train: number[];
+  validation: number[];
+  test: number[];
+  purged: number[];
+} {
+  const trainEnd = Math.floor(sessionCount * 0.6);
+  const valEnd = Math.floor(sessionCount * 0.8);
+  const range = (start: number, end: number) => Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i);
+  const train = range(1, trainEnd - 1);
+  const validation = range(trainEnd + 1, valEnd - 1);
+  const test = range(valEnd + 1, sessionCount - 1);
+  const used = new Set([...train, ...validation, ...test]);
+  const purged = range(0, sessionCount).filter((i) => !used.has(i));
+  return { train, validation, test, purged };
 }
 
 function rowsToComparison(rows: ModelComparisonRow[]): ModelComparisonRow[] {
@@ -98,21 +125,23 @@ export async function runBacktest(
     throw new Error(`Dataset too small (${ds.X.length} samples). Try a longer window.`);
   }
 
-  const uniqueDays = [...new Set(ds.rowDates)].sort();
-  const trainEnd = Math.floor(uniqueDays.length * 0.6);
-  const valEnd = Math.floor(uniqueDays.length * 0.8);
-  if (trainEnd < 5 || valEnd <= trainEnd || uniqueDays.length - valEnd < 3) {
-    throw new Error(`Not enough independent trading sessions for a date-grouped backtest (${uniqueDays.length} usable days). Try a longer window.`);
-  }
-  const trainDays = new Set(uniqueDays.slice(0, trainEnd));
-  const valDays = new Set(uniqueDays.slice(trainEnd, valEnd));
-  const testDays = new Set(uniqueDays.slice(valEnd));
+  const split = createChronologicalSessionSplit(ds.sessionDates.length);
+  const trainSessionSet = new Set(split.train);
+  const validationSessionSet = new Set(split.validation);
+  const testSessionSet = new Set(split.test);
   const trainIdx: number[] = [], valIdx: number[] = [], testIdx: number[] = [];
-  ds.rowDates.forEach((date, i) => {
-    if (trainDays.has(date)) trainIdx.push(i);
-    else if (valDays.has(date)) valIdx.push(i);
-    else if (testDays.has(date)) testIdx.push(i);
+  ds.rowSessionIndexes.forEach((sessionIndex, rowIndex) => {
+    if (trainSessionSet.has(sessionIndex)) trainIdx.push(rowIndex);
+    else if (validationSessionSet.has(sessionIndex)) valIdx.push(rowIndex);
+    else if (testSessionSet.has(sessionIndex)) testIdx.push(rowIndex);
   });
+  const datesForRows = (idx: number[]) => new Set(idx.map((i) => ds.rowDates[i]));
+  const trainDays = datesForRows(trainIdx);
+  const valDays = datesForRows(valIdx);
+  const testDays = datesForRows(testIdx);
+  if (trainDays.size < 5 || valDays.size < 3 || testDays.size < 3) {
+    throw new Error(`Not enough independent sessions after purging temporal boundaries (train ${trainDays.size}, validation ${valDays.size}, test ${testDays.size}). Try a longer window.`);
+  }
   const rows = (idx: number[]) => idx.map((i) => ds.X[i]);
   const labels = (idx: number[]) => idx.map((i) => ds.y[i]);
   const XtrRaw = rows(trainIdx), ytr = labels(trainIdx);
@@ -174,15 +203,15 @@ export async function runBacktest(
   }
 
   return {
-    nSamples: ds.X.length,
-    nDays: uniqueDays.length,
+    nSamples: trainIdx.length + valIdx.length + testIdx.length,
+    nDays: trainDays.size + valDays.size + testDays.size,
     baseline,
     rows: finalRows,
     chosenModel: winnerName,
     chosenTestAcc: winnerTestAcc,
     hasEdge,
     finishedAt: Date.now(),
-    daysUsed: uniqueDays,
+    daysUsed: [...trainDays, ...valDays, ...testDays].sort(),
   };
 }
 
