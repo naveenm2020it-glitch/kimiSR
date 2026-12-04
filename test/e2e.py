@@ -87,6 +87,8 @@ def main():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     errors = []
+    proxy_requests = []
+    proxy_matches = []
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
@@ -97,9 +99,14 @@ def main():
             def handle_route(route):
                 url = route.request.url
                 if any(h in url for h in ("corsproxy.io", "allorigins", "codetabs")):
+                    proxy_requests.append(url)
                     m = re.search(r"BhavCopy_NSE_FO_0_0_0_(\d{8})", url)
                     if m:
-                        return route.fulfill(status=200, content_type="application/zip", body=synth_zip(m.group(1)))
+                        proxy_matches.append(m.group(1))
+                        blob = synth_zip(m.group(1))
+                        print("stubbed NSE ZIP:", m.group(1), "bytes:", len(blob), "url:", url[:180])
+                        return route.fulfill(status=200, content_type="application/zip", body=blob)
+                    print("unmatched proxy request:", url)
                     return route.fulfill(status=404, body="not found")
                 return route.continue_()
 
@@ -111,7 +118,14 @@ def main():
 
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
-            page.wait_for_selector("text=Official NSE F&O bhavcopy loaded", timeout=20000)
+            try:
+                page.wait_for_selector("text=Official NSE F&O bhavcopy loaded", timeout=20000)
+            except Exception:
+                print("E2E download diagnostic body:", page.locator("body").inner_text()[:4000])
+                print("E2E proxy requests:", proxy_requests)
+                print("E2E proxy matched dates:", proxy_matches)
+                print("E2E browser errors:", errors[:20])
+                raise
 
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
