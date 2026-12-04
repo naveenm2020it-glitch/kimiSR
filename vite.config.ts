@@ -29,13 +29,7 @@ export default defineConfig({
       },
       workbox: {
         // never cache HTML navigations: always fetch fresh after a new deploy
-        navigateFallback: null,
-        runtimeCaching: [
-          {
-            urlPattern: ({ request }) => request.mode === "navigate",
-            handler: "NetworkOnly",
-          },
-        ],
+        navigateFallback: "index.html",
       },
     }),
   ],
