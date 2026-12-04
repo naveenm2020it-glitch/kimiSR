@@ -151,11 +151,11 @@ export function LibraryPanel(p: Props) {
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
             <p className="text-[10px] text-muted-foreground">Holdout accuracy is measured before the final refit. After evaluation, the selected model is refit on all completed labelled history. Proxy-label accuracy does not establish trading profitability.</p>
-            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the held-out proxy-label gate. Reports continue to use heuristic ranking.</p>}
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">This model did not clear the validation proxy-label gate. Reports continue to use heuristic ranking.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is used only when it demonstrates a material improvement on enough independent untouched holdout sessions. Proxy-label accuracy does not establish trading profitability.
+            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is activated only when validation results clear a minimum sample/session gate and beat the training baseline by a margin. The separate holdout test is reported but does not control activation. Proxy-label accuracy does not establish trading profitability.
           </p>
         )}
 
@@ -217,7 +217,7 @@ export function LibraryPanel(p: Props) {
               </table>
               {!p.btResult.hasEdge && (
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Note: no candidate model demonstrated a material edge on the untouched test window. Reports will continue using heuristic ranking; the selected model is saved for comparison but is not presented as validated.
+                  Note: no candidate model cleared the validation-based activation gate. The untouched test window is reported separately and does not decide activation. Reports continue using heuristic ranking.
                 </p>
               )}
             </div>
