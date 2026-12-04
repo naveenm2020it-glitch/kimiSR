@@ -1,7 +1,7 @@
 # KimiSR quality review and handover
 
 Review date: 4 December 2026  
-Verified application source revision: `1ff46ef1200fbbe61f3286bf45e55d060b66ecc4`  
+Verified application source revision: `76d26281f0b6edb4d99894a91ded045508481c4f`  
 Working branch: `fix/quant-data-backtest-correctness`  
 Pull request: [#1 – Fix NSE data handling and backtest validation](https://github.com/naveenm2020it-glitch/kimiSR/pull/1)
 
@@ -18,16 +18,17 @@ Pull request: [#1 – Fix NSE data handling and backtest validation](https://git
 - Saved models are isolated by instrument and schema version. Version 4 records the latest data date used; a model trained on a future date or older than seven calendar days is rejected. A model is applied only to the nearest expiry it was trained against.
 - Analysis stops when the previous session or its underlying close is unavailable; it does not silently substitute a zero previous close.
 - CSV output now includes the selected S1/S2/R1/R2 rank values.
-- Stale or cancelled UI requests cannot overwrite current results; backtests are cancelled when their selected inputs change.
-- IndexedDB file save/delete operations are transactional. PWA manifest paths and offline navigation are configured for GitHub Pages repository-subpath hosting.
+- Changing instrument or expiry cancels stale analysis, clears stale displayed levels, and resets loading state so the UI cannot remain stuck on a cancelled analysis.
+- Stale async requests cannot overwrite current results. IndexedDB file save/delete operations are transactional.
+- PWA manifest paths and offline navigation are configured for GitHub Pages repository-subpath hosting.
 
 ## Automated verification
 
-The following checks passed for the exact application source revision `1ff46ef1200fbbe61f3286bf45e55d060b66ecc4`:
+The following checks passed for the exact application source revision `76d26281f0b6edb4d99894a91ded045508481c4f`:
 
 | Check | Push run | Pull-request run |
 |---|---|---|
-| Quality workflow | [47294789861](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294789861) | [47294799277](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294799277) |
+| Quality workflow | [47295237040](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47295237040) | [47295244983](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47295244983) |
 | Clean `npm ci` | Passed | Passed |
 | Dependency audit gate | Passed: 0 high, 0 critical | Passed |
 | Production dependency audit | Passed: 0 vulnerabilities | Passed |
@@ -39,12 +40,12 @@ The following checks passed for the exact application source revision `1ff46ef12
 
 Regression coverage includes current-layout UDiFF parsing, ZIP handling, blank futures strike/option-type cells, valid no-trade option OI, expiry isolation, futures/underlying basis alignment, max-pain payoff direction, empty OI/volume filtering, model persistence, instrument isolation, corrupt model rejection, temporal-boundary purging, missing-weekday gaps, future-dated model rejection, and seven-day model freshness.
 
-The Playwright run uses a synthetic UDiFF ZIP, not a live NSE download. It exercises level generation, backtest flow, report view/delete, file save/delete, mobile layout at 375px, PWA manifest scope, and offline app-shell navigation.
+The Playwright run uses a synthetic UDiFF ZIP, not a live NSE download. It exercises level generation, backtest flow, report view/delete, file save/delete, 375px mobile layout, PWA manifest scope, and offline app-shell navigation.
 
-The GitHub Pages PR workflow [47294799388](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294799388) built and uploaded the Pages artifact successfully. Its deploy job was skipped as expected because this change is still a pull request and has not been merged into `main`.
+The GitHub Pages PR workflow [47295245201](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47295245201) built and uploaded the Pages artifact successfully. Its deploy job was skipped as expected because this change is still a pull request and has not been merged into `main`.
 
-Production build artifact: [kimiSR-production-build](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294799277/artifacts/15821028318)  
-Artifact SHA-256: `12acdfe0d6a50044aebf6f8ed0d511733177b3d3c3def29dd5ba26d95bcd8f85`  
+Production build artifact: [kimiSR-production-build](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47295244983/artifacts/15821614714)  
+Artifact SHA-256: `f5e0264f79a2a29f085e3cec1c434ae685914207ff29f2f52bc9f448de7b8e13`  
 Artifact expiry: 3 January 2027.
 
 ## Dependency security
