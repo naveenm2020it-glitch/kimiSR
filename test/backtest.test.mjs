@@ -69,5 +69,13 @@ if (res.hasEdge) throw new Error('30-session fixture must not activate ML withou
 if (stored.version !== 3 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline) throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
+const modelStorageKey = 'nsr.chosenModel.v3.NIFTY';
+const originalStoredModel = store.get(modelStorageKey);
+store.set(modelStorageKey, JSON.stringify({ ...stored, params: null }));
+if (loadStoredModel('NIFTY') !== null) throw new Error('corrupted model parameters should be rejected');
+store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-feature', ...stored.featureNames.slice(1)] }));
+if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
+store.set(modelStorageKey, originalStoredModel);
+if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
 console.log('persisted model OK:', stored.name, 'samples', stored.nSamples);
 console.log('ALL BACKTEST TESTS PASSED');
