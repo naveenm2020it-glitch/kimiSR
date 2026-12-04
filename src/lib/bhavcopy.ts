@@ -92,9 +92,9 @@ export async function parseBhavcopy(
   const head = new Uint8Array(bytes.slice(0, 4));
   if (head[0] === 0x50 && head[1] === 0x4b) {
     const zip = await JSZip.loadAsync(bytes);
-    const entry = Object.values(zip.files).find((f) => !f.dir && /\.(csv|dat|txt)$/i.test(f.name));
-    if (!entry) throw new Error('Zip contains no CSV/DAT file');
-    text = await entry.async('string');
+    const entries = Object.values(zip.files).filter((f) => !f.dir && /\.(csv|dat|txt)$/i.test(f.name));
+    if (entries.length !== 1) throw new Error(entries.length ? 'Zip contains multiple data files; refusing to choose one silently' : 'Zip contains no CSV/DAT file');
+    text = await entries[0].async('string');
   } else {
     text = new TextDecoder('utf-8').decode(bytes);
   }
@@ -190,7 +190,7 @@ export async function parseBhavcopy(
         'That date was probably a holiday — pick the previous trading day.',
     );
   }
-  return { day: { tradeDate: fileTradeDate, sourceName: fileName, contracts }, rowCount: contracts.length, ignoredNonDerivativeRows };
+  return { day: { tradeDate: fileTradeDate, sourceName: fileName, contracts, ignoredNonDerivativeRows }, rowCount: contracts.length, ignoredNonDerivativeRows };
 }
 
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'] as const;
