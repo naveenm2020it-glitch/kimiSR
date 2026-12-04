@@ -131,16 +131,10 @@ export async function analyze(
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
   // keep candidates near the previous close (requirement), relax if needed
-  let cands = generateCandidates(snap).filter(
-    (c) => Math.abs(c.level - snap.close) / snap.close <= 0.012,
-  );
-  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
-    cands = generateCandidates(snap).filter(
-      (c) => Math.abs(c.level - snap.close) / snap.close <= 0.02,
-    );
-  }
+  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter(
+    (c) => Math.abs(c.level - snap.close) / snap.close < 0.02,
+  ));
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
-  cands = selectNearestCandidates(snap, cands);
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
   const nearestExpiry = allExpiries(main.day, symbol, tradeDateISO)[0];
