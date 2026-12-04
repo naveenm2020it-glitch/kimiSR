@@ -7,7 +7,7 @@ on:
     branches: ["main"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   quality:
@@ -22,6 +22,8 @@ jobs:
           cache: npm
       - name: Install Node dependencies
         run: npm ci
+      - name: Apply non-breaking dependency security fixes
+        run: npm audit fix
       - name: Dependency security audit
         run: |
           npm audit --json > /tmp/npm-audit.json || true
@@ -43,3 +45,22 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Browser end-to-end test
         run: npm run test:e2e
+      - name: Package production build
+        uses: actions/upload-artifact@v4
+        with:
+          name: kimiSR-production-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Commit non-breaking lockfile security updates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/quant-data-backtest-correctness'
+        run: |
+          if ! git diff --quiet -- package-lock.json package.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json package.json
+            git commit -m "chore: apply non-breaking dependency security fixes"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "No dependency lockfile changes to commit."
+          fi
