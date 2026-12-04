@@ -109,7 +109,7 @@ export default function App() {
     setAnalyzing(true);
     setStatusError(null);
     try {
-      const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null);
+      const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null, () => request === analysisRequestRef.current && symbolRef.current === requestSymbol);
       if (request !== analysisRequestRef.current) return;
       setOutcome(res);
       toast.success(`Levels generated for ${res.report.forDate}`, {
@@ -151,6 +151,7 @@ export default function App() {
             setBtMessage(p.message);
           }
         },
+        () => request === backtestRequestRef.current && symbolRef.current === runSymbol,
       );
       if (request !== backtestRequestRef.current || symbolRef.current !== runSymbol) return;
       setBtResult(result);
