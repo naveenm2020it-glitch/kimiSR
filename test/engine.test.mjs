@@ -3,6 +3,7 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
 import { buildSnapshot, generateCandidates, extractFeatures, labelCandidate } from '../src/lib/levels';
+import { foBhavcopyUrls, NSE_BASE } from '../src/lib/nse';
 import { makeModels, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset } from '../src/lib/backtest';
 
@@ -31,6 +32,9 @@ const enc = new TextEncoder();
 globalThis.TextEncoder = TextEncoder;
 
 async function main() {
+  const nseUrls = foBhavcopyUrls('2026-12-04');
+  const expectedNseUrl = `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_20261204_F_0000.csv.zip`;
+  if (nseUrls.length !== 1 || nseUrls[0] !== expectedNseUrl) throw new Error('fetcher must target the current official UDiFF F&O ZIP URL');
   const d1 = await parseBhavcopy(synthDay('2026-11-27', 26000, 50), 'fo1.CSV', '2026-11-27');
   const d2 = await parseBhavcopy(synthDay('2026-11-28', 26100, 60), 'fo2.CSV', '2026-11-28');
   const d3 = await parseBhavcopy(synthDay('2026-12-01', 25950, -80), 'fo3.CSV', '2026-12-01');
