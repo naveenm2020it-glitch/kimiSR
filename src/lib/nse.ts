@@ -14,10 +14,10 @@ const NSE_FO_SPECIAL_SESSIONS_2026 = new Set(['2026-11-08']);
 
 function parseISODate(dateISO: string): Date {
   const match = dateISO.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) throw new RangeError(\`Invalid calendar date: \${dateISO}\`);
+  if (!match) throw new RangeError(`Invalid calendar date: ${dateISO}`);
   const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
   const date = new Date(Date.UTC(year, month - 1, day));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new RangeError(\`Invalid calendar date: \${dateISO}\`);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) throw new RangeError(`Invalid calendar date: ${dateISO}`);
   return date;
 }
 
@@ -29,7 +29,7 @@ export function isNseFoCalendarCovered(dateISO: string): boolean {
 /** True only for dates known to be F&O trading sessions in the built-in 2026 calendar. */
 export function isNseFoTradingSessionDate(dateISO: string): boolean {
   const date = parseISODate(dateISO);
-  if (date.getUTCFullYear() !== 2026) throw new RangeError(\`NSE F&O holiday calendar for \${date.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.\`);
+  if (date.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${date.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   if (NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
   const day = date.getUTCDay();
   return (day !== 0 && day !== 6) || NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
@@ -49,18 +49,18 @@ export function isNseFoSpecialSession(dateISO: string): boolean {
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
   return [
-    \`\${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_\${ymd}_F_0000.csv.zip\`,
+    `${NSE_BASE}/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`,
   ];
 }
 
 export function reportFileName(dateISO: string, isZip = true): string {
-  return \`BhavCopy_NSE_FO_0_0_0_\${dateISO.replaceAll('-', '')}_F_0000\${isZip ? '.csv.zip' : '.CSV'}\`;
+  return `BhavCopy_NSE_FO_0_0_0_${dateISO.replaceAll('-', '')}_F_0000${isZip ? '.csv.zip' : '.CSV'}`;
 }
 
 const PROXY_BUILDERS: ((u: string) => string)[] = [
-  (u) => \`https://proxy.cors.dev/\${u}\`,
-  (u) => \`https://api.allorigins.win/raw?url=\${encodeURIComponent(u)}\`,
-  (u) => \`https://api.codetabs.com/v1/proxy?quest=\${encodeURIComponent(u)}\`,
+  (u) => `https://proxy.cors.dev/${u}`,
+  (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
 ];
 
 export interface FetchOutcome {
@@ -104,7 +104,7 @@ export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffe
       const response = await fetch(target.full, {
         cache: 'no-store', credentials: 'omit', signal: controller.signal,
       });
-      if (!response.ok) throw new Error(\`HTTP \${response.status}\`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
       if (!isZip(bytes)) throw new Error('response was not a valid ZIP archive');
       if (validate) await validate(bytes);
@@ -159,7 +159,7 @@ export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: 
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
   const d = parseISODate(fromISO);
-  if (d.getUTCFullYear() !== 2026) throw new RangeError(\`NSE F&O holiday calendar for \${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.\`);
+  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   const out: string[] = [];
   while (out.length < count) {
     const iso = d.toISOString().slice(0, 10);
@@ -172,7 +172,7 @@ export function recentWeekdays(fromISO: string, count: number): string[] {
 /** Next known F&O trading session (includes the 2026 Muhurat Sunday session). */
 export function nextWeekday(fromISO: string): string {
   const d = parseISODate(fromISO);
-  if (d.getUTCFullYear() !== 2026) throw new RangeError(\`NSE F&O holiday calendar for \${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.\`);
+  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   do { d.setUTCDate(d.getUTCDate() + 1); } while (!isNseFoTradingSessionDate(d.toISOString().slice(0, 10)));
   return d.toISOString().slice(0, 10);
 }
