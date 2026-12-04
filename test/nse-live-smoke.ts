@@ -23,8 +23,8 @@ export async function runLiveNseSmoke(dateISO = '2026-12-03') {
         `Parsed file lacks required NIFTY contract types: CE=${ceRows.length}, PE=${peRows.length}, FUT=${futuresRows.length}.`,
       );
     }
-    if (!validUnderlyingRows.length) {
-      throw new Error('NIFTY option rows contain no valid UDiFF underlying close (UndrlygPric).');
+    if (validUnderlyingRows.length !== ceRows.length + peRows.length) {
+      throw new Error(`NIFTY option rows have incomplete UDiFF underlying close coverage: ${validUnderlyingRows.length} of ${ceRows.length + peRows.length}.`);
     }
     if (!optionExpiries.length || !futuresExpiries.length) {
       throw new Error('NIFTY option or futures expiry dates are missing after parsing.');
@@ -33,6 +33,7 @@ export async function runLiveNseSmoke(dateISO = '2026-12-03') {
     parsedSummary = {
       tradeDate: parsed.day.tradeDate,
       parsedRows: parsed.rowCount,
+      ignoredNonDerivativeRows: parsed.ignoredNonDerivativeRows,
       niftyContracts: nifty.length,
       ceRows: ceRows.length,
       peRows: peRows.length,
