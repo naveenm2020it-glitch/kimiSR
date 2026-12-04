@@ -2,7 +2,7 @@
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, labelCandidate, FEATURE_NAMES } from './levels';
+import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, labelCandidate, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
@@ -69,6 +69,20 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     const day = sorted[i];
     const prevDay = sorted[i - 1];
     const nextDay = sorted[i + 1];
+    const coverageIssues = [
+      { date: prevDay.tradeDate, coverage: underlyingPriceCoverage(prevDay, symbol) },
+      { date: day.tradeDate, coverage: underlyingPriceCoverage(day, symbol) },
+      { date: nextDay.tradeDate, coverage: underlyingPriceCoverage(nextDay, symbol) },
+    ].filter((item) => item.coverage.total > 0 && item.coverage.missing > 0);
+    if (coverageIssues.length) {
+      excludedSessions.push({
+        date: day.tradeDate,
+        reason: 'Incomplete UDiFF underlying-price coverage: ' + coverageIssues.map((item) =>
+          `${item.date} has ${item.coverage.valid} of ${item.coverage.total} CE/PE rows with valid underlying prices`,
+        ).join('; ') + '. Session excluded rather than using a partial-chain median.',
+      });
+      continue;
+    }
     if (hasMissingTradingSessionBetween(prevDay.tradeDate, day.tradeDate, available) ||
       hasMissingTradingSessionBetween(day.tradeDate, nextDay.tradeDate, available)) {
       excludedSessions.push({ date: day.tradeDate, reason: 'A scheduled NSE F&O session is missing immediately before or after this date; no feature or label was created across the gap.' });
