@@ -1,57 +1,65 @@
 # KimiSR quality review and handover
 
 Review date: 4 December 2026  
-Verified application source revision (before this documentation-only update): `a07ceaf7a2017217a5ce0d8613375e268580901f`  
+Verified application source revision: `1ff46ef1200fbbe61f3286bf45e55d060b66ecc4`  
 Working branch: `fix/quant-data-backtest-correctness`  
 Pull request: [#1 – Fix NSE data handling and backtest validation](https://github.com/naveenm2020it-glitch/kimiSR/pull/1)
 
-## What changed in this review
+## Development and correctness review
 
-- Option-chain calculations use one selected option expiry; futures are selected separately and the same futures expiry is used for adjacent-session comparisons.
-- Max-pain is computed as the minimum total intrinsic payout to option holders: call payoff is `max(settlement - strike, 0)`; put payoff is `max(strike - settlement, 0)`. A regression fixture makes the incorrect put-payoff direction produce a different expected settlement.
-- Call and put open interest, additions, and traded volume remain separate. OI increases are not described as proof that sellers initiated a trade.
-- The UDiFF parser recognises the current `BizDt`, `LwPric`, and `UndrlygPric` fields, validates required columns, and retains valid open-interest rows even when an option did not trade. Futures rows are classified from `FinInstrmTp` before strike validation, because UDiFF leaves both `StrkPric` and `OptnTp` blank on futures contracts.
-- The downloader requests the current official UDiFF F&O ZIP archive and checks ZIP signatures and error responses.
-- Option levels are referenced to the UDiFF underlying close. Futures OHLC is shifted by its same-session closing basis into the underlying price scale; this remains an approximation, not official index OHLC.
-- Backtests use chronological train/validation/test sessions with purged boundaries because samples depend on previous-, current-, and next-session data. Scaling is fitted on training rows; model selection uses validation only.
-- A saved ML model is isolated per instrument, validated against its feature schema and parameters, and activated only after the held-out edge gate passes. Cancelled or stale runs cannot save a model/report after the selected instrument or date changes.
-- Ranking scores are displayed as relative 0–100 scores, not calibrated probabilities.
-- Corrupt cached bhavcopy files are discarded and fetched again rather than blocking analysis.
-- The PWA manifest uses relative start URL/scope for repository-subpath hosting. A GitHub Pages build/deploy workflow has been added.
-- Quality CI uses read-only repository permissions and tests the committed lockfile without silently running dependency mutations.
+- The UDiFF parser recognises `BizDt`, `LwPric`, and `UndrlygPric`; it classifies futures using `FinInstrmTp` before validating strike values because UDiFF futures rows may have blank `StrkPric` and `OptnTp`.
+- The parser retains valid option open interest when an option had no trade price, rejects malformed files, and reads the official F&O ZIP format.
+- CE and PE open interest, OI changes, and volume remain separate. Option expiries are not mixed. Rising OI is not treated as proof that sellers initiated positions.
+- Max-pain uses the correct call and put intrinsic-payoff directions.
+- Index levels use the UDiFF underlying close. Futures OHLC is shifted using same-session closing basis and is explicitly an approximation, not official index OHLC.
+- Backtests use chronological train/validation/test splits, purged temporal boundaries, training-only feature scaling, and validation-only model selection. The held-out test partition is reserved for final evaluation and the ML activation gate.
+- Backtest rows are selected from the six nearest support candidates and six nearest resistance candidates, rather than depending on source-generation order.
+- A failed weekday data fetch is tracked. Samples whose previous/current/next-day dependency crosses that missing weekday are excluded instead of treating non-adjacent sessions as consecutive. This is conservative: an unavailable weekday may be an exchange holiday or a network/proxy failure.
+- Saved models are isolated by instrument and schema version. Version 4 records the latest data date used; a model trained on a future date or older than seven calendar days is rejected. A model is applied only to the nearest expiry it was trained against.
+- Analysis stops when the previous session or its underlying close is unavailable; it does not silently substitute a zero previous close.
+- CSV output now includes the selected S1/S2/R1/R2 rank values.
+- Stale or cancelled UI requests cannot overwrite current results; backtests are cancelled when their selected inputs change.
+- IndexedDB file save/delete operations are transactional. PWA manifest paths and offline navigation are configured for GitHub Pages repository-subpath hosting.
 
 ## Automated verification
 
-GitHub Actions run [47292653473](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47292653473) completed successfully for application source revision `a07ceaf7a2017217a5ce0d8613375e268580901f` on 4 December 2026.
+The following checks passed for the exact application source revision `1ff46ef1200fbbe61f3286bf45e55d060b66ecc4`:
 
-| Check | Result |
-|---|---|
-| Clean dependency installation from the committed lockfile | Passed |
-| Full dependency audit | Passed gate: 0 high, 0 critical; 4 moderate remain |
-| Production dependency audit | Passed: 0 vulnerabilities |
-| ESLint | Passed |
-| Parser/engine/max-pain/backtest regression tests | Passed |
-| TypeScript and Vite production build | Passed |
-| Playwright browser end-to-end test | Passed |
-| Production build artifact upload | Passed |
+| Check | Push run | Pull-request run |
+|---|---|---|
+| Quality workflow | [47294789861](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294789861) | [47294799277](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294799277) |
+| Clean `npm ci` | Passed | Passed |
+| Dependency audit gate | Passed: 0 high, 0 critical | Passed |
+| Production dependency audit | Passed: 0 vulnerabilities | Passed |
+| ESLint | Passed | Passed |
+| Parser, engine, and backtest tests | Passed | Passed |
+| TypeScript and Vite production build | Passed | Passed |
+| Playwright browser end-to-end test | Passed | Passed |
+| Build artifact upload | Passed | Passed |
 
-The engine tests cover UDiFF pipe-format parsing, ZIP parsing, valid no-trade option OI, expiry isolation, underlying/futures basis alignment, max-pain payoff direction, option-wall exclusions for empty OI/volume, feature extraction, and backtest persistence. Backtest tests cover temporal dependency purging, model selection/persistence, per-instrument model isolation, invalid saved-model rejection, and cancellation without partial model persistence.
+Regression coverage includes current-layout UDiFF parsing, ZIP handling, blank futures strike/option-type cells, valid no-trade option OI, expiry isolation, futures/underlying basis alignment, max-pain payoff direction, empty OI/volume filtering, model persistence, instrument isolation, corrupt model rejection, temporal-boundary purging, missing-weekday gaps, future-dated model rejection, and seven-day model freshness.
 
-The browser test uses a synthetic, current-layout UDiFF ZIP (not a real NSE download), including futures rows whose strike and option-type cells are blank. It verifies the PWA manifest's relative scope/start URL, four rendered support/resistance cards, backtest completion, report view/delete, downloaded-file save/delete, a 375px mobile viewport without horizontal overflow, and offline app-shell navigation.
+The Playwright run uses a synthetic UDiFF ZIP, not a live NSE download. It exercises level generation, backtest flow, report view/delete, file save/delete, mobile layout at 375px, PWA manifest scope, and offline app-shell navigation.
+
+The GitHub Pages PR workflow [47294799388](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294799388) built and uploaded the Pages artifact successfully. Its deploy job was skipped as expected because this change is still a pull request and has not been merged into `main`.
+
+Production build artifact: [kimiSR-production-build](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47294799277/artifacts/15821028318)  
+Artifact SHA-256: `12acdfe0d6a50044aebf6f8ed0d511733177b3d3c3def29dd5ba26d95bcd8f85`  
+Artifact expiry: 3 January 2027.
 
 ## Dependency security
 
-The verified lockfile reports 4 moderate advisories overall and 0 production dependency advisories. The remaining audit findings belong to the PWA/build-tool dependency chain (`glob`, `minimatch`, `vite-plugin-pwa`, and `workbox-build`). npm's suggested automatic resolution would downgrade `vite-plugin-pwa` across a major version; that breaking change was not applied. The PWA plugin is now correctly classified as a development dependency because it runs during the Vite build, not in browser runtime code.
+The full dependency audit has four moderate advisories and zero high or critical advisories. The production dependency audit reports zero vulnerabilities. Remaining advisories are in the PWA/build-tool dependency chain. The suggested automatic fix would require a major-version downgrade of the PWA plugin, so it was not applied without compatibility testing.
 
-## Important limitations
+## Known limitations
 
-- Browser tests use synthetic/mock data. A live download from the official NSE archive through the free public CORS proxies has **not** been verified in this review.
-- Free proxy services can be unavailable or rate-limited; the app may need a retry.
-- The app estimates the next weekday; it does not include an authoritative NSE holiday/special-session calendar. Confirm the next actual NSE trading session before using a report.
-- Training labels use a daily-OHLC proxy, including futures OHLC basis-adjusted to the underlying price scale. This cannot prove intraday rejection or the order in which price traded through a level.
-- Model proxy-label accuracy does not establish trading profitability, execution quality, or calibrated probability. The app is an analytical aid, not a trade signal.
-- The mobile check is a browser viewport test, not a physical-device test on every Android/iOS browser.
+- A live download from the official NSE archive through the free public CORS proxies has not been verified. These proxies can be unavailable or rate-limited.
+- The app skips weekends but does not embed an authoritative NSE holiday or special-session calendar. It estimates the next weekday, not a guaranteed next NSE trading session.
+- A failed weekday fetch is conservatively treated as a data gap even when that weekday was an exchange holiday; this can reduce backtest sample counts.
+- Basis-adjusted futures OHLC is only a proxy for underlying index OHLC. Daily bars cannot prove intraday rejection, seller identity, execution quality, or profitability.
+- Model proxy-label accuracy is not a calibrated probability or evidence of trading profitability.
+- Mobile verification is a 375px browser viewport test, not physical-device testing across all Android/iOS browsers.
 
 ## Release state
 
-PR #1 is open and ready for review. All changes remain on `fix/quant-data-backtest-correctness`; `main` has not been changed. The production bundle artifact is `kimiSR-production-build` from run 47290299104 (artifact retention through 3 January 2027). The GitHub Pages workflow [47292661254](https://github.com/naveenm2020it-glitch/kimiSR/actions/runs/47292661254) built and uploaded the Pages artifact successfully for the latest application revision; its deploy job is intentionally skipped until the changes are merged into `main` and the repository Pages source is configured as **GitHub Actions**.
+PR #1 remains open and ready for review. The verified application changes are on `fix/quant-data-backtest-correctness`; `main` remains unchanged. To publish on free GitHub Pages, configure **Settings → Pages → Build and deployment → Source: GitHub Actions**, then merge the reviewed PR into `main`. No deployment to a live Pages site has been performed from this unmerged branch.
