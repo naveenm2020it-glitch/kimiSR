@@ -8,11 +8,11 @@ import { buildDataset } from '../src/lib/backtest';
 
 function synthDay(dateISO, close, drift) {
   const rows = [];
-  const header = 'TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymbBbl?|TckrSymb|SctySrs|XpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd|UndrlygPric';
+  const header = 'BizDt|Sgmt|Src|FinInstrmTp|FinInstrmId|ISIN|TckrSymb|XpryDt|FininstrmActlXpryDt|StrkPric|OptnTp|FinInstrmNm|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|UndrlygPric|SttlmPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|TtlNbOfTxsExctd|SsnId|NewBrdLotQty|Rmks|Rsvd1|Rsvd2|Rsvd3|Rsvd4';
   rows.push(header);
   const prev = close - drift;
   // futures
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'FUTIDX', 'NIFTY', 'XX', '2026-12-10', 0, 'XX', 'NIFTY FUT', prev, close + 30, close - 40, close, close, prev, 100000, 5000, 200000, 1000000, 1000, close - 20].join('|'));
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, '', 'NIFTY', '2026-12-10', '2026-12-10', 0, 'XX', 'NIFTY FUT', prev, close + 30, close - 40, close, close, prev, close - 20, close, 100000, 5000, 200000, 1000000, 1000, '1', 25, '', '', '', '', ''].join('|'));
   for (let k = close - 400; k <= close + 400; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(1000, 120000 - dist * 220 + (k % 100 === 0 ? 30000 : 0));
@@ -21,8 +21,8 @@ function synthDay(dateISO, close, drift) {
     const peChg = (k % 100 === 50 ? 11000 : -2500) + Math.round((k - close) / 10);
     const ceVol = Math.max(500, 60000 - dist * 80);
     const peVol = Math.max(500, 55000 - dist * 75);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, close - 20].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, 'OPTIDX', 'NIFTY', 'XX', '2026-12-03', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, close - 20].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, '', 'NIFTY', '2026-12-03', '2026-12-03', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, '', 'NIFTY', '2026-12-03', '2026-12-03', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
@@ -42,7 +42,7 @@ async function main() {
   const zipBytes = await archive.generateAsync({ type: 'arraybuffer' });
   const zippedDay = await parseBhavcopy(zipBytes, 'BhavCopy_NSE_FO.zip', '2026-11-27');
   if (zippedDay.rowCount !== 35) throw new Error('official ZIP parsing row count mismatch');
-  const bizDateRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replace('TradDt|', 'BizDt|');
+  const bizDateRows = new TextDecoder().decode(synthDay('2026-11-27', 26000, 50)).replace('BizDt|', 'BizDt|');
   const bizDateDay = await parseBhavcopy(new TextEncoder().encode(bizDateRows).buffer, 'biz-date.CSV', '2026-11-27');
   if (bizDateDay.rowCount !== 35) throw new Error('BizDt-only date header was not accepted');
 
