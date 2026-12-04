@@ -61,11 +61,12 @@ for (const r of res.rows) {
   console.log(`${r.chosen ? '*' : ' '} ${r.name}: train ${(r.trainAcc * 100).toFixed(1)} val ${(r.valAcc * 100).toFixed(1)} test ${(r.testAcc * 100).toFixed(1)} score ${r.score.toFixed(3)}`);
 }
 console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
-const stored = loadStoredModel();
+const stored = loadStoredModel('NIFTY');
+if (loadStoredModel('BANKNIFTY') !== null) throw new Error('NIFTY model leaked into BANKNIFTY');
 if (!stored) throw new Error('model not persisted');
 if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch');
 if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent holdout sample');
-if (stored.version !== 2 || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline) throw new Error('persisted model validation metadata mismatch');
+if (stored.version !== 3 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.baseline !== res.baseline) throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
 console.log('persisted model OK:', stored.name, 'samples', stored.nSamples);
