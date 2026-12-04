@@ -4,7 +4,7 @@
 import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
 import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates } from './levels';
-import { fetchViaProxies, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { fetchOfficialBhavcopy, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel, scoreCandidate } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -33,28 +33,18 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
       }
     }
   }
-  const urls = foBhavcopyUrls(dateISO);
-  let outcome: FetchOutcome | null = null;
-  let sourceUrl = urls[0];
-  let lastError = 'all official URL variants failed';
-  for (const url of urls) {
-    const validationName = reportFileName(dateISO, true);
-    const attempt = await fetchViaProxies(url, async (bytes) => { await parseBhavcopy(bytes, validationName, dateISO); });
-    if (attempt.ok && attempt.bytes) {
-      outcome = attempt;
-      sourceUrl = url;
-      break;
-    }
-    lastError = attempt.error ?? lastError;
-  }
+  const validationName = reportFileName(dateISO, true);
+  const attempt = await fetchOfficialBhavcopy(dateISO, async (bytes) => {
+    await parseBhavcopy(bytes, validationName, dateISO);
+  });
+  const outcome: FetchOutcome | null = attempt.ok && attempt.bytes ? attempt : null;
   if (!outcome || !outcome.bytes) {
     throw new Error(
-      `Could not download the official NSE UDiFF bhavcopy for ${dateISO}. ` +
-      `The date passed the app's 2026 F&O trading-calendar check, so this error does not indicate a holiday. ` +
-      `The free CORS proxy requests failed before the NSE file could be checked. ` +
-      `Download the official NSE ZIP directly using the link in the app, then choose "Import downloaded NSE ZIP/CSV". ` +
-      `If the direct NSE download is unavailable too, retry later; do not substitute another date's file.`,
-
+      `Could not retrieve the official NSE UDiFF bhavcopy for ${dateISO}. ` +
+      `The date passed the app's 2026 F&O calendar check. ` +
+      `Download diagnostics: ${attempt.error || 'no valid ZIP received'}. ` +
+      `The app will not substitute another date or incomplete market data. ` +
+      `You can still download the official ZIP directly and import it locally.`,
     );
   }
   const name = reportFileName(dateISO, outcome.viaZip);
