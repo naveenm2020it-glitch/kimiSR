@@ -211,22 +211,29 @@ export async function runBacktest(
   const hasEdge = testIdx.length >= 60 && testDays.size >= 10 && winnerTestAcc > baseline + 0.05;
   const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
-  // Persist exactly the selected model that was evaluated; v2 invalidates models trained with leaked splits/features.
-  const winnerParams = fitted.find((f) => f.name === winnerName)!.params;
+  // After the untouched test evaluation, refit the selected architecture on all completed labelled sessions for future use.
+  ensureCurrent();
+  const finalScaler = fitScaler(ds.X);
+  const finalX = ds.X.map((x) => applyScaler(x, finalScaler));
+  const finalModel = instantiateByName(winnerName);
+  finalModel.fit(finalX, ds.y);
+  const latestTrainingSession = Math.max(...ds.rowSessionIndexes) + 1;
+  const trainedThrough = ds.sessionDates[latestTrainingSession];
+  if (!trainedThrough) throw new Error('The final model training date could not be verified.');
   const stored: StoredModel = {
     version: 4,
     symbol,
     name: winnerName,
-    params: winnerParams,
-    scaler,
+    params: finalModel.getParams(),
+    scaler: finalScaler,
     featureNames: [...FEATURE_NAMES],
-    trainAcc: ranked[0].trainAcc,
+    trainAcc: accuracy(finalModel, finalX, ds.y),
     testAcc: winnerTestAcc,
     baseline,
     hasEdge,
-    nSamples: Xtr.length,
+    nSamples: finalX.length,
     trainedAt: Date.now(),
-    trainedThrough: days.reduce((latest, day) => day.tradeDate > latest ? day.tradeDate : latest, days[0].tradeDate),
+    trainedThrough,
   };
   ensureCurrent();
   try {
