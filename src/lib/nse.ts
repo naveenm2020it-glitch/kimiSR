@@ -20,9 +20,15 @@ function parseISODate(dateISO: string): Date {
   return date;
 }
 
+/** The built-in official F&O holiday calendar currently covers 2026 only. */
+export function isNseFoCalendarCovered(dateISO: string): boolean {
+  return parseISODate(dateISO).getUTCFullYear() === 2026;
+}
+
 /** True only for dates known to be F&O trading sessions in the built-in 2026 calendar. */
 export function isNseFoTradingSessionDate(dateISO: string): boolean {
   const date = parseISODate(dateISO);
+  if (date.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${date.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   if (NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
   const day = date.getUTCDay();
   return (day !== 0 && day !== 6) || NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
@@ -117,6 +123,7 @@ export async function fetchViaProxies(url: string, validate?: (bytes: ArrayBuffe
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
   const d = parseISODate(fromISO);
+  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   const out: string[] = [];
   while (out.length < count) {
     const iso = d.toISOString().slice(0, 10);
@@ -129,6 +136,7 @@ export function recentWeekdays(fromISO: string, count: number): string[] {
 /** Next known F&O trading session (includes the 2026 Muhurat Sunday session). */
 export function nextWeekday(fromISO: string): string {
   const d = parseISODate(fromISO);
+  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   do { d.setUTCDate(d.getUTCDate() + 1); } while (!isNseFoTradingSessionDate(d.toISOString().slice(0, 10)));
   return d.toISOString().slice(0, 10);
 }
