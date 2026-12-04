@@ -35,15 +35,15 @@ function synthDay(dateISO, base) {
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
 
-const gapDates = ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-27', '2026-11-30', '2026-12-01'];
+const gapDates = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-30', '2026-11-02', '2026-11-03'];
 const gapDays = [];
 for (const dateISO of gapDates) {
   const base = 26000 + ((gapDays.length * 37) % 14) * 50;
   gapDays.push((await parseBhavcopy(synthDay(dateISO, base), `gap-${dateISO}.CSV`, dateISO)).day);
 }
-const gapDataset = buildDataset(gapDays, 'NIFTY', ['2026-11-26']);
-if (gapDataset.daysUsed.includes('2026-11-27')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
-if (!gapDataset.daysUsed.includes('2026-11-30')) throw new Error('backtest removed an unaffected session after the missing weekday');
+const gapDataset = buildDataset(gapDays, 'NIFTY', ['2026-10-29']);
+if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
+if (!gapDataset.daysUsed.includes('2026-10-27') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
 
 const cache = new Map();
 const provider = async (dateISO) => {
