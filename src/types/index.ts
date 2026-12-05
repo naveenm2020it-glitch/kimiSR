@@ -115,6 +115,7 @@ export interface SelectedRankMetric {
   noTouch: number;
   gapThrough: number;
   invalid: number;
+  ambiguous: number;
   touchHoldRate: number | null;
   nearestTouched: number;
   nearestHoldProxy: number;
@@ -122,6 +123,7 @@ export interface SelectedRankMetric {
   nearestNoTouch: number;
   nearestGapThrough: number;
   nearestInvalid: number;
+  nearestAmbiguous: number;
   nearestTouchHoldRate: number | null;
   pairedTouched: number;
   pairedSelectedHoldProxy: number;
