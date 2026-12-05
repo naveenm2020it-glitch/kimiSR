@@ -123,7 +123,12 @@ export interface SelectedRankMetric {
   nearestGapThrough: number;
   nearestInvalid: number;
   nearestTouchHoldRate: number | null;
-  deltaTouchHoldRate: number | null;
+  pairedTouched: number;
+  pairedSelectedHoldProxy: number;
+  pairedNearestHoldProxy: number;
+  pairedSelectedHoldRate: number | null;
+  pairedNearestHoldRate: number | null;
+  pairedDeltaTouchHoldRate: number | null;
 }
 
 export interface BacktestResult {
