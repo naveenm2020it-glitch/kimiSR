@@ -337,8 +337,8 @@ async function main() {
   const ds = buildDataset([d1.day, d2.day, d3.day], 'NIFTY');
   const noPreviousFuturesDay = { ...d1.day, contracts: d1.day.contracts.filter((c) => c.type !== 'FUT') };
   const noPreviousFuturesDs = buildDataset([noPreviousFuturesDay, d2.day, d3.day], 'NIFTY');
-  if (!noPreviousFuturesDs.excludedSessions.some((item) => item.reason.includes('previous-session OHLC'))) {
-    throw new Error('backtest did not record missing previous-session futures range as an explicit exclusion');
+  if (noPreviousFuturesDs.excludedSessions.some((item) => item.reason.includes('previous-session OHLC'))) {
+    throw new Error('backtest excluded a session that live analysis can still publish without previous-day futures-range candidates');
   }
   const partialDs = buildDataset([d1.day, partialUnderlyingDay, d3.day], 'NIFTY');
   if (!partialDs.excludedSessions.some((item) => item.reason.includes('Incomplete UDiFF underlying-price coverage'))) {
