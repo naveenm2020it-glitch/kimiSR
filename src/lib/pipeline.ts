@@ -1,7 +1,7 @@
 // High-level orchestration: fetch (cache-first) -> parse -> snapshot ->
 // candidates -> model scoring -> final levels -> persisted report.
 
-import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StoredModel, StrikeData } from '@/types';
+import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
 import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, rankCandidatesByProximity, selectNearestCandidates, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
@@ -170,7 +170,6 @@ export async function analyze(
   const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
   // Keep ML out of production scoring until the backtest evaluates those exact selected levels.
-  const model: StoredModel | null = null;
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) {
     const features = extractFeatures(c, snap, cands);
@@ -180,7 +179,7 @@ export async function analyze(
 
   const scored: ScoredLevel[] = cands.map((c) => {
     const f = feats.get(c)!;
-    const score = model ? scoreCandidate(model, f) : heuristicScore(f);
+    const score = heuristicScore(f);
     return { ...c, score, rank: 0, reasons: reasonFor(c, score) };
   });
 
@@ -210,8 +209,8 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: model?.name ?? (storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model expiry differs; ML disabled pending selected-rank validation)' : storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)'),
-    modelTestAccuracy: model?.testAcc ?? null,
+    modelName: storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model expiry differs; ML disabled pending selected-rank validation)' : storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)',
+    modelTestAccuracy: null,
     snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
