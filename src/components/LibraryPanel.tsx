@@ -212,8 +212,8 @@ export function LibraryPanel(p: Props) {
                   <tbody>{p.btResult.rankStats.map((r) => (
                     <tr key={r.rank} className="border-b border-border/50">
                       <td className="py-1 font-medium">{r.rank}</td>
-                      <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.touched}/{r.selectedSessions} · NT {r.noTouch} · GT {r.gapThrough}</div></td>
-                      <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.nearestTouched}/{r.selectedSessions} · NT {r.nearestNoTouch} · GT {r.nearestGapThrough}</div></td>
+                      <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.touched}/{r.selectedSessions} · NT {r.noTouch} · GT {r.gapThrough} · AMB {r.ambiguous}</div></td>
+                      <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.nearestTouched}/{r.selectedSessions} · NT {r.nearestNoTouch} · GT {r.nearestGapThrough} · AMB {r.nearestAmbiguous}</div></td>
                       <td className="py-1 text-right tnum">{r.pairedDeltaTouchHoldRate === null ? 'n/a' : `${r.pairedDeltaTouchHoldRate > 0 ? '+' : ''}${(r.pairedDeltaTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedTouched}</div></td>
                     </tr>
                   ))}</tbody>
