@@ -240,6 +240,31 @@ export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceCl
     .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
 }
 
+/** Exact production heuristic selection, shared by live analysis and rank-level backtesting. */
+export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
+  const scored = candidates.map((candidate) => {
+    const features = extractFeatures(candidate, snap, candidates);
+    if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${candidate.side} at ${candidate.level}.`);
+    const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
+    const score = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    if (!Number.isFinite(score)) throw new Error(`Candidate score is non-computable for ${candidate.side} at ${candidate.level}.`);
+    return { ...candidate, score, rank: 0, reasons: [] };
+  });
+  const minSep = snap.close * 0.0012;
+  const pick = (pool: ScoredLevel[], byScore: boolean) => {
+    const chosen: ScoredLevel[] = [];
+    const sorted = pool.slice().sort((a, b) => byScore ? b.score - a.score : Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close));
+    for (const candidate of sorted) {
+      if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
+      if (chosen.length === 2) break;
+    }
+    return rankCandidatesByProximity(chosen, snap.close);
+  };
+  const selected = [...pick(scored.filter((item) => item.side === 'S'), true), ...pick(scored.filter((item) => item.side === 'R'), true)];
+  const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
+  return { scored, selected, nearest };
+}
+
 export const FEATURE_NAMES = [
   'distance from close (%)',
   'OI at strike (share of side max)',
