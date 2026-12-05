@@ -1,12 +1,12 @@
 // Autonomous backtesting with purged chronological train/validation/test splits.
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
-import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
+import type { BacktestResult, DayData, ModelComparisonRow, SelectedRankMetric, StoredModel } from '@/types';
+import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, selectPublishedLevels, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
-const MODEL_KEY_PREFIX = 'nsr.chosenModel.v11';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v12';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
@@ -21,6 +21,36 @@ export interface BacktestProgress {
   message: string;
 }
 
+type RankKey = SelectedRankMetric['rank'];
+type MutableRankCounts = { selectedSessions: number; touched: number; holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; invalid: number };
+type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts };
+const rankKeys: RankKey[] = ['S1', 'S2', 'R1', 'R2'];
+const emptyRankCounts = (): MutableRankCounts => ({ selectedSessions: 0, touched: 0, holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 });
+function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof classifyCandidateOutcome>): void {
+  counts.selectedSessions++;
+  if (outcome === 'TOUCH_CLOSE_HOLD_PROXY') { counts.touched++; counts.holdProxy++; }
+  else if (outcome === 'TOUCH_CLOSE_BREAK_PROXY') { counts.touched++; counts.breakProxy++; }
+  else if (outcome === 'NO_TOUCH') counts.noTouch++;
+  else if (outcome === 'GAP_THROUGH') counts.gapThrough++;
+  else counts.invalid++;
+}
+function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
+  return metrics.map(({ rank, selected, nearest }) => {
+    const touchHoldRate = selected.touched ? selected.holdProxy / selected.touched : null;
+    const nearestTouchHoldRate = nearest.touched ? nearest.holdProxy / nearest.touched : null;
+    return {
+      rank, selectedSessions: selected.selectedSessions, touched: selected.touched,
+      holdProxy: selected.holdProxy, breakProxy: selected.breakProxy, noTouch: selected.noTouch,
+      gapThrough: selected.gapThrough, invalid: selected.invalid, touchHoldRate,
+      nearestTouched: nearest.touched, nearestHoldProxy: nearest.holdProxy,
+      nearestBreakProxy: nearest.breakProxy, nearestNoTouch: nearest.noTouch,
+      nearestGapThrough: nearest.gapThrough, nearestInvalid: nearest.invalid,
+      nearestTouchHoldRate,
+      deltaTouchHoldRate: touchHoldRate !== null && nearestTouchHoldRate !== null ? touchHoldRate - nearestTouchHoldRate : null,
+    };
+  });
+}
+
 interface Dataset {
   X: number[][];
   y: number[];
@@ -31,6 +61,7 @@ interface Dataset {
   nDays: number;
   excludedSessions: { date: string; reason: string }[];
   outcomeCounts: { holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; invalid: number };
+  rankStats: SelectedRankMetric[];
 }
 
 /** Detect any missing scheduled session between two downloaded sessions. */
@@ -65,6 +96,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const daysUsed: string[] = [];
   const excludedSessions: { date: string; reason: string }[] = [];
   const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 };
+  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts() }));
   if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
   if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
   for (let i = 1; i < sorted.length - 1; i++) {
@@ -114,6 +146,20 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis requires at least two distinct support and two distinct resistance candidates; this session was excluded to keep backtest eligibility aligned.' });
       continue;
     }
+    const publication = selectPublishedLevels(snap, cands);
+    if (publication.selected.length !== 4 || publication.nearest.length !== 4) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish two separated levels on each side after scoring; this session is excluded from selected-rank backtesting.' });
+      continue;
+    }
+    const selectedByRank = new Map(publication.selected.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
+    const nearestByRank = new Map(publication.nearest.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
+    for (const metric of rankMetrics) {
+      const selectedCandidate = selectedByRank.get(metric.rank);
+      const nearestCandidate = nearestByRank.get(metric.rank);
+      if (!selectedCandidate || !nearestCandidate) throw new Error(`Selected-rank backtest is missing ${metric.rank} for ${day.tradeDate}.`);
+      recordRankOutcome(metric.selected, classifyCandidateOutcome(selectedCandidate, snap.nextFut));
+      recordRankOutcome(metric.nearest, classifyCandidateOutcome(nearestCandidate, snap.nextFut));
+    }
     const sessionRows: { features: number[]; label: number }[] = [];
     let invalidFeature = false;
     for (const c of cands) {
@@ -136,7 +182,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       continue;
     }
     if (!sessionRows.length) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'No candidates were touched by the next-session range; no-touch and gap-through outcomes were excluded from the binary touch-response model.' });
+      excludedSessions.push({ date: day.tradeDate, reason: 'No candidate was touched by the next-session range; excluded from binary model rows, but included in selected-rank outcome statistics.' });
       continue;
     }
     daysUsed.push(day.tradeDate);
@@ -147,7 +193,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       rowSessionIndexes.push(i);
     }
   }
-  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length, excludedSessions, outcomeCounts };
+  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length, excludedSessions, outcomeCounts, rankStats: finishRankMetrics(rankMetrics) };
 }
 
 /**
@@ -219,8 +265,16 @@ export async function runBacktest(
   ensureCurrent();
   onProgress({ phase: 'training', done: 0, total: 1, message: 'Building labelled dataset…' });
   const ds = buildDataset(days, symbol);
+  const rankSessions = ds.rankStats[0]?.selectedSessions ?? 0;
+  const rankOnlyResult = (note: string): BacktestResult => ({
+    rankStats: ds.rankStats, modelEvaluationNote: note,
+    nSamples: ds.X.length, nDays: rankSessions, eligibleSessions: rankSessions,
+    excludedSessions: ds.excludedSessions, validationBaseline: null, testBaseline: null,
+    rows: [], chosenModel: null, chosenTestAcc: null, hasEdge: false,
+    finishedAt: Date.now(), daysUsed: ds.daysUsed,
+  });
   if (ds.X.length < 40) {
-    throw new Error(`Dataset too small (${ds.X.length} touched-level samples). Outcomes excluded from binary training: no-touch ${ds.outcomeCounts.noTouch}, gap-through ${ds.outcomeCounts.gapThrough}, invalid ${ds.outcomeCounts.invalid}. Try a longer window.`);
+    return rankOnlyResult(`ML model evaluation skipped: only ${ds.X.length} touched-candidate samples remain after excluding no-touch/gap-through outcomes. Selected-rank outcomes are still reported independently.`);
   }
 
   const split = createChronologicalSessionSplit(ds.sessionDates.length);
@@ -238,7 +292,7 @@ export async function runBacktest(
   const valDays = datesForRows(valIdx);
   const testDays = datesForRows(testIdx);
   if (trainDays.size < 5 || valDays.size < 3 || testDays.size < 3) {
-    throw new Error(`Not enough independent sessions after purging temporal boundaries (train ${trainDays.size}, validation ${valDays.size}, test ${testDays.size}). Try a longer window.`);
+    return rankOnlyResult(`ML model evaluation skipped: not enough independent labelled sessions after purging temporal boundaries (train ${trainDays.size}, validation ${valDays.size}, test ${testDays.size}). Selected-rank outcomes are still reported.`);
   }
   const rows = (idx: number[]) => idx.map((i) => ds.X[i]);
   const labels = (idx: number[]) => idx.map((i) => ds.y[i]);
@@ -246,7 +300,7 @@ export async function runBacktest(
   const XvaRaw = rows(valIdx), yva = labels(valIdx);
   const XteRaw = rows(testIdx), yte = labels(testIdx);
   if (XtrRaw.length < 20 || XvaRaw.length < 5 || XteRaw.length < 5) {
-    throw new Error('Train, validation or test partition is too small. Increase the history window.');
+    return rankOnlyResult('ML model evaluation skipped: train, validation or holdout partition has too few labelled candidates. Selected-rank outcomes are still reported.');
   }
 
   // Fit scaling on training rows only. Validation/test data never influences feature scaling.
@@ -277,7 +331,8 @@ export async function runBacktest(
   // Keep the holdout test untouched: activation is decided from validation data only.
   // This is a proxy-label ranking gate, not evidence of trading profitability.
   const winnerValAcc = ranked[0].valAcc;
-  const hasEdge = valIdx.length >= 60 && valDays.size >= 10 && winnerValAcc > validationBaseline + 0.05;
+  // Candidate-level labels are not rank-level validation; ML activation stays blocked.
+  const hasEdge = false;
   const finalRows = rowsOut.map((r) => ({ ...r, chosen: r.name === winnerName }));
 
   // After the untouched test evaluation, refit the selected architecture on all completed labelled sessions for future use.
@@ -290,7 +345,7 @@ export async function runBacktest(
   const trainedThrough = ds.sessionDates[latestTrainingSession];
   if (!trainedThrough) throw new Error('The final model training date could not be verified.');
   const stored: StoredModel = {
-    version: 11,
+    version: 12,
     symbol,
     name: winnerName,
     params: finalModel.getParams(),
@@ -318,6 +373,8 @@ export async function runBacktest(
   }
 
   return {
+    rankStats: ds.rankStats,
+    modelEvaluationNote: 'Candidate-level model metrics are informational only. ML remains disabled until selected-rank validation passes its own predeclared gate.',
     nSamples: trainIdx.length + valIdx.length + testIdx.length,
     nDays: trainDays.size + valDays.size + testDays.size,
     eligibleSessions: ds.nDays,
@@ -360,7 +417,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     const validTrainedDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) && Number.isFinite(trainedDate.getTime()) && trainedDate.toISOString().slice(0, 10) === parsed.trainedThrough;
     const validTargetDate = !asOfDate || (/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && targetDate !== null && Number.isFinite(targetDate.getTime()) && targetDate.toISOString().slice(0, 10) === asOfDate);
     const modelAgeDays = targetDate && validTrainedDate ? (targetDate.getTime() - trainedDate.getTime()) / 86400000 : null;
-    if (parsed.version !== 11 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
+    if (parsed.version !== 12 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
       (modelAgeDays !== null && (modelAgeDays < 0 || modelAgeDays > 7)) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
       typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.validationBaseline) || parsed.validationBaseline < 0 || parsed.validationBaseline > 1 ||
@@ -370,7 +427,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
       !Number.isInteger(parsed.validationSessions) || parsed.validationSessions < 0 ||
       !Number.isInteger(parsed.testSamples) || parsed.testSamples < 0 ||
       !Number.isInteger(parsed.testSessions) || parsed.testSessions < 0 ||
-      parsed.hasEdge !== (parsed.validationSamples >= 60 && parsed.validationSessions >= 10 && parsed.validationAcc > parsed.validationBaseline + 0.05) ||
+      parsed.hasEdge !== false ||
       !Number.isFinite(parsed.trainAcc) || parsed.trainAcc < 0 || parsed.trainAcc > 1 ||
       !Number.isFinite(parsed.testAcc) || parsed.testAcc < 0 || parsed.testAcc > 1 ||
       !Number.isFinite(parsed.nSamples) || parsed.nSamples < 1 || !Number.isFinite(parsed.trainedAt) || parsed.trainedAt <= 0) return null;
@@ -390,6 +447,8 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
 
 export function clearStoredModel(symbol: string): void {
   localStorage.removeItem(modelKey(symbol));
+  localStorage.removeItem(`nsr.chosenModel.v11.${symbol}`);
+  localStorage.removeItem(`nsr.chosenModel.v10.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v8.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v7.${symbol}`);
   localStorage.removeItem(`nsr.chosenModel.v6.${symbol}`);
