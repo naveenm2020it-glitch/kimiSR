@@ -181,8 +181,8 @@ export default function App() {
       setBtResult(result);
       setBtProgress(100);
       setModel(loadStoredModel(runSymbol, end));
-      toast.success(`Backtest complete — selected candidate: ${result.chosenModel}`, {
-        description: `Validation ${((result.rows.find((r) => r.chosen)?.valAcc ?? 0) * 100).toFixed(1)}% · holdout test ${(result.chosenTestAcc * 100).toFixed(1)}% · validation baseline ${(result.validationBaseline * 100).toFixed(1)}% · holdout baseline ${(result.testBaseline * 100).toFixed(1)}%. ${result.hasEdge ? 'Validation gate passed.' : 'Heuristic ranking remains active.'}`,
+      toast.success('Backtest complete — selected-rank results available', {
+        description: result.modelEvaluationNote ?? `Candidate-level model comparison completed; ML remains disabled pending independent S1/S2/R1/R2 validation.`,
       });
     } catch (e) {
       if (request === backtestRequestRef.current && symbolRef.current === runSymbol) setBtError(e instanceof Error ? e.message : String(e));

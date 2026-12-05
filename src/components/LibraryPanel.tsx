@@ -150,12 +150,12 @@ export function LibraryPanel(p: Props) {
               {p.model.nSamples} final-fit samples · validation {(p.model.validationAcc * 100).toFixed(1)}% ({p.model.validationSamples} candidates / {p.model.validationSessions} sessions) · holdout test {(p.model.testAcc * 100).toFixed(1)}% ({p.model.testSamples} candidates / {p.model.testSessions} sessions) · validation baseline {(p.model.validationBaseline * 100).toFixed(1)}% · holdout baseline {(p.model.testBaseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
-            <p className="text-[10px] text-muted-foreground">Holdout accuracy is measured before the final refit. After evaluation, the selected model is refit on all completed labelled history. Proxy-label accuracy does not establish trading profitability.</p>
-            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">{p.model.validationSamples < 60 || p.model.validationSessions < 10 ? `Insufficient validation coverage: ${p.model.validationSamples} candidates across ${p.model.validationSessions} sessions; at least 60 candidates across 10 sessions are required.` : `Validation accuracy did not exceed the out-of-sample majority baseline by more than 5 percentage points.`} Reports continue to use heuristic ranking.</p>}
+            <p className="text-[10px] text-muted-foreground">These are candidate-level proxy-label metrics only. They do not validate S1/S2/R1/R2 and cannot activate ML. Production remains on heuristic ranking until selected-rank testing passes.</p>
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">Candidate-level validation cannot activate ML. Production continues using heuristic ranking until independent S1/S2/R1/R2 backtesting demonstrates an out-of-sample edge over the nearest-level baseline.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. The model is activated only when validation results clear a minimum sample/session gate and beat a training-majority baseline evaluated on validation candidates by a margin. The separate holdout test is reported but does not control activation. Proxy-label accuracy does not establish trading profitability.
+            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. Candidate-level model comparison is informational only. ML remains disabled until independent S1/S2/R1/R2 backtesting demonstrates an out-of-sample edge over a nearest-level baseline. Daily OHLC proxy labels do not prove intraday rejection or seller identity.
           </p>
         )}
 
@@ -190,7 +190,7 @@ export function LibraryPanel(p: Props) {
           {p.btResult && (
             <div className="space-y-2">
               <div className="text-[11px] text-muted-foreground tnum">
-                {p.btResult.nDays} evaluated sessions · {p.btResult.eligibleSessions} labelable sessions · {p.btResult.nSamples} candidate-levels · validation baseline {(p.btResult.validationBaseline * 100).toFixed(1)}% · holdout baseline {(p.btResult.testBaseline * 100).toFixed(1)}%
+                {p.btResult.rankStats[0]?.selectedSessions ?? 0} sessions with all four ranks · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
               </div>
               {p.btResult.excludedSessions.length > 0 && (
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2 space-y-1">
@@ -204,6 +204,23 @@ export function LibraryPanel(p: Props) {
                   </ul>
                 </div>
               )}
+              <div className="rounded-md border border-border p-2 space-y-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wide">Published rank vs nearest-level baseline</p>
+                <p className="text-[10px] text-muted-foreground">Hold rates are close-side proxies among touched sessions. Paired difference compares only dates where both levels were touched. No-touch, gap-through and exact-close ambiguity are separate outcomes. Labels use basis-adjusted futures daily OHLC, not official index intraday OHLC; they cannot prove touch order or seller identity.</p>
+                <table className="w-full text-[10px]">
+                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked hold %</th><th className="py-1 text-right">Nearest hold %</th><th className="py-1 text-right">Paired diff</th></tr></thead>
+                  <tbody>{p.btResult.rankStats.map((r) => (
+                    <tr key={r.rank} className="border-b border-border/50">
+                      <td className="py-1 font-medium">{r.rank}</td>
+                      <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.touched}/{r.selectedSessions} · H {r.holdProxy} · B {r.breakProxy}<br />NT {r.noTouch} · GT {r.gapThrough} · AMB {r.ambiguous} · INV {r.invalid}</div></td>
+                      <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.nearestTouched}/{r.selectedSessions} · H {r.nearestHoldProxy} · B {r.nearestBreakProxy}<br />NT {r.nearestNoTouch} · GT {r.nearestGapThrough} · AMB {r.nearestAmbiguous} · INV {r.nearestInvalid}</div></td>
+                      <td className="py-1 text-right tnum">{r.pairedDeltaTouchHoldRate === null ? 'n/a' : `${r.pairedDeltaTouchHoldRate > 0 ? '+' : ''}${(r.pairedDeltaTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedTouched}</div></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                
+              </div>
+              {p.btResult.modelEvaluationNote && <p className="text-[10px] text-muted-foreground">{p.btResult.modelEvaluationNote}</p>}
               <table className="w-full text-[11px]">
                 <thead>
                   <tr className="text-left text-muted-foreground border-b border-border">
@@ -226,7 +243,8 @@ export function LibraryPanel(p: Props) {
                   ))}
                 </tbody>
               </table>
-              {!p.btResult.hasEdge && (
+              {p.btResult.rows.length === 0 && <p className="text-[10px] text-muted-foreground">Model comparison was not run; selected-rank outcomes above are still valid for the available sessions.</p>}
+              {!p.btResult.hasEdge && p.btResult.rows.length > 0 && (
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
                   Note: no candidate model cleared the validation-based activation gate. The untouched test window is reported separately and does not decide activation. Reports continue using heuristic ranking.
                 </p>

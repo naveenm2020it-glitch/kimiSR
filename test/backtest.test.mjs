@@ -13,6 +13,10 @@ if (classifyCandidateOutcome(supportProbe, ohlc(95, 98, 90, 96)) !== 'GAP_THROUG
 if (classifyCandidateOutcome(resistanceProbe, ohlc(98, 101, 95, 97)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(resistanceProbe, ohlc(98, 101, 95, 97)) !== 1) throw new Error('resistance touch-and-hold proxy was misclassified');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 105, 97, 103)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(resistanceProbe, ohlc(99, 105, 97, 103)) !== 0) throw new Error('resistance touch-and-break proxy was misclassified');
 if (classifyCandidateOutcome(supportProbe, ohlc(100, 99, 101, 100)) !== 'INVALID_DATA') throw new Error('invalid OHLC was accepted by the outcome classifier');
+if (classifyCandidateOutcome(supportProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(supportProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('support close exactly at its level was incorrectly counted as a hold');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(resistanceProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('resistance close exactly at its level was incorrectly counted as a hold');
+if (classifyCandidateOutcome(supportProbe, ohlc(99, 102, 98, 100.01)) !== 'TOUCH_CLOSE_HOLD_PROXY') throw new Error('a close one paisa above support was incorrectly treated as exact-level ambiguity');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100.01)) !== 'TOUCH_CLOSE_BREAK_PROXY') throw new Error('a close one paisa above resistance was incorrectly treated as exact-level ambiguity');
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
@@ -154,6 +158,13 @@ for (const r of res.rows) {
   console.log(`${r.chosen ? '*' : ' '} ${r.name}: train ${(r.trainAcc * 100).toFixed(1)} val ${(r.valAcc * 100).toFixed(1)} test ${(r.testAcc * 100).toFixed(1)} score ${r.score.toFixed(3)}`);
 }
 console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
+if (res.rankStats.length !== 4 || res.rankStats.some((metric) => metric.selectedSessions < 1)) throw new Error('backtest did not independently evaluate all four published ranks');
+if (res.rankStats.some((metric) => metric.touched !== metric.holdProxy + metric.breakProxy || metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.ambiguous + metric.invalid)) throw new Error('selected-rank outcome counts do not reconcile');
+if (res.rankStats.some((metric) => metric.pairedTouched > Math.min(metric.touched, metric.nearestTouched) || metric.pairedSelectedHoldProxy > metric.pairedTouched || metric.pairedNearestHoldProxy > metric.pairedTouched)) throw new Error('paired comparison includes dates where one of the two levels was not touched');
+if (res.rankStats.some((metric) => metric.pairedDeltaTouchHoldRate !== null && Math.abs(metric.pairedDeltaTouchHoldRate - ((metric.pairedSelectedHoldProxy - metric.pairedNearestHoldProxy) / metric.pairedTouched)) > 1e-12)) throw new Error('paired rank difference was not calculated on the same touched sessions');
+if (res.hasEdge) throw new Error('candidate-level model metrics must never activate ML before selected-rank validation');
+if (!res.modelEvaluationNote?.includes('Candidate-level model metrics are informational only')) throw new Error('backtest did not disclose that candidate-level model scores cannot activate ML');
+
 const stored = loadStoredModel('NIFTY');
 if (loadStoredModel('BANKNIFTY') !== null) throw new Error('NIFTY model leaked into BANKNIFTY');
 if (!stored) throw new Error('model not persisted');
@@ -165,10 +176,10 @@ if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch')
 if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
 if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
 if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent validation sample');
-if (stored.version !== 11 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.validationBaseline !== res.validationBaseline || stored.testBaseline !== res.testBaseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
+if (stored.version !== 12 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.validationBaseline !== res.validationBaseline || stored.testBaseline !== res.testBaseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
-const modelStorageKey = 'nsr.chosenModel.v11.NIFTY';
+const modelStorageKey = 'nsr.chosenModel.v12.NIFTY';
 const originalStoredModel = store.get(modelStorageKey);
 store.set(modelStorageKey, JSON.stringify({ ...stored, params: null }));
 if (loadStoredModel('NIFTY') !== null) throw new Error('null model parameters should be rejected');
@@ -182,7 +193,7 @@ store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-fea
 if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
 store.set(modelStorageKey, originalStoredModel);
 if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
-const oldModelKey = 'nsr.chosenModel.v10.NIFTY';
+const oldModelKey = 'nsr.chosenModel.v11.NIFTY';
 store.set(oldModelKey, JSON.stringify({ ...stored, version: 8 }));
 store.delete(modelStorageKey);
 if (loadStoredModel('NIFTY') !== null) throw new Error('obsolete v6 model was accepted under the new schema');

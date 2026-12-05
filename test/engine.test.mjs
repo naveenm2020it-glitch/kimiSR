@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -272,10 +272,33 @@ async function main() {
     throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
   }
 
-  const cands = generateCandidates(snap);
+  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
+  const published = selectPublishedLevels(snap, cands);
+  if (published.selected.length !== 4 || published.nearest.length !== 4) throw new Error('shared production selector did not return exactly S1/S2/R1/R2 and nearest-level baselines');
+  for (const side of ['S', 'R']) {
+    const picked = published.selected.filter((candidate) => candidate.side === side);
+    const nearest = published.nearest.filter((candidate) => candidate.side === side);
+    if (picked[0].rank !== 1 || picked[1].rank !== 2 || nearest[0].rank !== 1 || nearest[1].rank !== 2) throw new Error(`rank ordering is invalid for ${side}`);
+    if (Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
+  }
+  if (published.scored.length !== cands.length || published.scored.some((candidate) => !Number.isFinite(candidate.score))) throw new Error('shared production selector returned missing or invalid scores');
   if (cands.length < 4) throw new Error('too few candidates');
   if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) throw new Error('missing sides');
+  const tiedSnap = { ...snap, strikes: snap.strikes.map((strike) => ({ ...strike,
+    peOi: strike.strike < snap.close ? 50000 : strike.peOi,
+    ceOi: strike.strike > snap.close ? 50000 : strike.ceOi,
+    peOiChg: strike.strike < snap.close ? 1000 : strike.peOiChg,
+    ceOiChg: strike.strike > snap.close ? 1000 : strike.ceOiChg,
+    peVol: strike.strike < snap.close ? 1000 : strike.peVol,
+    ceVol: strike.strike > snap.close ? 1000 : strike.ceVol,
+  })) };
+  const tiedForward = generateCandidates(tiedSnap);
+  const tiedReverse = generateCandidates({ ...tiedSnap, strikes: [...tiedSnap.strikes].reverse() });
+  if (JSON.stringify(tiedForward) !== JSON.stringify(tiedReverse)) throw new Error('candidate generation changed when equal OI/OI-change/volume rows arrived in a different order');
+  const reversePublished = selectPublishedLevels(snap, [...cands].reverse());
+  const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
+  if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
 
   const f = extractFeatures(cands[0], snap, cands);
   if (f.length !== 11 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
@@ -328,8 +351,8 @@ async function main() {
   const ds = buildDataset([d1.day, d2.day, d3.day], 'NIFTY');
   const noPreviousFuturesDay = { ...d1.day, contracts: d1.day.contracts.filter((c) => c.type !== 'FUT') };
   const noPreviousFuturesDs = buildDataset([noPreviousFuturesDay, d2.day, d3.day], 'NIFTY');
-  if (!noPreviousFuturesDs.excludedSessions.some((item) => item.reason.includes('previous-session OHLC'))) {
-    throw new Error('backtest did not record missing previous-session futures range as an explicit exclusion');
+  if (noPreviousFuturesDs.excludedSessions.some((item) => item.reason.includes('previous-session OHLC'))) {
+    throw new Error('backtest excluded a session that live analysis can still publish without previous-day futures-range candidates');
   }
   const partialDs = buildDataset([d1.day, partialUnderlyingDay, d3.day], 'NIFTY');
   if (!partialDs.excludedSessions.some((item) => item.reason.includes('Incomplete UDiFF underlying-price coverage'))) {
@@ -337,6 +360,8 @@ async function main() {
   }
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
+  if (ds.rankStats.length !== 4 || ds.rankStats.some((metric) => metric.selectedSessions < 1)) throw new Error('dataset builder did not calculate independent S1/S2/R1/R2 outcome statistics');
+  if (ds.rankStats.some((metric) => metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.invalid)) throw new Error('rank outcome counts do not reconcile to selected sessions');
   if (ds.X[0].length !== 11) throw new Error('feature width mismatch');
   if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
   if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');

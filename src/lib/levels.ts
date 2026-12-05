@@ -178,7 +178,7 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   const above = snap.strikes.filter((s) => s.strike > close * 1.001);
 
   if (below.length) {
-    const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi);
+    const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
     if (sortedPe.length) {
       push(sortedPe[0].strike, 'S', 'Put OI wall');
       const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
@@ -186,7 +186,7 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
     }
   }
   if (above.length) {
-    const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi);
+    const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
     if (sortedCe.length) {
       push(sortedCe[0].strike, 'R', 'Call OI wall');
       const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
@@ -197,12 +197,12 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   // Positive OI change means new positions were added; bhavcopy cannot identify the seller.
   const peAdditions = below.filter((s) => s.peOi > 0 && s.peOiChg > 0);
   const ceAdditions = above.filter((s) => s.ceOi > 0 && s.ceOiChg > 0);
-  if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg)[0].strike, 'S', 'Put OI addition');
-  if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg)[0].strike, 'R', 'Call OI addition');
+  if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'S', 'Put OI addition');
+  if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'R', 'Call OI addition');
 
   // Keep put and call volume separate; CE and PE activity are not interchangeable.
-  const putVolume = below.filter((s) => s.peVol > 0).sort((a, b) => b.peVol - a.peVol);
-  const callVolume = above.filter((s) => s.ceVol > 0).sort((a, b) => b.ceVol - a.ceVol);
+  const putVolume = below.filter((s) => s.peVol > 0).sort((a, b) => b.peVol - a.peVol || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
+  const callVolume = above.filter((s) => s.ceVol > 0).sort((a, b) => b.ceVol - a.ceVol || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
   if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
   if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
 
@@ -238,6 +238,32 @@ export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceCl
   return candidates.slice()
     .sort((a, b) => Math.abs(a.level - referenceClose) - Math.abs(b.level - referenceClose) || a.level - b.level)
     .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
+}
+
+/** Exact production heuristic selection, shared by live analysis and rank-level backtesting. */
+export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
+  const scored = candidates.map((candidate) => {
+    const features = extractFeatures(candidate, snap, candidates);
+    if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${candidate.side} at ${candidate.level}.`);
+    const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
+    const score = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    if (!Number.isFinite(score)) throw new Error(`Candidate score is non-computable for ${candidate.side} at ${candidate.level}.`);
+    return { ...candidate, score, rank: 0, reasons: [] };
+  });
+  const minSep = snap.close * 0.0012;
+  const pick = (pool: ScoredLevel[], byScore: boolean) => {
+    const chosen: ScoredLevel[] = [];
+    const compareDistance = (a: ScoredLevel, b: ScoredLevel) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level || a.source.localeCompare(b.source);
+    const sorted = pool.slice().sort((a, b) => (byScore ? b.score - a.score : 0) || compareDistance(a, b));
+    for (const candidate of sorted) {
+      if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
+      if (chosen.length === 2) break;
+    }
+    return rankCandidatesByProximity(chosen, snap.close);
+  };
+  const selected = [...pick(scored.filter((item) => item.side === 'S'), true), ...pick(scored.filter((item) => item.side === 'R'), true)];
+  const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
+  return { scored, selected, nearest };
 }
 
 export const FEATURE_NAMES = [
@@ -314,6 +340,7 @@ export type CandidateOutcome =
   | 'GAP_THROUGH'
   | 'TOUCH_CLOSE_HOLD_PROXY'
   | 'TOUCH_CLOSE_BREAK_PROXY'
+  | 'AMBIGUOUS_CLOSE_AT_LEVEL'
   | 'INVALID_DATA';
 
 /**
@@ -334,7 +361,8 @@ export function classifyCandidateOutcome(cand: Candidate, nextFut: FutData): Can
     return 'NO_TOUCH';
   }
 
-  const held = cand.side === 'S' ? nextFut.close >= cand.level : nextFut.close <= cand.level;
+  if (Math.abs(nextFut.close - cand.level) < 0.005) return 'AMBIGUOUS_CLOSE_AT_LEVEL';
+  const held = cand.side === 'S' ? nextFut.close > cand.level : nextFut.close < cand.level;
   return held ? 'TOUCH_CLOSE_HOLD_PROXY' : 'TOUCH_CLOSE_BREAK_PROXY';
 }
 

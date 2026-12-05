@@ -198,16 +198,15 @@ def main():
             page.locator("select").nth(2).select_option("30")
             page.get_by_role("button", name=re.compile("Run backtest")).click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
-            page.wait_for_function(
-                "() => document.body.innerText.includes('Dataset too small') || document.body.innerText.includes('Logistic regression')",
-                timeout=60000,
-            )
+            page.wait_for_selector("text=Published rank vs nearest-level baseline", timeout=60000)
+            for rank in ("S1", "S2", "R1", "R2"):
+                assert page.locator("tr").filter(has_text=rank).count() >= 1, f"missing selected-rank result: {rank}"
             if page.locator("td:has-text('Logistic regression')").count():
-                assert page.locator("text=SELECTED").count() >= 1 or page.locator("text=selected").count() >= 1, "no validation-selected model shown"
-                print("backtest finished with model comparison")
+                assert page.locator("text=selected").count() >= 1, "no validation-selected model shown"
+                print("backtest finished with published-rank metrics and candidate model comparison")
             else:
-                assert "Dataset too small" in page.locator("body").inner_text(), "backtest neither completed nor reported its insufficient-sample guard"
-                print("backtest safely rejected insufficient touched-level samples")
+                assert page.get_by_text("Model comparison was not run", exact=False).count() >= 1, "rank-only result did not explain why ML comparison was skipped"
+                print("backtest finished with rank-only results; ML sample gate correctly held")
             page.screenshot(path="/tmp/e2e_backtest.png")
 
             # Re-analyze so the latest heuristic report is stored
