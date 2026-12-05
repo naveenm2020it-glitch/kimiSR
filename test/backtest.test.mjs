@@ -1,6 +1,18 @@
 // Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import { runBacktest, loadStoredModel, createChronologicalSessionSplit, buildDataset, majorityClassBaseline } from '../src/lib/backtest';
+import { classifyCandidateOutcome, labelCandidate } from '../src/lib/levels';
+
+const supportProbe = { level: 100, side: 'S', source: 'outcome classifier test' };
+const resistanceProbe = { level: 100, side: 'R', source: 'outcome classifier test' };
+const ohlc = (open, high, low, close) => ({ open, high, low, close, prevClose: 100, volume: 1, oi: 1, oiChg: 0 });
+if (classifyCandidateOutcome(supportProbe, ohlc(102, 105, 99, 103)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(supportProbe, ohlc(102, 105, 99, 103)) !== 1) throw new Error('support touch-and-hold proxy was misclassified');
+if (classifyCandidateOutcome(supportProbe, ohlc(101, 103, 95, 97)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(supportProbe, ohlc(101, 103, 95, 97)) !== 0) throw new Error('support touch-and-break proxy was misclassified');
+if (classifyCandidateOutcome(supportProbe, ohlc(103, 108, 102, 105)) !== 'NO_TOUCH' || labelCandidate(supportProbe, ohlc(103, 108, 102, 105)) !== null) throw new Error('untouched support was incorrectly converted into a binary failure');
+if (classifyCandidateOutcome(supportProbe, ohlc(95, 98, 90, 96)) !== 'GAP_THROUGH' || labelCandidate(supportProbe, ohlc(95, 98, 90, 96)) !== null) throw new Error('gap-through support was incorrectly converted into a binary failure');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(98, 101, 95, 97)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(resistanceProbe, ohlc(98, 101, 95, 97)) !== 1) throw new Error('resistance touch-and-hold proxy was misclassified');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 105, 97, 103)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(resistanceProbe, ohlc(99, 105, 97, 103)) !== 0) throw new Error('resistance touch-and-break proxy was misclassified');
+if (classifyCandidateOutcome(supportProbe, ohlc(100, 99, 101, 100)) !== 'INVALID_DATA') throw new Error('invalid OHLC was accepted by the outcome classifier');
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
