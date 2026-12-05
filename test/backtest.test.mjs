@@ -22,7 +22,7 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-function synthDay(dateISO, base) {
+function synthDay(dateISO, base, broadRange = false) {
   const rows = [];
   rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|UndrlygPric');
   const close = base;
@@ -33,7 +33,9 @@ function synthDay(dateISO, base) {
   exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7));
   const expISO = exp.toISOString().slice(0, 10);
   const futureExpiry = '2026-12-31';
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', futureExpiry, '', '', close - 10, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
+  const futHigh = broadRange ? close + 600 : close + 35;
+  const futLow = broadRange ? close - 600 : close - 45;
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', futureExpiry, '', '', close - 10, futHigh, futLow, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(500, 150000 - dist * 260 + (k % 100 === 0 ? 40000 : 0));
@@ -89,7 +91,7 @@ const cache = new Map();
 const provider = async (dateISO) => {
   if (cache.has(dateISO)) return cache.get(dateISO);
   const base = 26000 + ((cache.size * 37) % 14) * 50;
-  const { day } = await parseBhavcopy(synthDay(dateISO, base), `fo${dateISO}.CSV`, dateISO);
+  const { day } = await parseBhavcopy(synthDay(dateISO, base, true), `fo${dateISO}.CSV`, dateISO);
   cache.set(dateISO, day);
   return day;
 };
