@@ -346,7 +346,7 @@ function validModelParams(name: string, value: unknown): boolean {
   if (name === 'Logistic regression') return isFiniteVector(value.w, FEATURE_NAMES.length) && typeof value.b === 'number' && Number.isFinite(value.b);
   if (name === 'Ridge regression') return isFiniteVector(value.w, FEATURE_NAMES.length) && typeof value.b === 'number' && Number.isFinite(value.b) && typeof value.t === 'number' && Number.isFinite(value.t);
   if (name === 'k-NN (k=7)') return Array.isArray(value.X) && value.X.length >= 7 && value.X.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && Array.isArray(value.y) && value.y.length === value.X.length && value.y.every((v) => v === 0 || v === 1);
-  if (name === 'Neural net (13-12-1)') return Array.isArray(value.W1) && value.W1.length === 12 && value.W1.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && isFiniteVector(value.b1, 12) && isFiniteVector(value.W2, 12) && typeof value.b2 === 'number' && Number.isFinite(value.b2);
+  if (name === 'Neural net (11-12-1)') return Array.isArray(value.W1) && value.W1.length === 12 && value.W1.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && isFiniteVector(value.b1, 12) && isFiniteVector(value.W2, 12) && typeof value.b2 === 'number' && Number.isFinite(value.b2);
   return false;
 }
 
