@@ -27,7 +27,7 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 
 ## Implemented on the audit branch
 
-- Added explicit next-session outcome classes: `NO_TOUCH`, `GAP_THROUGH`, `TOUCH_CLOSE_HOLD_PROXY`, `TOUCH_CLOSE_BREAK_PROXY`, and `INVALID_DATA`.
+- Added explicit next-session outcome classes: `NO_TOUCH`, `GAP_THROUGH`, `TOUCH_CLOSE_HOLD_PROXY`, `TOUCH_CLOSE_BREAK_PROXY`, `AMBIGUOUS_CLOSE_AT_LEVEL`, and `INVALID_DATA`.
 - Binary training labels now include only touched levels: hold proxy = 1, break proxy = 0. No-touch and gap-through observations are excluded instead of being counted as failures.
 - Added outcome counters to the dataset builder and explicit insufficient-sample diagnostics.
 - Bumped stored-model schema/key to v12 after outcome-label, feature and ML-activation changes; older models are rejected.
@@ -49,7 +49,7 @@ These are correctness safeguards and a more faithful test harness, not evidence 
 - Do not change weights simply to improve a small historical sample. That would risk overfitting.
 - Daily OHLC cannot prove intraday touch order or seller identity. Outcomes must be named as OHLC proxies, not confirmed rejections.
 - Keep PE-derived support evidence and CE-derived resistance evidence separate. A combined PCR/max-pain metric must not silently influence either side's score.
-- A level that is not touched is not automatically a failed level. Report NO_TOUCH separately.
+- A level that is not touched is not automatically a failed level. Report NO_TOUCH separately. A daily close exactly on the level is ambiguous, not a successful hold.
 - Evaluate S1, S2, R1 and R2 independently and compare them with a distance-matched nearest-level baseline.
 - Compare 5-, 10- and 20-session history windows as previously agreed; only choose recency weights after out-of-sample comparison.
 - Do not enable ML based on all-candidate accuracy when the live output is four selected levels.
@@ -59,7 +59,7 @@ These are correctness safeguards and a more faithful test harness, not evidence 
 1. Historical discovery uses the agreed multi-session window, with expiry continuity and CE/PE separation enforced.
 2. Candidate evidence and score components are visible and traceable; weak candidates are rejected rather than forced into the report.
 3. Backtest outcomes distinguish NO_TOUCH, gap-through, close-side hold proxy, close-side break proxy, inside-zone/ambiguous and missing data.
-4. S1/S2/R1/R2 metrics are calculated independently using the exact production selector, with per-session outcomes, no-touch/gap-through counts, paired touched-session comparisons and a nearest-level baseline.
+4. S1/S2/R1/R2 metrics are calculated independently using the exact production selector, with per-session outcomes, no-touch/gap-through/ambiguous counts, paired touched-session comparisons and a nearest-level baseline.
 5. 5/10/20-session alternatives are compared on chronological, non-leaking data; thresholds/weights are fixed before the final holdout.
 6. Synthetic unit tests, production build, lint, browser tests and real NSE ZIP validation pass.
 7. ML remains inactive until its validation is aligned with the actual selected-level output and clears the pre-agreed independent-session gate.
