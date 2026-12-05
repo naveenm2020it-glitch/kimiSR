@@ -119,7 +119,6 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest is concentrated at this strike');
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
-  if (cand.source.includes('Max pain')) reasons.push('Open-interest-weighted intrinsic payout estimate; not a price forecast');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
   return reasons;
 }
