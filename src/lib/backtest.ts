@@ -110,8 +110,8 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     const nearCandidates = generateCandidates(snap)
       .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
     const cands = selectNearestCandidates(snap, nearCandidates, MAX_CANDS_PER_SIDE);
-    if (cands.length < 3 || !cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Not enough valid support and resistance candidates to form a balanced training session.' });
+    if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis requires at least two distinct support and two distinct resistance candidates; this session was excluded to keep backtest eligibility aligned.' });
       continue;
     }
     const sessionRows: { features: number[]; label: number }[] = [];
