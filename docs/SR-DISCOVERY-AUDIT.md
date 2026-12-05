@@ -3,7 +3,7 @@
 Audit date: 5 December 2026  
 Repository: `naveenm2020it-glitch/kimiSR`  
 Audit base: `main` at `62502dcf804627ad75c838ce065ee8dc3452d891`  
-Working branch: `fix/sr-discovery-rank-validation`
+Working branch: `test/selected-rank-adversarial-backtest`
 
 ## Executive verdict
 
@@ -30,7 +30,7 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 - Added explicit next-session outcome classes: `NO_TOUCH`, `GAP_THROUGH`, `TOUCH_CLOSE_HOLD_PROXY`, `TOUCH_CLOSE_BREAK_PROXY`, and `INVALID_DATA`.
 - Binary training labels now include only touched levels: hold proxy = 1, break proxy = 0. No-touch and gap-through observations are excluded instead of being counted as failures.
 - Added outcome counters to the dataset builder and explicit insufficient-sample diagnostics.
-- Bumped stored-model schema/key to v10 for the label change, then v11 after removing combined PCR/max-pain features; older models are rejected.
+- Bumped stored-model schema/key to v12 after outcome-label, feature and ML-activation changes; older models are rejected.
 - Disabled ML scoring in the live pipeline until the backtest evaluates the exact published S1/S2/R1/R2 levels. The heuristic remains the live fallback; no heuristic weights were changed.
 - Removed combined PCR and max-pain distance from directional model features, and stopped turning max pain into a directional support/resistance candidate. Max pain remains a neutral snapshot statistic only.
 - Candidate deduplication now merges only exact same-price sources; nearby but distinct levels are retained rather than silently discarded.
@@ -66,4 +66,4 @@ These are correctness safeguards and a more faithful test harness, not evidence 
 
 ## Verification boundary
 
-The existing quality workflow passed on the latest main commit. That proves the current automated checks pass; it does not prove S/R accuracy. No real NSE multi-session backtest has yet been run as part of this audit, and no accuracy improvement is claimed.
+The existing quality workflow passed on the latest main commit. That proves the current automated checks pass; it does not prove S/R accuracy. No real NSE multi-session backtest has yet been run as part of this audit, and no accuracy improvement is claimed. The current backtest uses the nearest expiry; user-selected non-nearest expiry overrides are not yet replayed.
