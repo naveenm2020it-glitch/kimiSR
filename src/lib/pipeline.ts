@@ -289,7 +289,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '  Method: selected-expiry OI walls/additions, side-specific option volume,',
     '  and futures OHLC shifted to the underlying scale using closing basis.',
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
-    '  futures OHLC is not official index OHLC. Daily proxy labels
+    '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
