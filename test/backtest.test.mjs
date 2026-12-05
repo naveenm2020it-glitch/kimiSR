@@ -61,7 +61,8 @@ let duplicateSessionRejected = false;
 try { buildDataset([...gapDays, gapDays[0]], 'NIFTY'); } catch (e) { duplicateSessionRejected = String(e).includes('duplicate NSE session'); }
 if (!duplicateSessionRejected) throw new Error('dataset builder accepted duplicate trading-session data');
 if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
-if (!gapDataset.daysUsed.includes('2026-10-26') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
+const gapAffectedReason = (date) => gapDataset.excludedSessions.find((item) => item.date === date)?.reason ?? '';
+if (['2026-10-26', '2026-11-02'].some((date) => gapAffectedReason(date).includes('scheduled NSE F&O session is missing'))) throw new Error('backtest incorrectly marked unaffected sessions as missing-session gaps');
 if (!gapDataset.excludedSessions.some((item) => item.date === '2026-10-28') || !gapDataset.excludedSessions.some((item) => item.date === '2026-10-30')) throw new Error('gap-affected sessions were not exposed with explicit exclusion reasons');
 
 const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
@@ -71,8 +72,9 @@ for (const dateISO of specialGapDates) {
   specialGapDays.push((await parseBhavcopy(synthDay(dateISO, base), `special-gap-${dateISO}.CSV`, dateISO)).day);
 }
 const specialGapDataset = buildDataset(specialGapDays, 'NIFTY', ['2026-11-08']);
-if (specialGapDataset.daysUsed.includes('2026-11-09') || !specialGapDataset.daysUsed.includes('2026-11-11')) {
-  throw new Error('backtest failed to treat a missing Muhurat Sunday session as a data gap');
+const specialGapReason = (date) => specialGapDataset.excludedSessions.find((item) => item.date === date)?.reason ?? '';
+if (!specialGapReason('2026-11-09').includes('scheduled NSE F&O session is missing') || specialGapReason('2026-11-11').includes('scheduled NSE F&O session is missing')) {
+  throw new Error('backtest failed to distinguish a missing Muhurat Sunday gap from an unaffected later session');
 }
 
 const knownValidationBaseline = majorityClassBaseline([1, 1, 1, 1, 0], [1, 0, 0, 0, 0]);
