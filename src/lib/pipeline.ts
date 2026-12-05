@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, rankCandidatesByProximity, selectNearestCandidates, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
@@ -105,12 +105,6 @@ async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promi
   return null;
 }
 
-function heuristicScore(feats: number[]): number {
-  // pre-model fallback: blend proximity, OI dominance and OI share
-  const proximity = Math.max(0, 1 - Math.abs(feats[0]) / 1.5);
-  return 0.45 * feats[3] + 0.35 * feats[1] + 0.2 * proximity;
-}
-
 function reasonFor(cand: Candidate, score: number): string[] {
   const reasons: string[] = [`Source pattern: ${cand.source}`];
   if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
@@ -165,36 +159,19 @@ export async function analyze(
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
-  const nearestExpiry = allExpiries(main.day, symbol, tradeDateISO)[0];
-  const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
-  // Keep ML out of production scoring until the backtest evaluates those exact selected levels.
-  const feats = new Map<Candidate, number[]>();
-  for (const c of cands) {
-    const features = extractFeatures(c, snap, cands);
-    if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${c.side} at ${c.level}. The app will not assign a fallback score.`);
-    feats.set(c, features);
-  }
-
-  const scored: ScoredLevel[] = cands.map((c) => {
-    const f = feats.get(c)!;
-    const score = heuristicScore(f);
-    return { ...c, score, rank: 0, reasons: reasonFor(c, score) };
-  });
-
-  // pick top-2 per side, enforcing minimum separation
-  const minSep = snap.close * 0.0012;
-  const pick = (side: 'S' | 'R') => {
-    const sorted = scored.filter((s) => s.side === side).sort((a, b) => b.score - a.score);
-    const chosen: ScoredLevel[] = [];
-    for (const s of sorted) {
-      if (chosen.every((c) => Math.abs(c.level - s.level) >= minSep)) chosen.push(s);
-      if (chosen.length === 2) break;
-    }
-    return chosen;
-  };
-  const supports = rankCandidatesByProximity(pick('S'), snap.close);
-  const resistances = rankCandidatesByProximity(pick('R'), snap.close);
+  // Keep ML out of production scoring until selected-rank validation is implemented and passes.
+  const selection = selectPublishedLevels(snap, cands);
+  const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
+    ...candidate,
+    reasons: reasonFor(candidate, candidate.score),
+  }));
+  const selected = selection.selected.map((candidate) => ({
+    ...candidate,
+    reasons: reasonFor(candidate, candidate.score),
+  }));
+  const supports = selected.filter((candidate) => candidate.side === 'S');
+  const resistances = selected.filter((candidate) => candidate.side === 'R');
   if (supports.length < 2 || resistances.length < 2) {
     throw new Error('Could not find two distinct levels on each side of the close.');
   }
@@ -208,7 +185,7 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model expiry differs; ML disabled pending selected-rank validation)' : storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)',
+    modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)',
     modelTestAccuracy: null,
     snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
