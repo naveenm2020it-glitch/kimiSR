@@ -139,7 +139,7 @@ export interface BacktestResult {
   eligibleSessions: number;
   excludedSessions: { date: string; reason: string }[];
   validationBaseline: number | null; // training-majority classifier accuracy on validation labels
-  testBaseline: number; // same fixed classifier accuracy on holdout labels
+  testBaseline: number | null; // same fixed classifier accuracy on holdout labels
   rows: ModelComparisonRow[];
   chosenModel: string | null;
   chosenTestAcc: number | null;
