@@ -19,7 +19,7 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 | High | Backtest evaluates all candidate rows, not the four levels actually selected for output (S1/S2/R1/R2). | Candidate-level accuracy does not measure the quality of the levels users receive. ML activation is now disabled in the live pipeline until selected-rank validation is implemented. |
 | High | Backtest admits sessions with only one candidate on either side, while live analysis requires at least two per side. | Training/evaluation includes sessions the production pipeline would reject. |
 | High | No minimum score/evidence-quality threshold is applied before selecting the top two levels. | Weak candidates can be promoted merely because two candidates exist. |
-| High | PCR combines PE and CE OI and is included in both sides' feature vectors; max pain also combines CE/PE OI and can become a directional candidate. | This conflicts with the project's strict CE/PE separation rule unless explicitly treated as a separate neutral context signal. |
+| High | PCR combines PE and CE OI and was included in both sides' feature vectors; max pain also combines CE/PE OI and could become a directional candidate. | This conflicts with the project's strict CE/PE separation rule unless explicitly treated as a separate neutral context signal. |
 | Medium | Near-price deduplication drops a nearby candidate without merging its source evidence unless the prices are exactly equal. | A futures/range signal near an option strike can disappear from the evidence shown for that level. |
 | Medium | The fixed minimum separation is `0.12%` of the reference close, and the tests do not compare it against each instrument's actual strike interval. | A fixed distance may discard a valid nearby strike or retain a level that is too close, depending on the instrument and session. |
 | Medium | Existing tests verify rank-by-distance, but do not test the active heuristic weights, weak-level rejection, NO_TOUCH handling, or per-rank outcomes. | The most accuracy-sensitive logic is not protected by regression tests. |
@@ -30,8 +30,9 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 - Added explicit next-session outcome classes: `NO_TOUCH`, `GAP_THROUGH`, `TOUCH_CLOSE_HOLD_PROXY`, `TOUCH_CLOSE_BREAK_PROXY`, and `INVALID_DATA`.
 - Binary training labels now include only touched levels: hold proxy = 1, break proxy = 0. No-touch and gap-through observations are excluded instead of being counted as failures.
 - Added outcome counters to the dataset builder and explicit insufficient-sample diagnostics.
-- Bumped stored-model schema/key from v9 to v10 so models trained with the old label semantics are rejected.
+- Bumped stored-model schema/key to v10 for the label change, then v11 after removing combined PCR/max-pain features; older models are rejected.
 - Disabled ML scoring in the live pipeline until the backtest evaluates the exact published S1/S2/R1/R2 levels. The heuristic remains the live fallback; no heuristic weights were changed.
+- Removed combined PCR and max-pain distance from directional model features, and stopped turning max pain into a directional support/resistance candidate. Max pain remains a neutral snapshot statistic only.
 - Added synthetic regression cases for support and resistance touch/hold, touch/break, no-touch, gap-through and invalid OHLC.
 
 These are correctness safeguards, not evidence of improved prediction accuracy. CI execution and the broader ranking/history fixes remain outstanding.
