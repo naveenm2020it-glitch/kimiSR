@@ -15,6 +15,8 @@ if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 105, 97, 103)) !== 'TOUCH
 if (classifyCandidateOutcome(supportProbe, ohlc(100, 99, 101, 100)) !== 'INVALID_DATA') throw new Error('invalid OHLC was accepted by the outcome classifier');
 if (classifyCandidateOutcome(supportProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(supportProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('support close exactly at its level was incorrectly counted as a hold');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(resistanceProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('resistance close exactly at its level was incorrectly counted as a hold');
+if (classifyCandidateOutcome(supportProbe, ohlc(99, 102, 98, 100.01)) !== 'TOUCH_CLOSE_HOLD_PROXY') throw new Error('a close one paisa above support was incorrectly treated as exact-level ambiguity');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100.01)) !== 'TOUCH_CLOSE_BREAK_PROXY') throw new Error('a close one paisa above resistance was incorrectly treated as exact-level ambiguity');
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
