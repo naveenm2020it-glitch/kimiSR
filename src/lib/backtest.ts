@@ -35,9 +35,11 @@ function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof
   else counts.invalid++;
 }
 function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
-  return metrics.map(({ rank, selected, nearest }) => {
+  return metrics.map(({ rank, selected, nearest, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy }) => {
     const touchHoldRate = selected.touched ? selected.holdProxy / selected.touched : null;
     const nearestTouchHoldRate = nearest.touched ? nearest.holdProxy / nearest.touched : null;
+    const pairedSelectedHoldRate = pairedTouched ? pairedSelectedHoldProxy / pairedTouched : null;
+    const pairedNearestHoldRate = pairedTouched ? pairedNearestHoldProxy / pairedTouched : null;
     return {
       rank, selectedSessions: selected.selectedSessions, touched: selected.touched,
       holdProxy: selected.holdProxy, breakProxy: selected.breakProxy, noTouch: selected.noTouch,
@@ -45,13 +47,9 @@ function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
       nearestTouched: nearest.touched, nearestHoldProxy: nearest.holdProxy,
       nearestBreakProxy: nearest.breakProxy, nearestNoTouch: nearest.noTouch,
       nearestGapThrough: nearest.gapThrough, nearestInvalid: nearest.invalid,
-      nearestTouchHoldRate,
-      pairedTouched: metrics.find((metric) => metric.rank === rank)!.pairedTouched,
-      pairedSelectedHoldProxy: metrics.find((metric) => metric.rank === rank)!.pairedSelectedHoldProxy,
-      pairedNearestHoldProxy: metrics.find((metric) => metric.rank === rank)!.pairedNearestHoldProxy,
-      pairedSelectedHoldRate: metrics.find((metric) => metric.rank === rank)!.pairedTouched ? metrics.find((metric) => metric.rank === rank)!.pairedSelectedHoldProxy / metrics.find((metric) => metric.rank === rank)!.pairedTouched : null,
-      pairedNearestHoldRate: metrics.find((metric) => metric.rank === rank)!.pairedTouched ? metrics.find((metric) => metric.rank === rank)!.pairedNearestHoldProxy / metrics.find((metric) => metric.rank === rank)!.pairedTouched : null,
-      pairedDeltaTouchHoldRate: metrics.find((metric) => metric.rank === rank)!.pairedTouched ? (metrics.find((metric) => metric.rank === rank)!.pairedSelectedHoldProxy - metrics.find((metric) => metric.rank === rank)!.pairedNearestHoldProxy) / metrics.find((metric) => metric.rank === rank)!.pairedTouched : null,
+      nearestTouchHoldRate, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy,
+      pairedSelectedHoldRate, pairedNearestHoldRate,
+      pairedDeltaTouchHoldRate: pairedSelectedHoldRate !== null && pairedNearestHoldRate !== null ? pairedSelectedHoldRate - pairedNearestHoldRate : null,
     };
   });
 }
