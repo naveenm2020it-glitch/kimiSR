@@ -13,6 +13,8 @@ if (classifyCandidateOutcome(supportProbe, ohlc(95, 98, 90, 96)) !== 'GAP_THROUG
 if (classifyCandidateOutcome(resistanceProbe, ohlc(98, 101, 95, 97)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(resistanceProbe, ohlc(98, 101, 95, 97)) !== 1) throw new Error('resistance touch-and-hold proxy was misclassified');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 105, 97, 103)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(resistanceProbe, ohlc(99, 105, 97, 103)) !== 0) throw new Error('resistance touch-and-break proxy was misclassified');
 if (classifyCandidateOutcome(supportProbe, ohlc(100, 99, 101, 100)) !== 'INVALID_DATA') throw new Error('invalid OHLC was accepted by the outcome classifier');
+if (classifyCandidateOutcome(supportProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(supportProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('support close exactly at its level was incorrectly counted as a hold');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(resistanceProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('resistance close exactly at its level was incorrectly counted as a hold');
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
@@ -155,7 +157,7 @@ for (const r of res.rows) {
 }
 console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
 if (res.rankStats.length !== 4 || res.rankStats.some((metric) => metric.selectedSessions < 1)) throw new Error('backtest did not independently evaluate all four published ranks');
-if (res.rankStats.some((metric) => metric.touched !== metric.holdProxy + metric.breakProxy || metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.invalid)) throw new Error('selected-rank outcome counts do not reconcile');
+if (res.rankStats.some((metric) => metric.touched !== metric.holdProxy + metric.breakProxy || metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.ambiguous + metric.invalid)) throw new Error('selected-rank outcome counts do not reconcile');
 if (res.rankStats.some((metric) => metric.pairedTouched > Math.min(metric.touched, metric.nearestTouched) || metric.pairedSelectedHoldProxy > metric.pairedTouched || metric.pairedNearestHoldProxy > metric.pairedTouched)) throw new Error('paired comparison includes dates where one of the two levels was not touched');
 if (res.rankStats.some((metric) => metric.pairedDeltaTouchHoldRate !== null && Math.abs(metric.pairedDeltaTouchHoldRate - ((metric.pairedSelectedHoldProxy - metric.pairedNearestHoldProxy) / metric.pairedTouched)) > 1e-12)) throw new Error('paired rank difference was not calculated on the same touched sessions');
 if (res.hasEdge) throw new Error('candidate-level model metrics must never activate ML before selected-rank validation');
