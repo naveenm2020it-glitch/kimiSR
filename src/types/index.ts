@@ -106,16 +106,38 @@ export interface ModelComparisonRow {
   chosen: boolean;
 }
 
+export interface SelectedRankMetric {
+  rank: 'S1' | 'S2' | 'R1' | 'R2';
+  selectedSessions: number;
+  touched: number;
+  holdProxy: number;
+  breakProxy: number;
+  noTouch: number;
+  gapThrough: number;
+  invalid: number;
+  touchHoldRate: number | null;
+  nearestTouched: number;
+  nearestHoldProxy: number;
+  nearestBreakProxy: number;
+  nearestNoTouch: number;
+  nearestGapThrough: number;
+  nearestInvalid: number;
+  nearestTouchHoldRate: number | null;
+  deltaTouchHoldRate: number | null;
+}
+
 export interface BacktestResult {
+  rankStats: SelectedRankMetric[];
+  modelEvaluationNote: string | null;
   nSamples: number;
   nDays: number;
   eligibleSessions: number;
   excludedSessions: { date: string; reason: string }[];
-  validationBaseline: number; // training-majority classifier accuracy on validation labels
+  validationBaseline: number | null; // training-majority classifier accuracy on validation labels
   testBaseline: number; // same fixed classifier accuracy on holdout labels
   rows: ModelComparisonRow[];
-  chosenModel: string;
-  chosenTestAcc: number;
+  chosenModel: string | null;
+  chosenTestAcc: number | null;
   hasEdge: boolean; // validation beats its out-of-sample majority-class baseline by the required margin
   finishedAt: number;
   daysUsed: string[];
