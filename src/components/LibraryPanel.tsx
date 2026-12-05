@@ -206,15 +206,15 @@ export function LibraryPanel(p: Props) {
               )}
               <div className="rounded-md border border-border p-2 space-y-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wide">Published rank vs nearest-level baseline</p>
-                <p className="text-[10px] text-muted-foreground">Hold rate is calculated only among levels touched by the next-session daily range. No-touch and gap-through are shown separately and are not counted as failures.</p>
+                <p className="text-[10px] text-muted-foreground">Hold rates are shown among each level's touched sessions. Paired difference compares only dates where both the published level and nearest-level baseline were touched, avoiding different-sample bias. No-touch and gap-through are separate outcomes.</p>
                 <table className="w-full text-[10px]">
-                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked outcome</th><th className="py-1 text-right">Nearest outcome</th><th className="py-1 text-right">Diff</th></tr></thead>
+                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked outcome</th><th className="py-1 text-right">Nearest outcome</th><th className="py-1 text-right">Paired diff</th></tr></thead>
                   <tbody>{p.btResult.rankStats.map((r) => (
                     <tr key={r.rank} className="border-b border-border/50">
                       <td className="py-1 font-medium">{r.rank}</td>
                       <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.touched}/{r.selectedSessions} · NT {r.noTouch} · GT {r.gapThrough}</div></td>
                       <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.nearestTouched}/{r.selectedSessions} · NT {r.nearestNoTouch} · GT {r.nearestGapThrough}</div></td>
-                      <td className="py-1 text-right tnum">{r.deltaTouchHoldRate === null ? 'n/a' : `${r.deltaTouchHoldRate > 0 ? '+' : ''}${(r.deltaTouchHoldRate * 100).toFixed(1)}pp`}</td>
+                      <td className="py-1 text-right tnum">{r.pairedDeltaTouchHoldRate === null ? 'n/a' : `${r.pairedDeltaTouchHoldRate > 0 ? '+' : ''}${(r.pairedDeltaTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedTouched}</div></td>
                     </tr>
                   ))}</tbody>
                 </table>
