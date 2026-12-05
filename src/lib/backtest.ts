@@ -146,8 +146,13 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis requires at least two distinct support and two distinct resistance candidates; this session was excluded to keep backtest eligibility aligned.' });
       continue;
     }
-    const publication = selectPublishedLevels(snap, cands);
-    if (publication.selected.length !== 4 || publication.nearest.length !== 4) {
+    let publication: ReturnType<typeof selectPublishedLevels> | null = null;
+    try { publication = selectPublishedLevels(snap, cands); }
+    catch (error) {
+      excludedSessions.push({ date: day.tradeDate, reason: `The shared live selector rejected this session: ${error instanceof Error ? error.message : String(error)}` });
+      continue;
+    }
+    if (!publication || publication.selected.length !== 4 || publication.nearest.length !== 4) {
       excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish two separated levels on each side after scoring; this session is excluded from selected-rank backtesting.' });
       continue;
     }
