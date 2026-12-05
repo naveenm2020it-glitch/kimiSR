@@ -16,13 +16,13 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 | High | Live discovery builds its option-chain snapshot from one analysis session. It does not aggregate the agreed 10 completed sessions with recency weighting. | A single-day OI wall can be temporary; persistence and decay are absent. |
 | High | The active heuristic score is `0.45 × OI dominance + 0.35 × OI share + 0.20 × proximity`. OI dominance and OI share both measure the same strike's OI concentration, so the same underlying signal is counted twice; OI change and same-side volume are omitted. | The fallback score overweights one OI quantity and does not directly reward the OI-addition/volume evidence that creates candidates. |
 | High | Backtest previously labelled a candidate 0 when the next session did not touch it. | Fixed on the audit branch: NO_TOUCH and GAP_THROUGH are now separate outcomes and are excluded from the binary touch-response target. |
-| High | Backtest evaluates all candidate rows, not the four levels actually selected for output (S1/S2/R1/R2). | Candidate-level accuracy does not measure the quality of the levels users receive. ML activation is now disabled in the live pipeline until selected-rank validation is implemented. |
-| High | Backtest admits sessions with only one candidate on either side, while live analysis requires at least two per side. | Training/evaluation includes sessions the production pipeline would reject. |
+| High | Backtest previously evaluated all candidate rows, not the four published levels. | Fixed on this branch: live analysis and backtest now call the same scoring/selection helper; S1/S2/R1/R2 are evaluated independently against a nearest-level baseline. |
+| High | Backtest previously admitted sessions where two candidates existed per side but the live minimum-spacing rule still prevented publishing two levels per side. | Fixed on this branch: rank evaluation excludes sessions unless the shared production selector returns all four published ranks. |
 | High | No minimum score/evidence-quality threshold is applied before selecting the top two levels. | Weak candidates can be promoted merely because two candidates exist. |
 | High | PCR combines PE and CE OI and was included in both sides' feature vectors; max pain also combines CE/PE OI and could become a directional candidate. | This conflicts with the project's strict CE/PE separation rule unless explicitly treated as a separate neutral context signal. |
 | Medium | Near-price deduplication previously dropped a nearby candidate without merging its source evidence. | Fixed on the audit branch: only exact-price candidates are merged; nearby distinct prices remain separately traceable and output selection applies its separate minimum-spacing rule. |
 | Medium | The fixed minimum separation is `0.12%` of the reference close, and the tests do not compare it against each instrument's actual strike interval. | A fixed distance may discard a valid nearby strike or retain a level that is too close, depending on the instrument and session. |
-| Medium | Existing tests verify rank-by-distance, but do not test the active heuristic weights, weak-level rejection, NO_TOUCH handling, or per-rank outcomes. | The most accuracy-sensitive logic is not protected by regression tests. |
+| Medium | Existing tests verify rank-by-distance, but do not validate the heuristic's predictive edge or weak-level rejection. | Added regression tests for shared S1/S2/R1/R2 selection and per-rank outcome accounting; no evidence-quality threshold or score tuning has been validated yet. |
 | Medium | The agreed 5/10/20-session comparison is absent; the 30/60/90-session windows currently train ML models rather than compare multi-session S/R discovery methods. | The app has not tested the agreed recency-window alternatives. |
 
 ## Implemented on the audit branch
@@ -34,10 +34,15 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 - Disabled ML scoring in the live pipeline until the backtest evaluates the exact published S1/S2/R1/R2 levels. The heuristic remains the live fallback; no heuristic weights were changed.
 - Removed combined PCR and max-pain distance from directional model features, and stopped turning max pain into a directional support/resistance candidate. Max pain remains a neutral snapshot statistic only.
 - Candidate deduplication now merges only exact same-price sources; nearby but distinct levels are retained rather than silently discarded.
-- Backtest session eligibility now requires at least two support and two resistance candidates, matching the live pipeline's minimum candidate count.
+- Backtest session eligibility now requires the shared production selector to successfully publish all four separated levels, not merely two candidates per side.
+- Extracted the exact production heuristic scoring, score ordering, minimum-spacing filter and distance rank assignment into one shared selector used by live analysis and backtesting.
+- Added separate S1/S2/R1/R2 outcome counts, no-touch/gap-through rates and a nearest-level baseline.
+- Added paired hold-proxy comparisons restricted to sessions where both the selected level and nearest baseline were touched, avoiding a misleading comparison across different samples.
+- Backtest now returns selected-rank results even when there are too few binary candidate samples or independent sessions to evaluate ML; it no longer discards the useful rank results with an ML-only error.
+- Bumped stored-model schema to v12 and hard-blocked candidate-level ML activation; candidate-level model metrics are now informational only.
 - Added synthetic regression cases for support and resistance touch/hold, touch/break, no-touch, gap-through and invalid OHLC.
 
-These are correctness safeguards, not evidence of improved prediction accuracy. CI execution and the broader ranking/history fixes remain outstanding.
+These are correctness safeguards and a more faithful test harness, not evidence of improved prediction accuracy. CI verification and real NSE historical runs remain outstanding.
 
 ## Tester challenge / constraints
 
@@ -54,7 +59,7 @@ These are correctness safeguards, not evidence of improved prediction accuracy. 
 1. Historical discovery uses the agreed multi-session window, with expiry continuity and CE/PE separation enforced.
 2. Candidate evidence and score components are visible and traceable; weak candidates are rejected rather than forced into the report.
 3. Backtest outcomes distinguish NO_TOUCH, gap-through, close-side hold proxy, close-side break proxy, inside-zone/ambiguous and missing data.
-4. S1/S2/R1/R2 metrics are calculated independently for support and resistance, with per-session counts and a distance-matched baseline.
+4. S1/S2/R1/R2 metrics are calculated independently using the exact production selector, with per-session outcomes, no-touch/gap-through counts, paired touched-session comparisons and a nearest-level baseline.
 5. 5/10/20-session alternatives are compared on chronological, non-leaking data; thresholds/weights are fixed before the final holdout.
 6. Synthetic unit tests, production build, lint, browser tests and real NSE ZIP validation pass.
 7. ML remains inactive until its validation is aligned with the actual selected-level output and clears the pre-agreed independent-session gate.
