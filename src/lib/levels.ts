@@ -178,7 +178,7 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   const above = snap.strikes.filter((s) => s.strike > close * 1.001);
 
   if (below.length) {
-    const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi);
+    const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
     if (sortedPe.length) {
       push(sortedPe[0].strike, 'S', 'Put OI wall');
       const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
@@ -186,7 +186,7 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
     }
   }
   if (above.length) {
-    const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi);
+    const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
     if (sortedCe.length) {
       push(sortedCe[0].strike, 'R', 'Call OI wall');
       const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
@@ -197,12 +197,12 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   // Positive OI change means new positions were added; bhavcopy cannot identify the seller.
   const peAdditions = below.filter((s) => s.peOi > 0 && s.peOiChg > 0);
   const ceAdditions = above.filter((s) => s.ceOi > 0 && s.ceOiChg > 0);
-  if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg)[0].strike, 'S', 'Put OI addition');
-  if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg)[0].strike, 'R', 'Call OI addition');
+  if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'S', 'Put OI addition');
+  if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'R', 'Call OI addition');
 
   // Keep put and call volume separate; CE and PE activity are not interchangeable.
-  const putVolume = below.filter((s) => s.peVol > 0).sort((a, b) => b.peVol - a.peVol);
-  const callVolume = above.filter((s) => s.ceVol > 0).sort((a, b) => b.ceVol - a.ceVol);
+  const putVolume = below.filter((s) => s.peVol > 0).sort((a, b) => b.peVol - a.peVol || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
+  const callVolume = above.filter((s) => s.ceVol > 0).sort((a, b) => b.ceVol - a.ceVol || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
   if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
   if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
 
@@ -253,7 +253,8 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
   const minSep = snap.close * 0.0012;
   const pick = (pool: ScoredLevel[], byScore: boolean) => {
     const chosen: ScoredLevel[] = [];
-    const sorted = pool.slice().sort((a, b) => byScore ? b.score - a.score : Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close));
+    const compareDistance = (a: ScoredLevel, b: ScoredLevel) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level || a.source.localeCompare(b.source);
+    const sorted = pool.slice().sort((a, b) => (byScore ? b.score - a.score : 0) || compareDistance(a, b));
     for (const candidate of sorted) {
       if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
       if (chosen.length === 2) break;
