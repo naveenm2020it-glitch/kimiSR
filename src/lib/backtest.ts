@@ -23,7 +23,7 @@ export interface BacktestProgress {
 
 type RankKey = SelectedRankMetric['rank'];
 type MutableRankCounts = { selectedSessions: number; touched: number; holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; invalid: number };
-type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts };
+type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts; pairedTouched: number; pairedSelectedHoldProxy: number; pairedNearestHoldProxy: number };
 const rankKeys: RankKey[] = ['S1', 'S2', 'R1', 'R2'];
 const emptyRankCounts = (): MutableRankCounts => ({ selectedSessions: 0, touched: 0, holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 });
 function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof classifyCandidateOutcome>): void {
@@ -46,7 +46,12 @@ function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
       nearestBreakProxy: nearest.breakProxy, nearestNoTouch: nearest.noTouch,
       nearestGapThrough: nearest.gapThrough, nearestInvalid: nearest.invalid,
       nearestTouchHoldRate,
-      deltaTouchHoldRate: touchHoldRate !== null && nearestTouchHoldRate !== null ? touchHoldRate - nearestTouchHoldRate : null,
+      pairedTouched: metrics.find((metric) => metric.rank === rank)!.pairedTouched,
+      pairedSelectedHoldProxy: metrics.find((metric) => metric.rank === rank)!.pairedSelectedHoldProxy,
+      pairedNearestHoldProxy: metrics.find((metric) => metric.rank === rank)!.pairedNearestHoldProxy,
+      pairedSelectedHoldRate: metrics.find((metric) => metric.rank === rank)!.pairedTouched ? metrics.find((metric) => metric.rank === rank)!.pairedSelectedHoldProxy / metrics.find((metric) => metric.rank === rank)!.pairedTouched : null,
+      pairedNearestHoldRate: metrics.find((metric) => metric.rank === rank)!.pairedTouched ? metrics.find((metric) => metric.rank === rank)!.pairedNearestHoldProxy / metrics.find((metric) => metric.rank === rank)!.pairedTouched : null,
+      pairedDeltaTouchHoldRate: metrics.find((metric) => metric.rank === rank)!.pairedTouched ? (metrics.find((metric) => metric.rank === rank)!.pairedSelectedHoldProxy - metrics.find((metric) => metric.rank === rank)!.pairedNearestHoldProxy) / metrics.find((metric) => metric.rank === rank)!.pairedTouched : null,
     };
   });
 }
@@ -96,7 +101,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const daysUsed: string[] = [];
   const excludedSessions: { date: string; reason: string }[] = [];
   const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 };
-  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts() }));
+  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts(), pairedTouched: 0, pairedSelectedHoldProxy: 0, pairedNearestHoldProxy: 0 }));
   if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
   if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
   for (let i = 1; i < sorted.length - 1; i++) {
@@ -157,8 +162,17 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       const selectedCandidate = selectedByRank.get(metric.rank);
       const nearestCandidate = nearestByRank.get(metric.rank);
       if (!selectedCandidate || !nearestCandidate) throw new Error(`Selected-rank backtest is missing ${metric.rank} for ${day.tradeDate}.`);
-      recordRankOutcome(metric.selected, classifyCandidateOutcome(selectedCandidate, snap.nextFut));
-      recordRankOutcome(metric.nearest, classifyCandidateOutcome(nearestCandidate, snap.nextFut));
+      const selectedOutcome = classifyCandidateOutcome(selectedCandidate, snap.nextFut);
+      const nearestOutcome = classifyCandidateOutcome(nearestCandidate, snap.nextFut);
+      recordRankOutcome(metric.selected, selectedOutcome);
+      recordRankOutcome(metric.nearest, nearestOutcome);
+      const selectedTouched = selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || selectedOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
+      const nearestTouched = nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || nearestOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
+      if (selectedTouched && nearestTouched) {
+        metric.pairedTouched++;
+        if (selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedSelectedHoldProxy++;
+        if (nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedNearestHoldProxy++;
+      }
     }
     const sessionRows: { features: number[]; label: number }[] = [];
     let invalidFeature = false;
