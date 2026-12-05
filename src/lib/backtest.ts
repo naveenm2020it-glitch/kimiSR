@@ -22,16 +22,17 @@ export interface BacktestProgress {
 }
 
 type RankKey = SelectedRankMetric['rank'];
-type MutableRankCounts = { selectedSessions: number; touched: number; holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; invalid: number };
+type MutableRankCounts = { selectedSessions: number; touched: number; holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; ambiguous: number; invalid: number };
 type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts; pairedTouched: number; pairedSelectedHoldProxy: number; pairedNearestHoldProxy: number };
 const rankKeys: RankKey[] = ['S1', 'S2', 'R1', 'R2'];
-const emptyRankCounts = (): MutableRankCounts => ({ selectedSessions: 0, touched: 0, holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 });
+const emptyRankCounts = (): MutableRankCounts => ({ selectedSessions: 0, touched: 0, holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, ambiguous: 0, invalid: 0 });
 function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof classifyCandidateOutcome>): void {
   counts.selectedSessions++;
   if (outcome === 'TOUCH_CLOSE_HOLD_PROXY') { counts.touched++; counts.holdProxy++; }
   else if (outcome === 'TOUCH_CLOSE_BREAK_PROXY') { counts.touched++; counts.breakProxy++; }
   else if (outcome === 'NO_TOUCH') counts.noTouch++;
   else if (outcome === 'GAP_THROUGH') counts.gapThrough++;
+  else if (outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL') counts.ambiguous++;
   else counts.invalid++;
 }
 function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
@@ -43,10 +44,10 @@ function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
     return {
       rank, selectedSessions: selected.selectedSessions, touched: selected.touched,
       holdProxy: selected.holdProxy, breakProxy: selected.breakProxy, noTouch: selected.noTouch,
-      gapThrough: selected.gapThrough, invalid: selected.invalid, touchHoldRate,
+      gapThrough: selected.gapThrough, ambiguous: selected.ambiguous, invalid: selected.invalid, touchHoldRate,
       nearestTouched: nearest.touched, nearestHoldProxy: nearest.holdProxy,
       nearestBreakProxy: nearest.breakProxy, nearestNoTouch: nearest.noTouch,
-      nearestGapThrough: nearest.gapThrough, nearestInvalid: nearest.invalid,
+      nearestGapThrough: nearest.gapThrough, nearestInvalid: nearest.invalid, nearestAmbiguous: nearest.ambiguous,
       nearestTouchHoldRate, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy,
       pairedSelectedHoldRate, pairedNearestHoldRate,
       pairedDeltaTouchHoldRate: pairedSelectedHoldRate !== null && pairedNearestHoldRate !== null ? pairedSelectedHoldRate - pairedNearestHoldRate : null,
@@ -63,7 +64,7 @@ interface Dataset {
   daysUsed: string[];
   nDays: number;
   excludedSessions: { date: string; reason: string }[];
-  outcomeCounts: { holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; invalid: number };
+  outcomeCounts: { holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; ambiguous: number; invalid: number };
   rankStats: SelectedRankMetric[];
 }
 
@@ -98,7 +99,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const rowSessionIndexes: number[] = [];
   const daysUsed: string[] = [];
   const excludedSessions: { date: string; reason: string }[] = [];
-  const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 };
+  const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, ambiguous: 0, invalid: 0 };
   const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts(), pairedTouched: 0, pairedSelectedHoldProxy: 0, pairedNearestHoldProxy: 0 }));
   if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
   if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
@@ -174,6 +175,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       const outcome = classifyCandidateOutcome(c, snap.nextFut);
       if (outcome === 'NO_TOUCH') { outcomeCounts.noTouch++; continue; }
       if (outcome === 'GAP_THROUGH') { outcomeCounts.gapThrough++; continue; }
+      if (outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL') { outcomeCounts.ambiguous++; continue; }
       if (outcome === 'INVALID_DATA') { outcomeCounts.invalid++; continue; }
       const features = extractFeatures(c, snap, cands);
       if (features.some((v) => !Number.isFinite(v))) {
