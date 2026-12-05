@@ -208,12 +208,12 @@ export function LibraryPanel(p: Props) {
                 <p className="text-[10px] font-semibold uppercase tracking-wide">Published rank vs nearest-level baseline</p>
                 <p className="text-[10px] text-muted-foreground">Hold rates are shown among each level's touched sessions. Paired difference compares only dates where both the published level and nearest-level baseline were touched, avoiding different-sample bias. No-touch, gap-through and exact-close ambiguity are separate outcomes.</p>
                 <table className="w-full text-[10px]">
-                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked outcome</th><th className="py-1 text-right">Nearest outcome</th><th className="py-1 text-right">Paired diff</th></tr></thead>
+                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked hold %</th><th className="py-1 text-right">Nearest hold %</th><th className="py-1 text-right">Paired diff</th></tr></thead>
                   <tbody>{p.btResult.rankStats.map((r) => (
                     <tr key={r.rank} className="border-b border-border/50">
                       <td className="py-1 font-medium">{r.rank}</td>
-                      <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.touched}/{r.selectedSessions} · NT {r.noTouch} · GT {r.gapThrough} · AMB {r.ambiguous}</div></td>
-                      <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">touch {r.nearestTouched}/{r.selectedSessions} · NT {r.nearestNoTouch} · GT {r.nearestGapThrough} · AMB {r.nearestAmbiguous}</div></td>
+                      <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.touched}/{r.selectedSessions} · H {r.holdProxy} · B {r.breakProxy}<br />NT {r.noTouch} · GT {r.gapThrough} · AMB {r.ambiguous} · INV {r.invalid}</div></td>
+                      <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.nearestTouched}/{r.selectedSessions} · H {r.nearestHoldProxy} · B {r.nearestBreakProxy}<br />NT {r.nearestNoTouch} · GT {r.nearestGapThrough} · AMB {r.nearestAmbiguous} · INV {r.nearestInvalid}</div></td>
                       <td className="py-1 text-right tnum">{r.pairedDeltaTouchHoldRate === null ? 'n/a' : `${r.pairedDeltaTouchHoldRate > 0 ? '+' : ''}${(r.pairedDeltaTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedTouched}</div></td>
                     </tr>
                   ))}</tbody>
