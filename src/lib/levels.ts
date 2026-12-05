@@ -206,7 +206,6 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
   if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
 
-  push(snap.maxPain, snap.maxPain < close ? 'S' : 'R', 'Max pain');
   push(snap.fut.low, 'S', "Day's underlying-equivalent low");
   push(snap.fut.high, 'R', "Day's underlying-equivalent high");
   if (snap.prevFut) {
@@ -251,8 +250,6 @@ export const FEATURE_NAMES = [
   'day trend (%)',
   'day range (%)',
   'close position in range',
-  'PCR near close',
-  'distance from max pain (%)',
   'weeks to expiry',
   'candidate rank on its side',
 ] as const;
@@ -303,16 +300,12 @@ export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Cand
   const trendPct = snap.prevClose > 0 ? ((close - snap.prevClose) / snap.prevClose) * 100 : 0;
   const rangePct = close > 0 ? ((snap.fut.high - snap.fut.low) / close) * 100 : 0;
   const closePos = snap.fut.high > snap.fut.low ? (close - snap.fut.low) / (snap.fut.high - snap.fut.low) : 0.5;
-  const near = snap.strikes.filter((s) => Math.abs(s.strike - close) / close < 0.015);
-  const pcr = Math.max(0.01, near.reduce((a, s) => a + s.peOi, 0)) / Math.max(0.01, near.reduce((a, s) => a + s.ceOi, 0));
-  const mpDist = ((cand.level - snap.maxPain) / close) * 100;
-
   const sideCands = all.filter((c) => c.side === cand.side).sort((a, b) => Math.abs(a.level - close) - Math.abs(b.level - close));
   const rank = Math.max(0, sideCands.findIndex((c) => c.level === cand.level)) / Math.max(1, sideCands.length - 1);
 
   return [
     distPct, oiShare, chgNorm, dominance, volShare, roundProx,
-    trendPct, rangePct, closePos, pcr, mpDist, snap.daysToExpiry / 7, Number.isFinite(rank) ? rank : 0,
+    trendPct, rangePct, closePos, snap.daysToExpiry / 7, Number.isFinite(rank) ? rank : 0,
   ];
 }
 
