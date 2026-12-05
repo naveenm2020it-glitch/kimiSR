@@ -360,7 +360,7 @@ export function classifyCandidateOutcome(cand: Candidate, nextFut: FutData): Can
     return 'NO_TOUCH';
   }
 
-  if (Math.abs(nextFut.close - cand.level) <= 0.01) return 'AMBIGUOUS_CLOSE_AT_LEVEL';
+  if (Math.abs(nextFut.close - cand.level) < 0.005) return 'AMBIGUOUS_CLOSE_AT_LEVEL';
   const held = cand.side === 'S' ? nextFut.close > cand.level : nextFut.close < cand.level;
   return held ? 'TOUCH_CLOSE_HOLD_PROXY' : 'TOUCH_CLOSE_BREAK_PROXY';
 }
