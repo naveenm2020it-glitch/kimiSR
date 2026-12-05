@@ -151,7 +151,7 @@ export function LibraryPanel(p: Props) {
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
             <p className="text-[10px] text-muted-foreground">These are candidate-level proxy-label metrics only. They do not validate S1/S2/R1/R2 and cannot activate ML. Production remains on heuristic ranking until selected-rank testing passes.</p>
-            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">{p.model.validationSamples < 60 || p.model.validationSessions < 10 ? `Insufficient validation coverage: ${p.model.validationSamples} candidates across ${p.model.validationSessions} sessions; at least 60 candidates across 10 sessions are required.` : `Validation accuracy did not exceed the out-of-sample majority baseline by more than 5 percentage points.`} Reports continue to use heuristic ranking.</p>}
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">Candidate-level validation cannot activate ML. Production continues using heuristic ranking until independent S1/S2/R1/R2 backtesting demonstrates an out-of-sample edge over the nearest-level baseline.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
