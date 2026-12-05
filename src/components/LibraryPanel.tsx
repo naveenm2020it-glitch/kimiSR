@@ -190,7 +190,7 @@ export function LibraryPanel(p: Props) {
           {p.btResult && (
             <div className="space-y-2">
               <div className="text-[11px] text-muted-foreground tnum">
-                {p.btResult.nDays} selected-rank eligible sessions · {p.btResult.eligibleSessions} eligible sessions · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
+                {p.btResult.rankStats[0]?.selectedSessions ?? 0} sessions with all four ranks · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
               </div>
               {p.btResult.excludedSessions.length > 0 && (
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2 space-y-1">
