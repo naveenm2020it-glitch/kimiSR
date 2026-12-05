@@ -215,7 +215,7 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
 
   const deduped: Candidate[] = [];
   for (const c of out) {
-    const duplicate = deduped.find((d) => Math.abs(d.level - c.level) < close * 0.0006);
+    const duplicate = deduped.find((d) => d.level === c.level);
     if (!duplicate) deduped.push(c);
     else if (duplicate.level === c.level && !duplicate.source.split(' + ').includes(c.source)) duplicate.source += ` + ${c.source}`;
   }
