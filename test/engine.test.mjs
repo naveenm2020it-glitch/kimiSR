@@ -346,6 +346,8 @@ async function main() {
   }
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
+  if (ds.rankStats.length !== 4 || ds.rankStats.some((metric) => metric.selectedSessions < 1)) throw new Error('dataset builder did not calculate independent S1/S2/R1/R2 outcome statistics');
+  if (ds.rankStats.some((metric) => metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.invalid)) throw new Error('rank outcome counts do not reconcile to selected sessions');
   if (ds.X[0].length !== 11) throw new Error('feature width mismatch');
   if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
   if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');
