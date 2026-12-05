@@ -14,14 +14,16 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 | Severity | Finding | Why it matters |
 |---|---|---|
 | High | Live discovery builds its option-chain snapshot from one analysis session. It does not aggregate the agreed 10 completed sessions with recency weighting. | A single-day OI wall can be temporary; persistence and decay are absent. |
-| High | The active heuristic score uses only OI dominance, OI share and distance from close. It does not directly use the OI-change or same-side volume features that create candidates. | OI-addition and volume candidates can be generated and displayed but are not directly rewarded by the fallback score. |
+| High | The active heuristic score is `0.45 × OI dominance + 0.35 × OI share + 0.20 × proximity`. OI dominance and OI share both measure the same strike's OI concentration, so the same underlying signal is counted twice; OI change and same-side volume are omitted. | The fallback score overweights one OI quantity and does not directly reward the OI-addition/volume evidence that creates candidates. |
 | High | Backtest labels a candidate 0 when the next session does not touch it. | NO_TOUCH is conflated with a failed/broken level, biasing the target and accuracy. |
-| High | Backtest evaluates all candidate rows, not the four levels actually selected for output (S1/S2/R1/R2). | Candidate-level accuracy does not measure the quality of the levels users receive. |
+| High | Backtest evaluates all candidate rows, not the four levels actually selected for output (S1/S2/R1/R2), and the ML activation gate is based on that all-candidate validation accuracy. | Candidate-level accuracy does not measure the quality of the levels users receive; the model could pass a gate without proving the selected ranks work. |
 | High | Backtest admits sessions with only one candidate on either side, while live analysis requires at least two per side. | Training/evaluation includes sessions the production pipeline would reject. |
 | High | No minimum score/evidence-quality threshold is applied before selecting the top two levels. | Weak candidates can be promoted merely because two candidates exist. |
 | High | PCR combines PE and CE OI and is included in both sides' feature vectors; max pain also combines CE/PE OI and can become a directional candidate. | This conflicts with the project's strict CE/PE separation rule unless explicitly treated as a separate neutral context signal. |
 | Medium | Near-price deduplication drops a nearby candidate without merging its source evidence unless the prices are exactly equal. | A futures/range signal near an option strike can disappear from the evidence shown for that level. |
+| Medium | The fixed minimum separation is `0.12%` of the reference close, and the tests do not compare it against each instrument's actual strike interval. | A fixed distance may discard a valid nearby strike or retain a level that is too close, depending on the instrument and session. |
 | Medium | Existing tests verify rank-by-distance, but do not test the active heuristic weights, weak-level rejection, NO_TOUCH handling, or per-rank outcomes. | The most accuracy-sensitive logic is not protected by regression tests. |
+| Medium | The agreed 5/10/20-session comparison is absent; the 30/60/90-session windows currently train ML models rather than compare multi-session S/R discovery methods. | The app has not tested the agreed recency-window alternatives. |
 
 ## Tester challenge / constraints
 
