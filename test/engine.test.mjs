@@ -285,6 +285,20 @@ async function main() {
   if (published.scored.length !== cands.length || published.scored.some((candidate) => !Number.isFinite(candidate.score))) throw new Error('shared production selector returned missing or invalid scores');
   if (cands.length < 4) throw new Error('too few candidates');
   if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) throw new Error('missing sides');
+  const tiedSnap = { ...snap, strikes: snap.strikes.map((strike) => ({ ...strike,
+    peOi: strike.strike < snap.close ? 50000 : strike.peOi,
+    ceOi: strike.strike > snap.close ? 50000 : strike.ceOi,
+    peOiChg: strike.strike < snap.close ? 1000 : strike.peOiChg,
+    ceOiChg: strike.strike > snap.close ? 1000 : strike.ceOiChg,
+    peVol: strike.strike < snap.close ? 1000 : strike.peVol,
+    ceVol: strike.strike > snap.close ? 1000 : strike.ceVol,
+  })) };
+  const tiedForward = generateCandidates(tiedSnap);
+  const tiedReverse = generateCandidates({ ...tiedSnap, strikes: [...tiedSnap.strikes].reverse() });
+  if (JSON.stringify(tiedForward) !== JSON.stringify(tiedReverse)) throw new Error('candidate generation changed when equal OI/OI-change/volume rows arrived in a different order');
+  const reversePublished = selectPublishedLevels(snap, [...cands].reverse());
+  const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
+  if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
 
   const f = extractFeatures(cands[0], snap, cands);
   if (f.length !== 11 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
