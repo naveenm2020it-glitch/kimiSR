@@ -122,7 +122,7 @@ export interface BacktestResult {
 }
 
 export interface StoredModel {
-  version: 9;
+  version: 10;
   symbol: string;
   name: string;
   params: unknown;
