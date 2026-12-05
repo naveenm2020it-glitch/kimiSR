@@ -67,3 +67,6 @@ These are correctness safeguards and a more faithful test harness, not evidence 
 ## Verification boundary
 
 The existing quality workflow passed on the latest main commit. That proves the current automated checks pass; it does not prove S/R accuracy. No real NSE multi-session backtest has yet been run as part of this audit, and no accuracy improvement is claimed. The current backtest uses the nearest expiry; user-selected non-nearest expiry overrides are not yet replayed.
+
+
+Final CI verification snapshot: all selected-rank changes through this commit are included in the Quality workflow request.
