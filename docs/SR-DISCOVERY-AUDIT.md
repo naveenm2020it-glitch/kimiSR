@@ -38,11 +38,13 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 - Extracted the exact production heuristic scoring, score ordering, minimum-spacing filter and distance rank assignment into one shared selector used by live analysis and backtesting.
 - Added separate S1/S2/R1/R2 outcome counts, no-touch/gap-through rates and a nearest-level baseline.
 - Added paired hold-proxy comparisons restricted to sessions where both the selected level and nearest baseline were touched, avoiding a misleading comparison across different samples.
+- Candidate discovery and published-level tie-breakers are deterministic under shuffled input rows; regression coverage verifies candidate and rank-order invariance.
+- Quality workflow triggers cover stacked PRs targeting `fix/**` and test-branch pushes, preventing the selected-rank branch from bypassing CI.
 - Backtest now returns selected-rank results even when there are too few binary candidate samples or independent sessions to evaluate ML; it no longer discards the useful rank results with an ML-only error.
 - Bumped stored-model schema to v12 and hard-blocked candidate-level ML activation; candidate-level model metrics are now informational only.
 - Added synthetic regression cases for support and resistance touch/hold, touch/break, no-touch, gap-through and invalid OHLC.
 
-These are correctness safeguards and a more faithful test harness, not evidence of improved prediction accuracy. CI verification and real NSE historical runs remain outstanding.
+These are correctness safeguards and a more faithful test harness, not evidence of improved prediction accuracy. The latest Quality workflow run on this branch passed dependency audits, lint, engine/backtest tests, production build and browser E2E. Real NSE historical backtesting remains outstanding.
 
 ## Tester challenge / constraints
 
@@ -66,4 +68,4 @@ These are correctness safeguards and a more faithful test harness, not evidence 
 
 ## Verification boundary
 
-The existing quality workflow passed on the latest main commit. That proves the current automated checks pass; it does not prove S/R accuracy. No real NSE multi-session backtest has yet been run as part of this audit, and no accuracy improvement is claimed. The current backtest uses the nearest expiry; user-selected non-nearest expiry overrides are not yet replayed.
+The latest Quality workflow run on the selected-rank branch passed dependency security audits, lint, engine/backtest tests, production build and browser E2E. This verifies code and UI behaviour, not S/R accuracy. No real NSE multi-session backtest has yet been run as part of this audit, and no accuracy improvement is claimed. The current backtest uses the nearest expiry; user-selected non-nearest expiry overrides are not yet replayed.
