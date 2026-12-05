@@ -272,14 +272,14 @@ async function main() {
   if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) throw new Error('missing sides');
 
   const f = extractFeatures(cands[0], snap, cands);
-  if (f.length !== 13 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
+  if (f.length !== 11 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
   const invalidScoreModel = {
     name: 'Logistic regression',
-    params: { w: new Array(13).fill(0), b: 0 },
-    scaler: { mean: new Array(13).fill(0), std: new Array(13).fill(1) },
+    params: { w: new Array(11).fill(0), b: 0 },
+    scaler: { mean: new Array(11).fill(0), std: new Array(13).fill(1) },
   };
   let nonFiniteScoreRejected = false;
-  try { scoreCandidate(invalidScoreModel, [...new Array(12).fill(0), Number.NaN]); }
+  try { scoreCandidate(invalidScoreModel, [...new Array(10).fill(0), Number.NaN]); }
   catch (e) { nonFiniteScoreRejected = String(e).includes('non-finite score'); }
   if (!nonFiniteScoreRejected) throw new Error('non-finite model score was silently replaced with a neutral score');
 
@@ -324,7 +324,7 @@ async function main() {
   }
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
-  if (ds.X[0].length !== 13) throw new Error('feature width mismatch');
+  if (ds.X[0].length !== 11) throw new Error('feature width mismatch');
   if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
   if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');
 
