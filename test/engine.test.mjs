@@ -184,6 +184,12 @@ async function main() {
     !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
     throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
   }
+  const nearbyEvidenceLevel = confluenceLevel - 10;
+  const nearbyEvidenceCandidates = generateCandidates({ ...confluenceSnap, fut: { ...confluenceSnap.fut, low: nearbyEvidenceLevel } });
+  if (!nearbyEvidenceCandidates.some((candidate) => candidate.level === confluenceLevel) ||
+    !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
+    throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
+  }
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
