@@ -273,6 +273,13 @@ async function main() {
 
   const f = extractFeatures(cands[0], snap, cands);
   if (f.length !== 11 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
+  if (cands.some((candidate) => candidate.source.includes('Max pain'))) throw new Error('combined CE/PE max pain must not be promoted as directional S/R evidence');
+  const supportCandidate = cands.find((candidate) => candidate.side === 'S');
+  const resistanceCandidate = cands.find((candidate) => candidate.side === 'R');
+  const cePerturbed = { ...snap, maxPain: snap.maxPain + 500, strikes: snap.strikes.map((strike) => ({ ...strike, ceOi: strike.ceOi * 3, ceOiChg: strike.ceOiChg + 90000, ceVol: strike.ceVol * 4 })) };
+  const pePerturbed = { ...snap, maxPain: snap.maxPain - 500, strikes: snap.strikes.map((strike) => ({ ...strike, peOi: strike.peOi * 3, peOiChg: strike.peOiChg - 90000, peVol: strike.peVol * 4 })) };
+  if (JSON.stringify(extractFeatures(supportCandidate, snap, cands)) !== JSON.stringify(extractFeatures(supportCandidate, cePerturbed, cands))) throw new Error('support feature vector changed when only CE-side evidence changed');
+  if (JSON.stringify(extractFeatures(resistanceCandidate, snap, cands)) !== JSON.stringify(extractFeatures(resistanceCandidate, pePerturbed, cands))) throw new Error('resistance feature vector changed when only PE-side evidence changed');
   const invalidScoreModel = {
     name: 'Logistic regression',
     params: { w: new Array(11).fill(0), b: 0 },
