@@ -276,7 +276,7 @@ async function main() {
   const invalidScoreModel = {
     name: 'Logistic regression',
     params: { w: new Array(11).fill(0), b: 0 },
-    scaler: { mean: new Array(11).fill(0), std: new Array(13).fill(1) },
+    scaler: { mean: new Array(11).fill(0), std: new Array(11).fill(1) },
   };
   let nonFiniteScoreRejected = false;
   try { scoreCandidate(invalidScoreModel, [...new Array(10).fill(0), Number.NaN]); }
