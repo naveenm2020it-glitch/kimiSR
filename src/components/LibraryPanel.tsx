@@ -206,7 +206,7 @@ export function LibraryPanel(p: Props) {
               )}
               <div className="rounded-md border border-border p-2 space-y-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wide">Published rank vs nearest-level baseline</p>
-                <p className="text-[10px] text-muted-foreground">Hold rates are shown among each level's touched sessions. Paired difference compares only dates where both the published level and nearest-level baseline were touched, avoiding different-sample bias. No-touch, gap-through and exact-close ambiguity are separate outcomes.</p>
+                <p className="text-[10px] text-muted-foreground">Hold rates are close-side proxies among touched sessions. Paired difference compares only dates where both levels were touched. No-touch, gap-through and exact-close ambiguity are separate outcomes. Labels use basis-adjusted futures daily OHLC, not official index intraday OHLC; they cannot prove touch order or seller identity.</p>
                 <table className="w-full text-[10px]">
                   <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked hold %</th><th className="py-1 text-right">Nearest hold %</th><th className="py-1 text-right">Paired diff</th></tr></thead>
                   <tbody>{p.btResult.rankStats.map((r) => (
