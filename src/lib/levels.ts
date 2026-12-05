@@ -316,14 +316,39 @@ export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Cand
   ];
 }
 
+export type CandidateOutcome =
+  | 'NO_TOUCH'
+  | 'GAP_THROUGH'
+  | 'TOUCH_CLOSE_HOLD_PROXY'
+  | 'TOUCH_CLOSE_BREAK_PROXY'
+  | 'INVALID_DATA';
+
 /**
- * Daily-OHLC proxy label only: the next session's range intersects the level and
- * the close finishes on the expected side. Daily data cannot prove an intraday rejection.
+ * Classify next-session daily OHLC evidence. A close-side proxy is not proof of
+ * intraday rejection; no-touch and gap-through outcomes are not binary failures.
  */
-export function labelCandidate(cand: Candidate, nextFut: FutData): 0 | 1 {
-  const lvl = cand.level;
-  const touched = nextFut.low <= lvl * 1.001 && nextFut.high >= lvl * 0.999;
-  if (!touched) return 0;
-  if (cand.side === 'S') return nextFut.close >= lvl * 0.999 ? 1 : 0;
-  return nextFut.close <= lvl * 1.001 ? 1 : 0;
+export function classifyCandidateOutcome(cand: Candidate, nextFut: FutData): CandidateOutcome {
+  const values = [cand.level, nextFut.open, nextFut.high, nextFut.low, nextFut.close];
+  if (values.some((value) => !Number.isFinite(value) || value <= 0) ||
+    nextFut.high < nextFut.low || nextFut.open < nextFut.low || nextFut.open > nextFut.high ||
+    nextFut.close < nextFut.low || nextFut.close > nextFut.high ||
+    (cand.side !== 'S' && cand.side !== 'R')) return 'INVALID_DATA';
+
+  const touched = nextFut.low <= cand.level && nextFut.high >= cand.level;
+  if (!touched) {
+    if (cand.side === 'S' && nextFut.high < cand.level) return 'GAP_THROUGH';
+    if (cand.side === 'R' && nextFut.low > cand.level) return 'GAP_THROUGH';
+    return 'NO_TOUCH';
+  }
+
+  const held = cand.side === 'S' ? nextFut.close >= cand.level : nextFut.close <= cand.level;
+  return held ? 'TOUCH_CLOSE_HOLD_PROXY' : 'TOUCH_CLOSE_BREAK_PROXY';
+}
+
+/** Binary ML target only for levels actually intersected by the next-session range. */
+export function labelCandidate(cand: Candidate, nextFut: FutData): 0 | 1 | null {
+  const outcome = classifyCandidateOutcome(cand, nextFut);
+  if (outcome === 'TOUCH_CLOSE_HOLD_PROXY') return 1;
+  if (outcome === 'TOUCH_CLOSE_BREAK_PROXY') return 0;
+  return null;
 }
