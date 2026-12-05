@@ -1,6 +1,18 @@
 // Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import { runBacktest, loadStoredModel, createChronologicalSessionSplit, buildDataset, majorityClassBaseline } from '../src/lib/backtest';
+import { classifyCandidateOutcome, labelCandidate } from '../src/lib/levels';
+
+const supportProbe = { level: 100, side: 'S', source: 'outcome classifier test' };
+const resistanceProbe = { level: 100, side: 'R', source: 'outcome classifier test' };
+const ohlc = (open, high, low, close) => ({ open, high, low, close, prevClose: 100, volume: 1, oi: 1, oiChg: 0 });
+if (classifyCandidateOutcome(supportProbe, ohlc(102, 105, 99, 103)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(supportProbe, ohlc(102, 105, 99, 103)) !== 1) throw new Error('support touch-and-hold proxy was misclassified');
+if (classifyCandidateOutcome(supportProbe, ohlc(101, 103, 95, 97)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(supportProbe, ohlc(101, 103, 95, 97)) !== 0) throw new Error('support touch-and-break proxy was misclassified');
+if (classifyCandidateOutcome(supportProbe, ohlc(103, 108, 102, 105)) !== 'NO_TOUCH' || labelCandidate(supportProbe, ohlc(103, 108, 102, 105)) !== null) throw new Error('untouched support was incorrectly converted into a binary failure');
+if (classifyCandidateOutcome(supportProbe, ohlc(95, 98, 90, 96)) !== 'GAP_THROUGH' || labelCandidate(supportProbe, ohlc(95, 98, 90, 96)) !== null) throw new Error('gap-through support was incorrectly converted into a binary failure');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(98, 101, 95, 97)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(resistanceProbe, ohlc(98, 101, 95, 97)) !== 1) throw new Error('resistance touch-and-hold proxy was misclassified');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 105, 97, 103)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(resistanceProbe, ohlc(99, 105, 97, 103)) !== 0) throw new Error('resistance touch-and-break proxy was misclassified');
+if (classifyCandidateOutcome(supportProbe, ohlc(100, 99, 101, 100)) !== 'INVALID_DATA') throw new Error('invalid OHLC was accepted by the outcome classifier');
 
 // localStorage shim (browser API used for model persistence)
 const store = new Map();
@@ -10,7 +22,7 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-function synthDay(dateISO, base) {
+function synthDay(dateISO, base, broadRange = false) {
   const rows = [];
   rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|UndrlygPric');
   const close = base;
@@ -21,7 +33,9 @@ function synthDay(dateISO, base) {
   exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7));
   const expISO = exp.toISOString().slice(0, 10);
   const futureExpiry = '2026-12-31';
-  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', futureExpiry, '', '', close - 10, close + 35, close - 45, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
+  const futHigh = broadRange ? close + 600 : close + 35;
+  const futLow = broadRange ? close - 600 : close - 45;
+  rows.push([dateISO, 'FO', 'NSE', 'IDF', 1, 'NIFTY', futureExpiry, '', '', close - 10, futHigh, futLow, close, close, prev, 100000, 5000, 200000, 1000000, close - 20].join('|'));
   for (let k = close - 500; k <= close + 500; k += 50) {
     const dist = Math.abs(k - close);
     const ceOi = Math.max(500, 150000 - dist * 260 + (k % 100 === 0 ? 40000 : 0));
@@ -49,7 +63,8 @@ let duplicateSessionRejected = false;
 try { buildDataset([...gapDays, gapDays[0]], 'NIFTY'); } catch (e) { duplicateSessionRejected = String(e).includes('duplicate NSE session'); }
 if (!duplicateSessionRejected) throw new Error('dataset builder accepted duplicate trading-session data');
 if (gapDataset.daysUsed.includes('2026-10-28') || gapDataset.daysUsed.includes('2026-10-30')) throw new Error('backtest bridged an unavailable weekday as if it were a consecutive trading session');
-if (!gapDataset.daysUsed.includes('2026-10-26') || !gapDataset.daysUsed.includes('2026-11-02')) throw new Error('backtest removed unaffected sessions around a missing weekday');
+const gapAffectedReason = (date) => gapDataset.excludedSessions.find((item) => item.date === date)?.reason ?? '';
+if (['2026-10-26', '2026-11-02'].some((date) => gapAffectedReason(date).includes('scheduled NSE F&O session is missing'))) throw new Error('backtest incorrectly marked unaffected sessions as missing-session gaps');
 if (!gapDataset.excludedSessions.some((item) => item.date === '2026-10-28') || !gapDataset.excludedSessions.some((item) => item.date === '2026-10-30')) throw new Error('gap-affected sessions were not exposed with explicit exclusion reasons');
 
 const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
@@ -59,8 +74,9 @@ for (const dateISO of specialGapDates) {
   specialGapDays.push((await parseBhavcopy(synthDay(dateISO, base), `special-gap-${dateISO}.CSV`, dateISO)).day);
 }
 const specialGapDataset = buildDataset(specialGapDays, 'NIFTY', ['2026-11-08']);
-if (specialGapDataset.daysUsed.includes('2026-11-09') || !specialGapDataset.daysUsed.includes('2026-11-11')) {
-  throw new Error('backtest failed to treat a missing Muhurat Sunday session as a data gap');
+const specialGapReason = (date) => specialGapDataset.excludedSessions.find((item) => item.date === date)?.reason ?? '';
+if (!specialGapReason('2026-11-09').includes('scheduled NSE F&O session is missing') || specialGapReason('2026-11-11').includes('scheduled NSE F&O session is missing')) {
+  throw new Error('backtest failed to distinguish a missing Muhurat Sunday gap from an unaffected later session');
 }
 
 const knownValidationBaseline = majorityClassBaseline([1, 1, 1, 1, 0], [1, 0, 0, 0, 0]);
@@ -75,7 +91,7 @@ const cache = new Map();
 const provider = async (dateISO) => {
   if (cache.has(dateISO)) return cache.get(dateISO);
   const base = 26000 + ((cache.size * 37) % 14) * 50;
-  const { day } = await parseBhavcopy(synthDay(dateISO, base), `fo${dateISO}.CSV`, dateISO);
+  const { day } = await parseBhavcopy(synthDay(dateISO, base, true), `fo${dateISO}.CSV`, dateISO);
   cache.set(dateISO, day);
   return day;
 };
@@ -149,10 +165,10 @@ if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch')
 if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
 if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
 if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent validation sample');
-if (stored.version !== 9 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.validationBaseline !== res.validationBaseline || stored.testBaseline !== res.testBaseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
+if (stored.version !== 11 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.validationBaseline !== res.validationBaseline || stored.testBaseline !== res.testBaseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
 if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
 if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
-const modelStorageKey = 'nsr.chosenModel.v9.NIFTY';
+const modelStorageKey = 'nsr.chosenModel.v11.NIFTY';
 const originalStoredModel = store.get(modelStorageKey);
 store.set(modelStorageKey, JSON.stringify({ ...stored, params: null }));
 if (loadStoredModel('NIFTY') !== null) throw new Error('null model parameters should be rejected');
@@ -166,7 +182,7 @@ store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-fea
 if (loadStoredModel('NIFTY') !== null) throw new Error('model with incompatible feature names should be rejected');
 store.set(modelStorageKey, originalStoredModel);
 if (!loadStoredModel('NIFTY')) throw new Error('valid stored model did not recover after bad-record checks');
-const oldModelKey = 'nsr.chosenModel.v8.NIFTY';
+const oldModelKey = 'nsr.chosenModel.v10.NIFTY';
 store.set(oldModelKey, JSON.stringify({ ...stored, version: 8 }));
 store.delete(modelStorageKey);
 if (loadStoredModel('NIFTY') !== null) throw new Error('obsolete v6 model was accepted under the new schema');

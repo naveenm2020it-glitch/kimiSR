@@ -198,12 +198,19 @@ def main():
             page.locator("select").nth(2).select_option("30")
             page.get_by_role("button", name=re.compile("Run backtest")).click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
-            page.wait_for_selector("td:has-text('Logistic regression')", timeout=60000)
-            assert page.locator("text=SELECTED").count() >= 1 or page.locator("text=selected").count() >= 1, "no validation-selected model shown"
+            page.wait_for_function(
+                "() => document.body.innerText.includes('Dataset too small') || document.body.innerText.includes('Logistic regression')",
+                timeout=60000,
+            )
+            if page.locator("td:has-text('Logistic regression')").count():
+                assert page.locator("text=SELECTED").count() >= 1 or page.locator("text=selected").count() >= 1, "no validation-selected model shown"
+                print("backtest finished with model comparison")
+            else:
+                assert "Dataset too small" in page.locator("body").inner_text(), "backtest neither completed nor reported its insufficient-sample guard"
+                print("backtest safely rejected insufficient touched-level samples")
             page.screenshot(path="/tmp/e2e_backtest.png")
-            print("backtest finished, model comparison shown")
 
-            # Re-analyze so the ML-scored report is stored
+            # Re-analyze so the latest heuristic report is stored
             page.get_by_role("tab", name="NSE files").click()
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
             page.wait_for_selector("text=from your local storage", timeout=20000)

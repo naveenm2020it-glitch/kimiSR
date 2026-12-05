@@ -1,11 +1,11 @@
 // High-level orchestration: fetch (cache-first) -> parse -> snapshot ->
 // candidates -> model scoring -> final levels -> persisted report.
 
-import type { Candidate, DayData, LevelReport, ScoredLevel, StrikeData, StoredFile, StoredReport } from '@/types';
+import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
 import { allExpiries, buildSnapshot, extractFeatures, generateCandidates, rankCandidatesByProximity, selectNearestCandidates, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
-import { loadStoredModel, scoreCandidate } from './backtest';
+import { loadStoredModel } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
@@ -119,7 +119,6 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest is concentrated at this strike');
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
-  if (cand.source.includes('Max pain')) reasons.push('Open-interest-weighted intrinsic payout estimate; not a price forecast');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
   return reasons;
 }
@@ -168,7 +167,8 @@ export async function analyze(
   const storedModel = loadStoredModel(symbol, tradeDateISO);
   const nearestExpiry = allExpiries(main.day, symbol, tradeDateISO)[0];
   const expiryCompatible = !expiryOverride || expiryOverride === nearestExpiry;
-  const model = storedModel?.hasEdge && expiryCompatible ? storedModel : null;
+  // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
+  // Keep ML out of production scoring until the backtest evaluates those exact selected levels.
   const feats = new Map<Candidate, number[]>();
   for (const c of cands) {
     const features = extractFeatures(c, snap, cands);
@@ -178,7 +178,7 @@ export async function analyze(
 
   const scored: ScoredLevel[] = cands.map((c) => {
     const f = feats.get(c)!;
-    const score = model ? scoreCandidate(model, f) : heuristicScore(f);
+    const score = heuristicScore(f);
     return { ...c, score, rank: 0, reasons: reasonFor(c, score) };
   });
 
@@ -208,8 +208,8 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: model?.name ?? (storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model trained on nearest expiry; selected expiry differs)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)'),
-    modelTestAccuracy: model?.testAcc ?? null,
+    modelName: storedModel?.hasEdge && !expiryCompatible ? 'Heuristic ranking (ML model expiry differs; ML disabled pending selected-rank validation)' : storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML proxy-label edge not validated or model expired)' : 'Heuristic ranking (no recent trained ML model)',
+    modelTestAccuracy: null,
     snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
@@ -287,8 +287,9 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '',
     bar,
     '  Method: selected-expiry OI walls/additions, side-specific option volume,',
-    '  max pain and futures OHLC shifted to the underlying scale using closing basis.',
-    '  Basis-adjusted futures OHLC is not official index OHLC. Daily proxy labels',
+    '  and futures OHLC shifted to the underlying scale using closing basis.',
+    '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
+    '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,

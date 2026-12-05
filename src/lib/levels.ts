@@ -206,7 +206,6 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
   if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
 
-  push(snap.maxPain, snap.maxPain < close ? 'S' : 'R', 'Max pain');
   push(snap.fut.low, 'S', "Day's underlying-equivalent low");
   push(snap.fut.high, 'R', "Day's underlying-equivalent high");
   if (snap.prevFut) {
@@ -216,7 +215,7 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
 
   const deduped: Candidate[] = [];
   for (const c of out) {
-    const duplicate = deduped.find((d) => Math.abs(d.level - c.level) < close * 0.0006);
+    const duplicate = deduped.find((d) => d.level === c.level);
     if (!duplicate) deduped.push(c);
     else if (duplicate.level === c.level && !duplicate.source.split(' + ').includes(c.source)) duplicate.source += ` + ${c.source}`;
   }
@@ -251,8 +250,6 @@ export const FEATURE_NAMES = [
   'day trend (%)',
   'day range (%)',
   'close position in range',
-  'PCR near close',
-  'distance from max pain (%)',
   'weeks to expiry',
   'candidate rank on its side',
 ] as const;
@@ -303,27 +300,48 @@ export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Cand
   const trendPct = snap.prevClose > 0 ? ((close - snap.prevClose) / snap.prevClose) * 100 : 0;
   const rangePct = close > 0 ? ((snap.fut.high - snap.fut.low) / close) * 100 : 0;
   const closePos = snap.fut.high > snap.fut.low ? (close - snap.fut.low) / (snap.fut.high - snap.fut.low) : 0.5;
-  const near = snap.strikes.filter((s) => Math.abs(s.strike - close) / close < 0.015);
-  const pcr = Math.max(0.01, near.reduce((a, s) => a + s.peOi, 0)) / Math.max(0.01, near.reduce((a, s) => a + s.ceOi, 0));
-  const mpDist = ((cand.level - snap.maxPain) / close) * 100;
-
   const sideCands = all.filter((c) => c.side === cand.side).sort((a, b) => Math.abs(a.level - close) - Math.abs(b.level - close));
   const rank = Math.max(0, sideCands.findIndex((c) => c.level === cand.level)) / Math.max(1, sideCands.length - 1);
 
   return [
     distPct, oiShare, chgNorm, dominance, volShare, roundProx,
-    trendPct, rangePct, closePos, pcr, mpDist, snap.daysToExpiry / 7, Number.isFinite(rank) ? rank : 0,
+    trendPct, rangePct, closePos, snap.daysToExpiry / 7, Number.isFinite(rank) ? rank : 0,
   ];
 }
 
+export type CandidateOutcome =
+  | 'NO_TOUCH'
+  | 'GAP_THROUGH'
+  | 'TOUCH_CLOSE_HOLD_PROXY'
+  | 'TOUCH_CLOSE_BREAK_PROXY'
+  | 'INVALID_DATA';
+
 /**
- * Daily-OHLC proxy label only: the next session's range intersects the level and
- * the close finishes on the expected side. Daily data cannot prove an intraday rejection.
+ * Classify next-session daily OHLC evidence. A close-side proxy is not proof of
+ * intraday rejection; no-touch and gap-through outcomes are not binary failures.
  */
-export function labelCandidate(cand: Candidate, nextFut: FutData): 0 | 1 {
-  const lvl = cand.level;
-  const touched = nextFut.low <= lvl * 1.001 && nextFut.high >= lvl * 0.999;
-  if (!touched) return 0;
-  if (cand.side === 'S') return nextFut.close >= lvl * 0.999 ? 1 : 0;
-  return nextFut.close <= lvl * 1.001 ? 1 : 0;
+export function classifyCandidateOutcome(cand: Candidate, nextFut: FutData): CandidateOutcome {
+  const values = [cand.level, nextFut.open, nextFut.high, nextFut.low, nextFut.close];
+  if (values.some((value) => !Number.isFinite(value) || value <= 0) ||
+    nextFut.high < nextFut.low || nextFut.open < nextFut.low || nextFut.open > nextFut.high ||
+    nextFut.close < nextFut.low || nextFut.close > nextFut.high ||
+    (cand.side !== 'S' && cand.side !== 'R')) return 'INVALID_DATA';
+
+  const touched = nextFut.low <= cand.level && nextFut.high >= cand.level;
+  if (!touched) {
+    if (cand.side === 'S' && nextFut.high < cand.level) return 'GAP_THROUGH';
+    if (cand.side === 'R' && nextFut.low > cand.level) return 'GAP_THROUGH';
+    return 'NO_TOUCH';
+  }
+
+  const held = cand.side === 'S' ? nextFut.close >= cand.level : nextFut.close <= cand.level;
+  return held ? 'TOUCH_CLOSE_HOLD_PROXY' : 'TOUCH_CLOSE_BREAK_PROXY';
+}
+
+/** Binary ML target only for levels actually intersected by the next-session range. */
+export function labelCandidate(cand: Candidate, nextFut: FutData): 0 | 1 | null {
+  const outcome = classifyCandidateOutcome(cand, nextFut);
+  if (outcome === 'TOUCH_CLOSE_HOLD_PROXY') return 1;
+  if (outcome === 'TOUCH_CLOSE_BREAK_PROXY') return 0;
+  return null;
 }

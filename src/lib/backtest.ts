@@ -2,11 +2,11 @@
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, labelCandidate, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
-const MODEL_KEY_PREFIX = 'nsr.chosenModel.v9';
+const MODEL_KEY_PREFIX = 'nsr.chosenModel.v11';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
 const MAX_CANDS_PER_SIDE = 6;
 
@@ -30,6 +30,7 @@ interface Dataset {
   daysUsed: string[];
   nDays: number;
   excludedSessions: { date: string; reason: string }[];
+  outcomeCounts: { holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; invalid: number };
 }
 
 /** Detect any missing scheduled session between two downloaded sessions. */
@@ -63,6 +64,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const rowSessionIndexes: number[] = [];
   const daysUsed: string[] = [];
   const excludedSessions: { date: string; reason: string }[] = [];
+  const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, invalid: 0 };
   if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
   if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
   for (let i = 1; i < sorted.length - 1; i++) {
@@ -108,22 +110,33 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     const nearCandidates = generateCandidates(snap)
       .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
     const cands = selectNearestCandidates(snap, nearCandidates, MAX_CANDS_PER_SIDE);
-    if (cands.length < 3 || !cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Not enough valid support and resistance candidates to form a balanced training session.' });
+    if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis requires at least two distinct support and two distinct resistance candidates; this session was excluded to keep backtest eligibility aligned.' });
       continue;
     }
     const sessionRows: { features: number[]; label: number }[] = [];
     let invalidFeature = false;
     for (const c of cands) {
+      const outcome = classifyCandidateOutcome(c, snap.nextFut);
+      if (outcome === 'NO_TOUCH') { outcomeCounts.noTouch++; continue; }
+      if (outcome === 'GAP_THROUGH') { outcomeCounts.gapThrough++; continue; }
+      if (outcome === 'INVALID_DATA') { outcomeCounts.invalid++; continue; }
       const features = extractFeatures(c, snap, cands);
       if (features.some((v) => !Number.isFinite(v))) {
         invalidFeature = true;
         break;
       }
-      sessionRows.push({ features, label: labelCandidate(c, snap.nextFut) });
+      const label = outcome === 'TOUCH_CLOSE_HOLD_PROXY' ? 1 : 0;
+      if (label === 1) outcomeCounts.holdProxy++;
+      else outcomeCounts.breakProxy++;
+      sessionRows.push({ features, label });
     }
-    if (invalidFeature || !sessionRows.length) {
+    if (invalidFeature) {
       excludedSessions.push({ date: day.tradeDate, reason: 'One or more candidate feature vectors were non-computable; the session was excluded as a whole.' });
+      continue;
+    }
+    if (!sessionRows.length) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'No candidates were touched by the next-session range; no-touch and gap-through outcomes were excluded from the binary touch-response model.' });
       continue;
     }
     daysUsed.push(day.tradeDate);
@@ -134,7 +147,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       rowSessionIndexes.push(i);
     }
   }
-  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length, excludedSessions };
+  return { X, y, rowDates, rowSessionIndexes, sessionDates: sorted.map((d) => d.tradeDate), daysUsed, nDays: daysUsed.length, excludedSessions, outcomeCounts };
 }
 
 /**
@@ -207,7 +220,7 @@ export async function runBacktest(
   onProgress({ phase: 'training', done: 0, total: 1, message: 'Building labelled dataset…' });
   const ds = buildDataset(days, symbol);
   if (ds.X.length < 40) {
-    throw new Error(`Dataset too small (${ds.X.length} samples). Try a longer window.`);
+    throw new Error(`Dataset too small (${ds.X.length} touched-level samples). Outcomes excluded from binary training: no-touch ${ds.outcomeCounts.noTouch}, gap-through ${ds.outcomeCounts.gapThrough}, invalid ${ds.outcomeCounts.invalid}. Try a longer window.`);
   }
 
   const split = createChronologicalSessionSplit(ds.sessionDates.length);
@@ -277,7 +290,7 @@ export async function runBacktest(
   const trainedThrough = ds.sessionDates[latestTrainingSession];
   if (!trainedThrough) throw new Error('The final model training date could not be verified.');
   const stored: StoredModel = {
-    version: 9,
+    version: 11,
     symbol,
     name: winnerName,
     params: finalModel.getParams(),
@@ -333,7 +346,7 @@ function validModelParams(name: string, value: unknown): boolean {
   if (name === 'Logistic regression') return isFiniteVector(value.w, FEATURE_NAMES.length) && typeof value.b === 'number' && Number.isFinite(value.b);
   if (name === 'Ridge regression') return isFiniteVector(value.w, FEATURE_NAMES.length) && typeof value.b === 'number' && Number.isFinite(value.b) && typeof value.t === 'number' && Number.isFinite(value.t);
   if (name === 'k-NN (k=7)') return Array.isArray(value.X) && value.X.length >= 7 && value.X.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && Array.isArray(value.y) && value.y.length === value.X.length && value.y.every((v) => v === 0 || v === 1);
-  if (name === 'Neural net (13-12-1)') return Array.isArray(value.W1) && value.W1.length === 12 && value.W1.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && isFiniteVector(value.b1, 12) && isFiniteVector(value.W2, 12) && typeof value.b2 === 'number' && Number.isFinite(value.b2);
+  if (name === 'Neural net (11-12-1)') return Array.isArray(value.W1) && value.W1.length === 12 && value.W1.every((row) => isFiniteVector(row, FEATURE_NAMES.length)) && isFiniteVector(value.b1, 12) && isFiniteVector(value.W2, 12) && typeof value.b2 === 'number' && Number.isFinite(value.b2);
   return false;
 }
 
@@ -347,7 +360,7 @@ export function loadStoredModel(symbol: string, asOfDate?: string): StoredModel 
     const validTrainedDate = /^\d{4}-\d{2}-\d{2}$/.test(parsed.trainedThrough) && Number.isFinite(trainedDate.getTime()) && trainedDate.toISOString().slice(0, 10) === parsed.trainedThrough;
     const validTargetDate = !asOfDate || (/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && targetDate !== null && Number.isFinite(targetDate.getTime()) && targetDate.toISOString().slice(0, 10) === asOfDate);
     const modelAgeDays = targetDate && validTrainedDate ? (targetDate.getTime() - trainedDate.getTime()) / 86400000 : null;
-    if (parsed.version !== 9 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
+    if (parsed.version !== 11 || parsed.symbol !== symbol || !validTrainedDate || !validTargetDate ||
       (modelAgeDays !== null && (modelAgeDays < 0 || modelAgeDays > 7)) || !Array.isArray(parsed.featureNames) ||
       parsed.featureNames.length !== FEATURE_NAMES.length || parsed.featureNames.some((name, i) => name !== FEATURE_NAMES[i]) ||
       typeof parsed.hasEdge !== 'boolean' || !Number.isFinite(parsed.validationBaseline) || parsed.validationBaseline < 0 || parsed.validationBaseline > 1 ||

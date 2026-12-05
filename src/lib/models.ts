@@ -159,12 +159,12 @@ export class KnnModel implements Model {
   }
 }
 
-// ---------- tiny MLP (13 -> 12 -> 1) ----------
+// ---------- tiny MLP (11 -> 12 -> 1) ----------
 
 interface MlpParams { W1: number[][]; b1: number[]; W2: number[]; b2: number; }
 
 export class MlpModel implements Model {
-  name = 'Neural net (13-12-1)';
+  name = 'Neural net (11-12-1)';
   private W1: number[][] = [];
   private b1: number[] = [];
   private W2: number[] = [];

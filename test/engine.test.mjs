@@ -184,6 +184,12 @@ async function main() {
     !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
     throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
   }
+  const nearbyEvidenceLevel = confluenceLevel - 10;
+  const nearbyEvidenceCandidates = generateCandidates({ ...confluenceSnap, fut: { ...confluenceSnap.fut, low: nearbyEvidenceLevel } });
+  if (!nearbyEvidenceCandidates.some((candidate) => candidate.level === confluenceLevel) ||
+    !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
+    throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
+  }
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
@@ -272,14 +278,21 @@ async function main() {
   if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) throw new Error('missing sides');
 
   const f = extractFeatures(cands[0], snap, cands);
-  if (f.length !== 13 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
+  if (f.length !== 11 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
+  if (cands.some((candidate) => candidate.source.includes('Max pain'))) throw new Error('combined CE/PE max pain must not be promoted as directional S/R evidence');
+  const supportCandidate = cands.find((candidate) => candidate.side === 'S');
+  const resistanceCandidate = cands.find((candidate) => candidate.side === 'R');
+  const cePerturbed = { ...snap, maxPain: snap.maxPain + 500, strikes: snap.strikes.map((strike) => ({ ...strike, ceOi: strike.ceOi * 3, ceOiChg: strike.ceOiChg + 90000, ceVol: strike.ceVol * 4 })) };
+  const pePerturbed = { ...snap, maxPain: snap.maxPain - 500, strikes: snap.strikes.map((strike) => ({ ...strike, peOi: strike.peOi * 3, peOiChg: strike.peOiChg - 90000, peVol: strike.peVol * 4 })) };
+  if (JSON.stringify(extractFeatures(supportCandidate, snap, cands)) !== JSON.stringify(extractFeatures(supportCandidate, cePerturbed, cands))) throw new Error('support feature vector changed when only CE-side evidence changed');
+  if (JSON.stringify(extractFeatures(resistanceCandidate, snap, cands)) !== JSON.stringify(extractFeatures(resistanceCandidate, pePerturbed, cands))) throw new Error('resistance feature vector changed when only PE-side evidence changed');
   const invalidScoreModel = {
     name: 'Logistic regression',
-    params: { w: new Array(13).fill(0), b: 0 },
-    scaler: { mean: new Array(13).fill(0), std: new Array(13).fill(1) },
+    params: { w: new Array(11).fill(0), b: 0 },
+    scaler: { mean: new Array(11).fill(0), std: new Array(11).fill(1) },
   };
   let nonFiniteScoreRejected = false;
-  try { scoreCandidate(invalidScoreModel, [...new Array(12).fill(0), Number.NaN]); }
+  try { scoreCandidate(invalidScoreModel, [...new Array(10).fill(0), Number.NaN]); }
   catch (e) { nonFiniteScoreRejected = String(e).includes('non-finite score'); }
   if (!nonFiniteScoreRejected) throw new Error('non-finite model score was silently replaced with a neutral score');
 
@@ -324,7 +337,7 @@ async function main() {
   }
   console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
   if (ds.X.length === 0) throw new Error('empty dataset');
-  if (ds.X[0].length !== 13) throw new Error('feature width mismatch');
+  if (ds.X[0].length !== 11) throw new Error('feature width mismatch');
   if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
   if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');
 
