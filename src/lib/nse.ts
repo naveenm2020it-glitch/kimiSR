@@ -5,13 +5,27 @@ export const NSE_BASE = 'https://archives.nseindia.com';
 const NSE_ARCHIVE_MIRROR = 'https://nsearchives.nseindia.com';
 const NSE_RELAY_BASE = ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 
-// NSE F&O trading calendar for 2026 from circular NSE/FAOP/71777 (12 Dec 2025).
-const NSE_FO_HOLIDAYS_2026 = new Set([
-  '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26', '2026-03-31', '2026-04-03',
-  '2026-04-14', '2026-05-01', '2026-05-28', '2026-06-26', '2026-09-14',
-  '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
-]);
-const NSE_FO_SPECIAL_SESSIONS_2026 = new Set(['2026-11-08']);
+import calendarData from '@/data/nse-fo-calendar.json';
+
+interface CalendarYear {
+  sourceCircular: string;
+  sourceDate: string;
+  amendmentCirculars?: string[];
+  holidays: string[];
+  specialSessions: string[];
+}
+const NSE_FO_CALENDAR = calendarData as {
+  schemaVersion: number;
+  segment: string;
+  timezone: string;
+  years: Record<string, CalendarYear>;
+};
+function calendarFor(dateISO: string): CalendarYear {
+  const year = String(parseISODate(dateISO).getUTCFullYear());
+  const calendar = NSE_FO_CALENDAR.years[year];
+  if (!calendar) throw new RangeError(`Verified NSE F&O calendar for ${year} is not published in this app yet. Update src/data/nse-fo-calendar.json from the official NSE F&O circular; dates will not be guessed.`);
+  return calendar;
+}
 
 function parseISODate(dateISO: string): Date {
   const match = dateISO.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -22,28 +36,27 @@ function parseISODate(dateISO: string): Date {
   return date;
 }
 
-/** The built-in official F&O holiday calendar currently covers 2026 only. */
+/** Calendar coverage is data-driven; adding a year requires only a sourced JSON entry. */
 export function isNseFoCalendarCovered(dateISO: string): boolean {
-  return parseISODate(dateISO).getUTCFullYear() === 2026;
+  const date = parseISODate(dateISO);
+  return Boolean(NSE_FO_CALENDAR.years[String(date.getUTCFullYear())]);
 }
 
-/** True only for dates known to be F&O trading sessions in the built-in 2026 calendar. */
+/** True only for dates covered by a verified, versioned NSE F&O calendar. */
 export function isNseFoTradingSessionDate(dateISO: string): boolean {
   const date = parseISODate(dateISO);
-  if (date.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${date.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
-  if (NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
+  const calendar = calendarFor(dateISO);
+  if (calendar.holidays.includes(dateISO)) return false;
   const day = date.getUTCDay();
-  return (day !== 0 && day !== 6) || NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
+  return (day !== 0 && day !== 6) || calendar.specialSessions.includes(dateISO);
 }
 
 export function isNseFoHoliday(dateISO: string): boolean {
-  parseISODate(dateISO);
-  return NSE_FO_HOLIDAYS_2026.has(dateISO);
+  return calendarFor(dateISO).holidays.includes(dateISO);
 }
 
 export function isNseFoSpecialSession(dateISO: string): boolean {
-  parseISODate(dateISO);
-  return NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
+  return calendarFor(dateISO).specialSessions.includes(dateISO);
 }
 
 /** Candidate URL for the official UDiFF F&O bhavcopy for one trading day. */
@@ -164,11 +177,10 @@ export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: 
   }
 }
 
-/** Most recent known F&O trading sessions, inclusive of the supplied date. */
+/** Most recent verified F&O sessions, inclusive; year boundaries require each year's circular data. */
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
   const d = parseISODate(fromISO);
-  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   const out: string[] = [];
   while (out.length < count) {
     const iso = d.toISOString().slice(0, 10);
@@ -178,12 +190,14 @@ export function recentWeekdays(fromISO: string, count: number): string[] {
   return out;
 }
 
-/** Next known F&O trading session (includes the 2026 Muhurat Sunday session). */
+/** Next verified F&O session; checks the official calendar when crossing a year. */
 export function nextWeekday(fromISO: string): string {
   const d = parseISODate(fromISO);
-  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
-  do { d.setUTCDate(d.getUTCDate() + 1); } while (!isNseFoTradingSessionDate(d.toISOString().slice(0, 10)));
-  return d.toISOString().slice(0, 10);
+  do {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const iso = d.toISOString().slice(0, 10);
+    if (isNseFoTradingSessionDate(iso)) return iso;
+  } while (true);
 }
 
 export function fmtDate(iso: string): string {
