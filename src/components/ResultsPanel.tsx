@@ -186,7 +186,12 @@ export function ResultsPanel({ outcome }: Props) {
                 <tr className="text-left text-muted-foreground border-b border-border">
                   <th className="py-1.5 pr-4 font-medium">Level</th>
                   <th className="py-1.5 pr-4 font-medium">Side</th>
-                  <th className="py-1.5 pr-4 font-medium">Ranking score</th>
+                  <th className="py-1.5 pr-4 font-medium">OI dom.</th>
+                  <th className="py-1.5 pr-4 font-medium">+OI</th>
+                  <th className="py-1.5 pr-4 font-medium">Volume</th>
+                  <th className="py-1.5 pr-4 font-medium">Proximity</th>
+                  <th className="py-1.5 pr-4 font-medium">Persistence</th>
+                  <th className="py-1.5 pr-4 font-medium">Final score</th>
                   <th className="py-1.5 pr-4 font-medium">Pattern source</th>
                   <th className="py-1.5 font-medium">Picked</th>
                 </tr>
@@ -197,12 +202,18 @@ export function ResultsPanel({ outcome }: Props) {
                   .sort((a, b) => b.level - a.level)
                   .map((c, i) => {
                     const picked = report.levels.some((l) => l.side === c.side && l.level === c.level);
+                    const pct = (value?: number) => value === undefined ? '—' : `${(value * 100).toFixed(0)}%`;
                     return (
                       <tr key={i} className="border-b border-border/50">
                         <td className="py-1.5 pr-4 tnum">{fmtNum(c.level)}</td>
                         <td className={`py-1.5 pr-4 ${c.side === 'S' ? 'text-emerald-500' : 'text-red-400'}`}>
                           {c.side === 'S' ? 'Support' : 'Resistance'}
                         </td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiConcentration)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.positiveOiAddition)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.optionVolume)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.proximity)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.persistenceScore)}</td>
                         <td className="py-1.5 pr-4 tnum">{(c.score * 100).toFixed(0)}/100</td>
                         <td className="py-1.5 pr-4 text-muted-foreground">{c.source}</td>
                         <td className="py-1.5">{picked ? 'Yes' : <span className="text-muted-foreground">—</span>}</td>
