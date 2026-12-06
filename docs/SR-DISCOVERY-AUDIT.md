@@ -3,7 +3,7 @@
 Audit date: 6 December 2026  
 Repository: `naveenm2020it-glitch/kimiSR`  
 Audit base: `main` at `248d299307558376b5bc8ea0975f012fbc0d1579`  
-Working branch: `fix/sr-grid-spacing-function-audit`
+Working branch: `fix/local-range-candidate-discovery`
 
 ## Executive verdict
 
@@ -22,9 +22,9 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 | High | PCR combines PE and CE OI and was included in both sides' feature vectors; max pain also combines CE/PE OI and could become a directional candidate. | This conflicts with the project's strict CE/PE separation rule unless explicitly treated as a separate neutral context signal. |
 | Medium | Near-price deduplication previously dropped a nearby candidate without merging its source evidence. | Fixed on the audit branch: only exact-price candidates are merged; nearby distinct prices remain separately traceable and output selection applies its separate minimum-spacing rule. |
 | Medium | The previous fixed minimum separation was `0.12%` of the reference close, which could reject adjacent 25-point FINNIFTY strikes near 26,000. | Fixed on `fix/sr-grid-spacing-function-audit`: the threshold is now capped by the observed selected-expiry strike interval, with regression coverage for 25-point spacing and invalid reference prices. |
-| Medium | Existing tests verify rank-by-distance, but do not validate the heuristic's predictive edge or weak-level rejection. | Added regression tests for shared S1/S2/R1/R2 selection and per-rank outcome accounting; no evidence-quality threshold or score tuning has been validated yet. |
+| High | Historical replays show the current score-selected secondary levels underperform the nearest-level baseline, especially S2/R2. OI share and OI dominance are highly correlated (r≈0.90). | No score weights changed. The sample is still too small and partly uses unverified index high/low fields; extend the holdout before changing the score. |
 | High | OI walls, OI additions and volume hotspots were selected from the full option chain before the live 2% distance filter. A dominant far-away strike could therefore hide all useful local evidence on that side. | Fixed on `fix/local-range-candidate-discovery`: option evidence is now ranked inside the 2% publication range, with a regression test for out-of-range global walls. |
-| Medium | The agreed 5/10/20-session comparison is absent; the 30/60/90-session windows currently train ML models rather than compare multi-session S/R discovery methods. | The app has not tested the agreed recency-window alternatives. |
+| Medium | The agreed 5/10/20-session history-window comparison is still absent; recent work only evaluates the one-day method over 5/10/20-signal samples. | No multi-session OI persistence or recency-weighted discovery method has been implemented or validated. |
 
 ## Implemented on the audit branch
 
@@ -47,7 +47,18 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 - Bumped stored-model schema to v12 and hard-blocked candidate-level ML activation; candidate-level model metrics are now informational only.
 - Added synthetic regression cases for support and resistance touch/hold, touch/break, no-touch, gap-through and invalid OHLC.
 
-These are correctness safeguards and a more faithful test harness, not evidence of improved prediction accuracy. The latest Quality workflow run on this branch passed dependency audits, lint, engine/backtest tests, production build and browser E2E. Real NSE historical backtesting remains outstanding.
+These are correctness safeguards and a more faithful test harness, not evidence of improved prediction accuracy. The latest Quality workflow run passed dependency audits, lint, engine/backtest tests, production build and browser E2E. Preliminary historical replays now exist, but the agreed multi-session persistence comparison and a larger independent holdout remain outstanding.
+
+## Preliminary historical replay (diagnostic only)
+
+- Official October–November sample: 20 F&O sessions (23 Oct–19 Nov 2026). UDiFF underlying closes matched official NIFTY 50 index closes on all 20 sessions. The local-range candidate fix increased four-level publication from 16/20 to 20/20 sessions. Eighteen interior sessions had next-session official index OHLC labels.
+- Secondary January–February sample: Run 4 + Run 5 contain 40 sessions and 63,066 option rows. The earlier verification report retains 28 signal/next-session pairs after excluding eight unverified index dates and affected next sessions. This replay uses the backfill's index OHLC fields; high/low values were not independently re-verified, and the option-only data does not reproduce the production futures path.
+- On the 28-signal secondary sample, local-range candidate discovery produced four levels on 28/28 signals versus 24/28 with full-chain-first candidate selection.
+- The current heuristic's S2 touched 9/28 times versus 12/28 for the nearest-level baseline; R2 touched 0/28 versus 3/28. R1 also had fewer touches than the nearest baseline. In the separate official October–November sample, S2 touched 1/18 versus 4/18 for nearest-level selection.
+- OI share and OI dominance correlated at approximately 0.90 across 155 local candidates, confirming that the current score double-counts related OI concentration. Simple score variants did not demonstrate a stable improvement over the nearest baseline.
+- The 5/10/20 figures are rolling evaluation sample sizes of the current one-day method, not 5/10/20-session OI persistence models. No scoring weights were changed.
+
+These results identify a weak secondary-level ranking rule; they do not establish a profitable trading edge. The Jan–Feb sample's index high/low verification limitation and the small sample sizes prevent final score selection.
 
 ## Tester challenge / constraints
 
@@ -71,4 +82,4 @@ These are correctness safeguards and a more faithful test harness, not evidence 
 
 ## Verification boundary
 
-The latest Quality workflow run on the selected-rank branch passed dependency security audits, lint, engine/backtest tests, production build and browser E2E. This verifies code and UI behaviour, not S/R accuracy. No real NSE multi-session backtest has yet been run as part of this audit, and no accuracy improvement is claimed. The current backtest uses the nearest expiry; user-selected non-nearest expiry overrides are not yet replayed.
+The latest Quality workflow run on the candidate-range branch passed dependency security audits, lint, engine/backtest tests, production build and browser E2E. This verifies code and UI behaviour, not S/R accuracy. Preliminary single-day heuristic replays used real NSE option data, but the agreed multi-session OI-persistence backtest has not yet been run and no accuracy improvement is claimed. User-selected non-nearest expiry overrides are not yet replayed.
