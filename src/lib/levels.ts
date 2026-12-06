@@ -297,8 +297,7 @@ function strikeGridInterval(snap: MarketSnapshot): number {
   return snap.symbol === 'BANKNIFTY' ? 100 : snap.symbol === 'MIDCPNIFTY' ? 25 : 50;
 }
 
-/** Keep distinct published levels at least one observed strike interval apart,
- * while retaining the existing percentage cap for wider-strike indices.
+/** Cap percentage-based spacing at one observed strike interval.
  * This avoids rejecting adjacent 25-point FINNIFTY strikes near 26,000.
  */
 export function minimumLevelSeparation(snap: MarketSnapshot): number {
