@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, recentWeekdays, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
@@ -155,11 +155,26 @@ export async function analyze(
   }
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
-  // keep candidates near the previous close (requirement), relax if needed
-  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter(
-    (c) => Math.abs(c.level - snap.close) / snap.close < 0.02,
-  ));
-  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
+  // Keep the 2% safety boundary. Only scan all same-side OI strikes when the
+  // established generator cannot supply two candidates on that side.
+  const candidateSelection = selectCandidatesWithFallback(snap);
+  const cands = candidateSelection.candidates;
+  console.debug('[S/R candidate diagnostics]', {
+    date: tradeDateISO,
+    symbol,
+    expiry: snap.expiry,
+    close: snap.close,
+    ...candidateSelection.diagnostics,
+  });
+  if (candidateSelection.diagnostics.finalSupport < 2 || candidateSelection.diagnostics.finalResistance < 2) {
+    const d = candidateSelection.diagnostics;
+    throw new Error(
+      `Not enough distinct valid levels within 2% of close for ${symbol} ${snap.expiry} (close ${snap.close.toFixed(2)}). ` +
+      `Support: ${d.primarySupport} primary + ${d.fallbackSupport} fallback = ${d.finalSupport}/2. ` +
+      `Resistance: ${d.primaryResistance} primary + ${d.fallbackResistance} fallback = ${d.finalResistance}/2. ` +
+      'No artificial levels were created. Try another expiry or trading date.',
+    );
+  }
 
   const historyDays: DayData[] = [];
   if (persistenceWindow !== 'baseline') {
