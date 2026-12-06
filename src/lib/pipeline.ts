@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, selectCandidatesWithFallback, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, recentWeekdays, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
