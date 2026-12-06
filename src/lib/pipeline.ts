@@ -295,10 +295,11 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
-      .map(
-        (c) =>
-          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  ${c.source}`,
-      ),
+      .map((c) => {
+        const b = c.scoreBreakdown;
+        const pct = (value?: number) => value === undefined ? '—' : (value * 100).toFixed(0) + '%';
+        return `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  OImax ${pct(b?.oiShareOfMax)}  OIdom ${pct(b?.oiConcentration)}  OIΔ ${pct(b?.oiChangeNormalized)}  +OI ${pct(b?.positiveOiAddition)}  Vol ${pct(b?.optionVolume)}  Near ${pct(b?.proximity)}  Persist ${pct(b?.persistenceScore)}  ${c.source}`;
+      }),
     '',
     bar,
     '  Method: selected-expiry OI walls/additions, side-specific option volume,',
