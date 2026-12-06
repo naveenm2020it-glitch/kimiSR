@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, selectCandidatesWithFallback, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, extractFeatures, selectCandidatesWithFallback, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, recentWeekdays, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
@@ -19,7 +19,7 @@ export interface FetchDayResult {
 /** Cache-first day fetcher: local store -> NSE relay -> bounded browser fallbacks. */
 export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet. Update the calendar before downloading or analysing this date.`);
-  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
+  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the verified calendar.`);
   const cached = await findFileByDate(dateISO);
   if (cached) {
     const blob = await getFileBlob(cached.id);
@@ -42,7 +42,7 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
   if (!outcome || !outcome.bytes) {
     throw new Error(
       `Could not retrieve the official NSE UDiFF bhavcopy for ${dateISO}. ` +
-      `The date passed the app's 2026 F&O calendar check. ` +
+      `The date passed the app's verified, year-specific F&O calendar check. ` +
       `Download diagnostics: ${attempt.error || 'no valid ZIP received'}. ` +
       `The app will not substitute another date or incomplete market data. ` +
       `You can still download the official ZIP directly and import it locally.`,
@@ -105,15 +105,20 @@ async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promi
   return null;
 }
 
-function reasonFor(cand: Candidate, score: number): string[] {
-  const reasons: string[] = [`Source pattern: ${cand.source}`];
-  if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
-  else if (score >= 0.5) reasons.push('Mid-range relative ranking score; this is not a calibrated probability');
-  else reasons.push('Lower relative ranking score — treat as a weaker candidate');
-  if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest is concentrated at this strike');
-  if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
-  if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
-  if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
+function reasonFor(cand: Candidate, score: number, snap: Parameters<typeof extractFeatures>[1], candidates: Candidate[]): string[] {
+  const features = extractFeatures(cand, snap, candidates);
+  const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
+  const reasons: string[] = [
+    `Source pattern: ${cand.source}`,
+    `Same-side OI concentration: ${(features[3] * 100).toFixed(1)}% of OI below/above spot`,
+    `Positive OI addition component: ${(Math.max(0, features[2]) * 100).toFixed(1)}% of largest absolute same-side OI change`,
+    `Same-side traded volume: ${(features[4] * 100).toFixed(1)}% of volume below/above spot`,
+    `Proximity component: ${(proximity * 100).toFixed(1)}%`,
+  ];
+  if (score >= 0.62) reasons.push('Higher relative evidence score; not a calibrated probability');
+  else if (score >= 0.5) reasons.push('Mid-range relative evidence score; not a calibrated probability');
+  else reasons.push('Lower relative evidence score — weaker evidence, not a probability');
+  reasons.push('OI and volume do not identify whether buyers or sellers initiated trades; writer identity is unverified');
   return reasons;
 }
 
@@ -197,7 +202,7 @@ export async function analyze(
   const selection = persistenceWindow === 'baseline' ? selectPublishedLevels(snap, cands) : selectPublishedLevelsWithPersistence(snap, cands, historyDays);
   const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
     ...candidate,
-    reasons: [...reasonFor(candidate, candidate.score), ...(persistenceWindow === 'baseline' ? [] : ['Experimental ' + persistenceWindow + '-session OI persistence blend (50/50); not validated'])],
+    reasons: [...reasonFor(candidate, candidate.score, snap, cands), ...(persistenceWindow === 'baseline' ? [] : ['Experimental ' + persistenceWindow + '-session OI persistence blend (50/50); not validated'])],
   }));
   const selected = selection.selected.map((candidate) => ({
     ...candidate,
@@ -220,7 +225,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: persistenceWindow === 'baseline' ? (storedModel?.hasEdge ? 'Baseline heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Baseline heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Baseline heuristic ranking (no recent trained ML model)') : 'EXPERIMENT: ' + persistenceWindow + '-session OI persistence (50/50 blend; unvalidated; ML disabled)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}.${persistenceWindow === 'baseline' ? '' : ' Experimental ranking used exactly ' + historyDays.length + ' prior same-expiry sessions; this score blend is unvalidated.'} Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next verified F&O session (${nextWeekday(tradeDateISO)}); calendar dates are loaded from year-versioned NSE circular data. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}.${persistenceWindow === 'baseline' ? '' : ' Experimental ranking used exactly ' + historyDays.length + ' prior same-expiry sessions; this score blend is unvalidated.'} Published candidates use option-chain evidence only; no basis-shifted futures OHLC is used to create S/R levels. Futures OHLC remains only a clearly labelled close-basis proxy for historical touch/hold classification, not official index OHLC.` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -297,9 +302,9 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '',
     bar,
     '  Method: selected-expiry OI walls/additions, side-specific option volume,',
-    '  and futures OHLC shifted to the underlying scale using closing basis.',
+    '  and proximity. OI concentration is not proof of seller identity.',
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
-    '  futures OHLC is not official index OHLC. Daily proxy labels',
+    '  futures OHLC shifted by closing basis is only a proxy, not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
