@@ -190,6 +190,33 @@ async function main() {
     !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
     throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
   }
+  // Regression: global OI walls outside the 2% publication range must not hide stronger local evidence.
+  const rangeSnap = {
+    ...snap,
+    strikes: [
+      { ...snap.strikes[0], strike: 24000, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 1000, ceVol: 0, peVol: 10000 },
+      { ...snap.strikes[0], strike: 25000, ceOi: 0, peOi: 900000, ceOiChg: 0, peOiChg: 900, ceVol: 0, peVol: 9000 },
+      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 400000, ceOiChg: 0, peOiChg: 400, ceVol: 0, peVol: 4000 },
+      { ...snap.strikes[0], strike: 26000, ceOi: 0, peOi: 500000, ceOiChg: 0, peOiChg: 500, ceVol: 0, peVol: 5000 },
+      { ...snap.strikes[0], strike: 26150, ceOi: 500000, peOi: 0, ceOiChg: 500, peOiChg: 0, ceVol: 5000, peVol: 0 },
+      { ...snap.strikes[0], strike: 26200, ceOi: 400000, peOi: 0, ceOiChg: 400, peOiChg: 0, ceVol: 4000, peVol: 0 },
+      { ...snap.strikes[0], strike: 26300, ceOi: 300000, peOi: 0, ceOiChg: 300, peOiChg: 0, ceVol: 3000, peVol: 0 },
+      { ...snap.strikes[0], strike: 28000, ceOi: 1000000, peOi: 0, ceOiChg: 1000, peOiChg: 0, ceVol: 10000, peVol: 0 },
+    ],
+  };
+  const globalRangeCandidates = generateCandidates(rangeSnap);
+  const localRangeCandidates = generateCandidates(rangeSnap, 0.02);
+  if (!globalRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 24000 && candidate.source.includes('Put OI wall'))) {
+    throw new Error('global candidate fixture did not reproduce the out-of-range put OI wall');
+  }
+  if (!localRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 26000 && candidate.source.includes('Put OI wall')) ||
+    !localRangeCandidates.some((candidate) => candidate.side === 'R' && candidate.level === 26150 && candidate.source.includes('Call OI wall'))) {
+    throw new Error('candidate discovery did not select the strongest OI walls inside the publication range');
+  }
+  let invalidCandidateRangeRejected = false;
+  try { generateCandidates(rangeSnap, 0); } catch { invalidCandidateRangeRejected = true; }
+  if (!invalidCandidateRangeRejected) throw new Error('candidate discovery accepted a zero distance limit');
+
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
