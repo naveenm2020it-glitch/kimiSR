@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -270,6 +270,27 @@ async function main() {
   ], snap.close);
   if (rankedResistances[0].level !== snap.close + 100 || rankedResistances[0].rank !== 1 || rankedResistances[1].level !== snap.close + 200 || rankedResistances[1].rank !== 2) {
     throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
+  }
+
+  const narrowGridSnap = {
+    ...snap,
+    prevFut: null,
+    fut: { ...snap.fut, low: snap.close - 50, high: snap.close + 50 },
+    strikes: snap.strikes.map((strike) => ({
+      ...strike,
+      peOi: strike.strike === snap.close - 50 ? 200000 : strike.strike === snap.close - 100 ? 150000 : 0,
+      ceOi: strike.strike === snap.close + 50 ? 200000 : strike.strike === snap.close + 100 ? 150000 : 0,
+      peOiChg: 0, ceOiChg: 0, peVol: 0, ceVol: 0,
+    })),
+  };
+  const fallbackSelection = selectCandidatesWithFallback(narrowGridSnap);
+  if (fallbackSelection.diagnostics.primarySupport !== 1 || fallbackSelection.diagnostics.primaryResistance !== 1 ||
+    fallbackSelection.diagnostics.finalSupport < 2 || fallbackSelection.diagnostics.finalResistance < 2) {
+    throw new Error('candidate fallback did not recover a second distinct valid OI strike on both sides');
+  }
+  if (!fallbackSelection.candidates.some((candidate) => candidate.source.includes('Fallback put OI')) ||
+    !fallbackSelection.candidates.some((candidate) => candidate.source.includes('Fallback call OI'))) {
+    throw new Error('fallback candidate provenance was not retained');
   }
 
   const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
