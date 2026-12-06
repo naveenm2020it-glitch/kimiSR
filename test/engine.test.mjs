@@ -349,7 +349,9 @@ async function main() {
     const expectedScore = 0.35 * features[3] + 0.25 * Math.max(0, Math.min(1, features[2])) + 0.20 * features[4] + 0.20 * proximity;
     const b = candidate.scoreBreakdown;
     if (Math.abs(candidate.score - expectedScore) > 1e-12 ||
+      Math.abs(b.oiShareOfMax - features[1]) > 1e-12 ||
       Math.abs(b.oiConcentration - features[3]) > 1e-12 ||
+      Math.abs(b.oiChangeNormalized - features[2]) > 1e-12 ||
       Math.abs(b.positiveOiAddition - Math.max(0, Math.min(1, features[2]))) > 1e-12 ||
       Math.abs(b.optionVolume - features[4]) > 1e-12 ||
       Math.abs(b.proximity - proximity) > 1e-12 ||
