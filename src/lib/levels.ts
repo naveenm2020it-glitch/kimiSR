@@ -446,14 +446,22 @@ export function selectPublishedLevelsWithPersistence(
   snap: MarketSnapshot, candidates: Candidate[], historyDays: DayData[],
 ): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
   if (!historyDays.length) throw new Error('OI persistence requires historical NSE sessions.');
+  const historyDates = historyDays.map((day) => day.tradeDate);
+  if (historyDates.some((date) => !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || date >= snap.tradeDate) ||
+    new Set(historyDates).size !== historyDates.length) {
+    throw new Error('OI persistence history contains an invalid, duplicate or future session; future-data leakage was blocked.');
+  }
   const base = selectPublishedLevels(snap, candidates);
   const maps = historyDays.map((day) => {
-    const rows = day.contracts.filter((r) => r.symbol === snap.symbol && r.expiry === snap.expiry && (r.type === 'CE' || r.type === 'PE') && r.strike > 0 && r.oi > 0);
+    const rows = day.contracts.filter((r) => r.symbol === snap.symbol && r.expiry === snap.expiry && (r.type === 'CE' || r.type === 'PE') && r.strike > 0 && Number.isFinite(r.oi) && r.oi > 0);
     const ce = rows.filter((r) => r.type === 'CE');
     const pe = rows.filter((r) => r.type === 'PE');
     if (!ce.length || !pe.length) throw new Error('Incomplete same-expiry CE/PE OI history on ' + day.tradeDate + '.');
     const maxCe = Math.max(...ce.map((r) => r.oi));
     const maxPe = Math.max(...pe.map((r) => r.oi));
+    if (!Number.isFinite(maxCe) || maxCe <= 0 || !Number.isFinite(maxPe) || maxPe <= 0) {
+      throw new Error('Invalid same-expiry OI normalization data on ' + day.tradeDate + '.');
+    }
     return { CE: new Map(ce.map((r) => [r.strike, r.oi / maxCe])), PE: new Map(pe.map((r) => [r.strike, r.oi / maxPe])) };
   });
   const scored = base.scored.map((candidate) => {
