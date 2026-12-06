@@ -206,12 +206,8 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
   if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
 
-  push(snap.fut.low, 'S', "Day's underlying-equivalent low");
-  push(snap.fut.high, 'R', "Day's underlying-equivalent high");
-  if (snap.prevFut) {
-    push(snap.prevFut.low, 'S', 'Previous day underlying-equivalent low');
-    push(snap.prevFut.high, 'R', 'Previous day underlying-equivalent high');
-  }
+  // Futures OHLC is not index OHLC. Do not mix a basis-shifted proxy into the
+  // published option-derived S/R candidate set.
 
   const deduped: Candidate[] = [];
   for (const c of out) {
@@ -329,7 +325,11 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     const features = extractFeatures(candidate, snap, candidates);
     if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${candidate.side} at ${candidate.level}.`);
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
-    const score = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    // Use distinct evidence families once: OI concentration, positive OI
+    // additions, traded volume, and distance. OI-share and OI-dominance are
+    // correlated concentration measures; do not double-count both.
+    const positiveOiAddition = Math.max(0, Math.min(1, features[2]));
+    const score = 0.35 * features[3] + 0.25 * positiveOiAddition + 0.20 * features[4] + 0.20 * proximity;
     if (!Number.isFinite(score)) throw new Error(`Candidate score is non-computable for ${candidate.side} at ${candidate.level}.`);
     return { ...candidate, score, rank: 0, reasons: [] };
   });
