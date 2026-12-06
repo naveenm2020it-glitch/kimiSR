@@ -23,6 +23,16 @@ The scorer consumes the feature vector produced by `extractFeatures`:
 
 The score is a relative ranking value, not a calibrated probability. The weights are provisional engineering defaults and are not to be tuned using the final holdout.
 
+## Structured output
+
+Each scored candidate carries a `scoreBreakdown` object:
+- `oiConcentration`, `positiveOiAddition`, `optionVolume`, and `proximity` are normalized 0–1 components.
+- `heuristicScore` is the unchanged weighted heuristic before any experiment.
+- `persistenceScore` is present only when an experimental persistence window is selected.
+- `finalScore` matches the candidate's displayed `score`.
+
+The all-candidates table and downloaded report CSV expose these components separately so a high final score can be traced to its evidence. A blank persistence field means the baseline heuristic was used, not zero persistence evidence.
+
 ## Safety and interpretation
 
 - PE features are used for support candidates; CE features are used for resistance candidates. The two sides must not be pooled.
