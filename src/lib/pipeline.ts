@@ -161,7 +161,7 @@ export async function analyze(
   ));
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  let historyDays: DayData[] = [];
+  const historyDays: DayData[] = [];
   if (persistenceWindow !== 'baseline') {
     const required = Number(persistenceWindow);
     const dates = recentWeekdays(tradeDateISO, required + 1).slice(1);
