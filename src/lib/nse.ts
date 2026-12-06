@@ -193,11 +193,11 @@ export function recentWeekdays(fromISO: string, count: number): string[] {
 /** Next verified F&O session; checks the official calendar when crossing a year. */
 export function nextWeekday(fromISO: string): string {
   const d = parseISODate(fromISO);
-  do {
+  for (;;) {
     d.setUTCDate(d.getUTCDate() + 1);
     const iso = d.toISOString().slice(0, 10);
     if (isNseFoTradingSessionDate(iso)) return iso;
-  } while (true);
+  }
 }
 
 export function fmtDate(iso: string): string {
