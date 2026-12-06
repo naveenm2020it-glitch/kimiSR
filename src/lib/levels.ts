@@ -334,7 +334,7 @@ export function scoreCandidateEvidence(features: number[]): {
   const oiConcentration = features[3];
   const optionVolume = features[4];
   if ([oiShareOfMax, oiConcentration, optionVolume].some((value) => value < 0 || value > 1)) {
-    throw new RangeError('Normalized OI concentration and option-volume shares must be between zero and one.');
+    throw new RangeError('Normalized OI shares and option-volume share must be between zero and one.');
   }
   const score = 0.35 * oiConcentration + 0.25 * positiveOiAddition + 0.20 * optionVolume + 0.20 * proximity;
   if (![oiConcentration, positiveOiAddition, optionVolume, proximity, score].every(Number.isFinite)) {
