@@ -6,6 +6,17 @@ This document is the release checklist for customer-facing use. Passing CI is ne
 
 **NO-GO for customer production claims or trading reliance.** The app may be demonstrated as an experimental research tool with its limitations visible. Do not describe its levels as proven, profitable, or confirmed seller positions.
 
+## Existing diagnostic evidence
+
+The December 6, 2026 S/R discovery audit recorded weak results for the existing ranker:
+
+- On the 18-session October–November replay, S2 touched 1/18 times (1 hold, 0 breaks, 17 no-touch), while the nearest-level baseline touched 4/18 (2 holds, 2 breaks, 14 no-touch).
+- On a separate 28-pair January–February diagnostic, S2 touched 9/28 versus 12/28 for nearest-level; R2 touched 0/28 versus 3/28.
+- The 5/10/20-session persistence research reproduction did not improve S2 touch frequency over the one-day score (7/24 vs 9/24; 5/21 vs 6/21; 2/12 vs 3/12).
+- The January–February replay had unverified index high/low fields and was not a production TypeScript replay. These are warning signals, not final performance estimates.
+
+Therefore the current evidence does **not** support marketing S2 as a strong level or claiming persistence improves accuracy. The revised heuristic score has not yet been run through an equivalent verified production replay.
+
 ## Blocking gates
 
 ### 1. Official historical dataset
