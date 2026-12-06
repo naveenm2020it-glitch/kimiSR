@@ -288,7 +288,20 @@ export function selectCandidatesWithFallback(
   const deduped = combined.filter((candidate, index) =>
     combined.findIndex((other) => other.side === candidate.side && other.level === candidate.level) === index,
   );
-  const candidates = selectNearestCandidates(snap, deduped, maxPerSide);
+  // Select the nearest levels subject to the same minimum separation used by
+  // publication. A plain nearest-N slice can otherwise discard every spaced
+  // fallback candidate when several primary candidates are tightly clustered.
+  const selectSpaced = (side: Side) => {
+    const chosen: Candidate[] = [];
+    const ordered = deduped.filter((candidate) => candidate.side === side)
+      .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level);
+    for (const candidate of ordered) {
+      if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
+      if (chosen.length === maxPerSide) break;
+    }
+    return chosen;
+  };
+  const candidates = [...selectSpaced('S'), ...selectSpaced('R')];
   return {
     candidates,
     diagnostics: {
