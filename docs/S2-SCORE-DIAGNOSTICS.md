@@ -33,7 +33,7 @@ Each scored candidate carries a `scoreBreakdown` object:
 - `persistenceScore` is present only when an experimental persistence window is selected.
 - `finalScore` matches the candidate's displayed `score`.
 
-The all-candidates table and downloaded report CSV expose these components separately so a high final score can be traced to its evidence. A blank persistence field means the baseline heuristic was used, not zero persistence evidence.
+The all-candidates table and downloaded TXT/CSV reports expose these components separately so a high final score can be traced to its evidence. A blank persistence field means the baseline heuristic was used, not zero persistence evidence.
 
 ## Safety and interpretation
 
