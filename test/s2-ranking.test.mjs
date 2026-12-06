@@ -24,7 +24,10 @@ closeTo(capped.positiveOiAddition, 1, 'positive OI change upper clamp');
 closeTo(capped.proximity, 0, 'far-distance proximity clamp');
 closeTo(capped.score, 0.35 * 0.5 + 0.25 + 0.20 * 0.25, 'bounded combined score');
 
-for (const bad of [[], [0, 0, 0, 0], [0, 0, NaN, 0, 0], [0, 0, 0, Infinity, 0]]) {
+for (const bad of [
+  [], [0, 0, 0, 0], [0, 0, NaN, 0, 0], [0, 0, 0, Infinity, 0],
+  [0, 0, 0, -0.01, 0], [0, 0, 0, 1.01, 0], [0, 0, 0, 0, -0.01], [0, 0, 0, 0, 1.01],
+]) {
   let rejected = false;
   try { scoreCandidateEvidence(bad); } catch (error) { rejected = error instanceof RangeError; }
   if (!rejected) throw new Error('invalid feature vector was not rejected');
