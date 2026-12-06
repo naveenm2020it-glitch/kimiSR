@@ -1,6 +1,6 @@
 # Support / Resistance discovery audit
 
-Audit date: 5 December 2026  
+Audit date: 6 December 2026  
 Repository: `naveenm2020it-glitch/kimiSR`  
 Audit base: `main` at `62502dcf804627ad75c838ce065ee8dc3452d891`  
 Working branch: `test/selected-rank-adversarial-backtest`
@@ -21,7 +21,7 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 | High | No minimum score/evidence-quality threshold is applied before selecting the top two levels. | Weak candidates can be promoted merely because two candidates exist. |
 | High | PCR combines PE and CE OI and was included in both sides' feature vectors; max pain also combines CE/PE OI and could become a directional candidate. | This conflicts with the project's strict CE/PE separation rule unless explicitly treated as a separate neutral context signal. |
 | Medium | Near-price deduplication previously dropped a nearby candidate without merging its source evidence. | Fixed on the audit branch: only exact-price candidates are merged; nearby distinct prices remain separately traceable and output selection applies its separate minimum-spacing rule. |
-| Medium | The fixed minimum separation is `0.12%` of the reference close, and the tests do not compare it against each instrument's actual strike interval. | A fixed distance may discard a valid nearby strike or retain a level that is too close, depending on the instrument and session. |
+| Medium | The previous fixed minimum separation was `0.12%` of the reference close, which could reject adjacent 25-point FINNIFTY strikes near 26,000. | Fixed on `fix/sr-grid-spacing-function-audit`: the threshold is now capped by the observed selected-expiry strike interval, with regression coverage for 25-point spacing and invalid reference prices. |
 | Medium | Existing tests verify rank-by-distance, but do not validate the heuristic's predictive edge or weak-level rejection. | Added regression tests for shared S1/S2/R1/R2 selection and per-rank outcome accounting; no evidence-quality threshold or score tuning has been validated yet. |
 | Medium | The agreed 5/10/20-session comparison is absent; the 30/60/90-session windows currently train ML models rather than compare multi-session S/R discovery methods. | The app has not tested the agreed recency-window alternatives. |
 
@@ -39,6 +39,7 @@ The NSE parsing and chronological backtest infrastructure have substantial safeg
 - Added separate S1/S2/R1/R2 outcome counts, no-touch/gap-through rates and a nearest-level baseline.
 - Added paired hold-proxy comparisons restricted to sessions where both the selected level and nearest baseline were touched, avoiding a misleading comparison across different samples.
 - Candidate discovery and published-level tie-breakers are deterministic under shuffled input rows; regression coverage verifies candidate and rank-order invariance.
+- Corrected published-level minimum separation to respect the selected expiry's observed strike interval. The prior 0.12%-only threshold could require more than one 25-point FINNIFTY strike step and incorrectly prevent a valid second level from being published.
 - Quality workflow triggers cover stacked PRs targeting `fix/**` and test-branch pushes, preventing the selected-rank branch from bypassing CI.
 - Backtest now returns selected-rank results even when there are too few binary candidate samples or independent sessions to evaluate ML; it no longer discards the useful rank results with an ML-only error.
 - Bumped stored-model schema to v12 and hard-blocked candidate-level ML activation; candidate-level model metrics are now informational only.
