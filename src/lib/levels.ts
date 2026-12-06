@@ -373,3 +373,40 @@ export function labelCandidate(cand: Candidate, nextFut: FutData): 0 | 1 | null 
   if (outcome === 'TOUCH_CLOSE_BREAK_PROXY') return 0;
   return null;
 }
+
+
+/** Exploratory 50/50 blend of current ranking and prior same-expiry OI concentration. */
+export function selectPublishedLevelsWithPersistence(
+  snap: MarketSnapshot, candidates: Candidate[], historyDays: DayData[],
+): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
+  if (!historyDays.length) throw new Error('OI persistence requires historical NSE sessions.');
+  const base = selectPublishedLevels(snap, candidates);
+  const maps = historyDays.map((day) => {
+    const rows = day.contracts.filter((r) => r.symbol === snap.symbol && r.expiry === snap.expiry && (r.type === 'CE' || r.type === 'PE') && r.strike > 0 && r.oi > 0);
+    const ce = rows.filter((r) => r.type === 'CE');
+    const pe = rows.filter((r) => r.type === 'PE');
+    if (!ce.length || !pe.length) throw new Error('Incomplete same-expiry CE/PE OI history on ' + day.tradeDate + '.');
+    const maxCe = Math.max(...ce.map((r) => r.oi));
+    const maxPe = Math.max(...pe.map((r) => r.oi));
+    return { CE: new Map(ce.map((r) => [r.strike, r.oi / maxCe])), PE: new Map(pe.map((r) => [r.strike, r.oi / maxPe])) };
+  });
+  const scored = base.scored.map((candidate) => {
+    const side = candidate.side === 'S' ? 'PE' : 'CE';
+    const persistence = maps.reduce((sum, day) => sum + (day[side].get(candidate.level) ?? 0), 0) / maps.length;
+    const score = 0.5 * candidate.score + 0.5 * persistence;
+    if (!Number.isFinite(score)) throw new Error('OI persistence score is non-computable.');
+    return { ...candidate, score };
+  });
+  const minSep = snap.close * 0.0012;
+  const pick = (pool: ScoredLevel[]) => {
+    const chosen: ScoredLevel[] = [];
+    const sorted = pool.slice().sort((a, b) => b.score - a.score || Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level || a.source.localeCompare(b.source));
+    for (const item of sorted) {
+      if (chosen.every((old) => Math.abs(old.level - item.level) >= minSep)) chosen.push(item);
+      if (chosen.length === 2) break;
+    }
+    return rankCandidatesByProximity(chosen, snap.close);
+  };
+  const selected = [...pick(scored.filter((x) => x.side === 'S')), ...pick(scored.filter((x) => x.side === 'R'))];
+  return { scored, selected, nearest: base.nearest };
+}

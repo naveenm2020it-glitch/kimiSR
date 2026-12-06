@@ -3,8 +3,8 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
-import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, selectPublishedLevelsWithPersistence, underlyingPriceCoverage } from './levels';
+import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, recentWeekdays, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -126,11 +126,14 @@ export interface AnalysisOutcome {
   viz: { strikes: StrikeData[]; close: number };
 }
 
+export type PersistenceWindow = 'baseline' | '5' | '10' | '20';
+
 export async function analyze(
   symbol: string,
   tradeDateISO: string,
   expiryOverride: string | null,
   isCurrent: () => boolean = () => true,
+  persistenceWindow: PersistenceWindow = 'baseline',
 ): Promise<AnalysisOutcome> {
   const main = await fetchDay(tradeDateISO);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
@@ -158,13 +161,28 @@ export async function analyze(
   ));
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
+  let historyDays: DayData[] = [];
+  if (persistenceWindow !== 'baseline') {
+    const required = Number(persistenceWindow);
+    const dates = recentWeekdays(tradeDateISO, required + 1).slice(1);
+    for (const date of dates) {
+      if (!isCurrent()) throw new Error('Analysis cancelled because the selected inputs changed.');
+      let historical: DayData;
+      try { historical = (await fetchDay(date)).day; }
+      catch (error) { throw new Error('OI persistence requires ' + required + ' previous official NSE sessions. Missing ' + date + ': ' + (error instanceof Error ? error.message : String(error)) + ' Import that official NSE ZIP/CSV and retry. No baseline fallback was used.'); }
+      const rows = historical.contracts.filter((r) => r.symbol === symbol && r.expiry === snap.expiry && (r.type === 'CE' || r.type === 'PE') && r.strike > 0 && r.oi > 0);
+      if (!rows.some((r) => r.type === 'CE') || !rows.some((r) => r.type === 'PE')) throw new Error('Same-expiry CE and PE OI are unavailable for ' + date + ' (' + snap.expiry + '). No baseline fallback was used.');
+      historyDays.push(historical);
+    }
+    if (historyDays.length !== required) throw new Error('OI persistence requires exactly ' + required + ' prior sessions.');
+  }
   const storedModel = loadStoredModel(symbol, tradeDateISO);
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
   // Keep ML out of production scoring until selected-rank validation is implemented and passes.
-  const selection = selectPublishedLevels(snap, cands);
+  const selection = persistenceWindow === 'baseline' ? selectPublishedLevels(snap, cands) : selectPublishedLevelsWithPersistence(snap, cands, historyDays);
   const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
     ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
+    reasons: [...reasonFor(candidate, candidate.score), ...(persistenceWindow === 'baseline' ? [] : ['Experimental ' + persistenceWindow + '-session OI persistence blend (50/50); not validated'])],
   }));
   const selected = selection.selected.map((candidate) => ({
     ...candidate,
@@ -185,9 +203,9 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
+    modelName: persistenceWindow === 'baseline' ? (storedModel?.hasEdge ? 'Baseline heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Baseline heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Baseline heuristic ranking (no recent trained ML model)') : 'EXPERIMENT: ' + persistenceWindow + '-session OI persistence (50/50 blend; unvalidated; ML disabled)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}.${persistenceWindow === 'baseline' ? '' : ' Experimental ranking used exactly ' + historyDays.length + ' prior same-expiry sessions; this score blend is unvalidated.'} Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 

@@ -25,6 +25,8 @@ interface Props {
   canAnalyze: boolean;
   onAnalyze: () => void;
   statusError: string | null;
+  persistenceWindow: 'baseline' | '5' | '10' | '20';
+  setPersistenceWindow: (value: 'baseline' | '5' | '10' | '20') => void;
 }
 
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -139,6 +141,16 @@ export function ControlsPanel(p: Props) {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-xs text-muted-foreground">Ranking experiment · OI persistence window</span>
+            <select className={selectCls} value={p.persistenceWindow} onChange={(e) => p.setPersistenceWindow(e.target.value as 'baseline' | '5' | '10' | '20')}>
+              <option value="baseline">Current method (baseline)</option>
+              <option value="5">5 prior NSE sessions</option>
+              <option value="10">10 prior NSE sessions</option>
+              <option value="20">20 prior NSE sessions</option>
+            </select>
+            {p.persistenceWindow !== 'baseline' && <span className="block text-[11px] leading-relaxed text-amber-500">Experimental and unvalidated. Requires same-expiry CE/PE OI for every prior session. Missing history stops analysis; no fallback.</span>}
           </label>
           <Separator />
           <Button className="w-full" onClick={p.onAnalyze} disabled={!p.canAnalyze || p.analyzing}>

@@ -150,6 +150,7 @@ export function ResultsPanel({ outcome }: Props) {
               {report.symbol} · levels for {fmtDate(report.forDate)}
             </CardTitle>
             <p className="mt-1 text-[11px] text-muted-foreground">Source data: {fmtDate(report.tradeDate)} · Target session: {fmtDate(report.forDate)}</p>
+            <p className="mt-1 text-[11px] font-medium text-foreground">{report.modelName}</p>
           </div>
           <Badge variant="outline" className="tnum font-normal">
             {outcome.fetchedVia.fromCache ? 'data: local copy' : `data: NSE via ${outcome.fetchedVia.proxy}`}

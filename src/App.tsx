@@ -38,6 +38,7 @@ export default function App() {
   const [expiry, setExpiry] = useState<string | null>(null);
   const [expiryTouched, setExpiryTouched] = useState(false);
   const [outcome, setOutcome] = useState<AnalysisOutcome | null>(null);
+  const [persistenceWindow, setPersistenceWindow] = useState<'baseline' | '5' | '10' | '20'>('baseline');
   const [analyzing, setAnalyzing] = useState(false);
 
   const [files, setFiles] = useState<StoredFile[]>([]);
@@ -135,7 +136,7 @@ export default function App() {
     setAnalyzing(true);
     setStatusError(null);
     try {
-      const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null, () => request === analysisRequestRef.current && symbolRef.current === requestSymbol);
+      const res = await analyze(requestSymbol, tradeDate, expiryTouched ? expiry : null, () => request === analysisRequestRef.current && symbolRef.current === requestSymbol, persistenceWindow);
       if (request !== analysisRequestRef.current) return;
       setOutcome(res);
       toast.success(`Levels generated for next trading session ${fmtDate(res.report.forDate)}`, {
@@ -246,6 +247,8 @@ export default function App() {
           canAnalyze={loadedDay !== null}
           onAnalyze={handleAnalyze}
           statusError={statusError}
+          persistenceWindow={persistenceWindow}
+          setPersistenceWindow={(value) => { setPersistenceWindow(value); analysisRequestRef.current++; setOutcome(null); setStatusError(null); }}
         />
         <ResultsPanel outcome={outcome} />
         <LibraryPanel
