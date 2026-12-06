@@ -461,12 +461,28 @@ export function selectPublishedLevelsWithPersistence(
     const ce = rows.filter((r) => r.type === 'CE');
     const pe = rows.filter((r) => r.type === 'PE');
     if (!ce.length || !pe.length) throw new Error('Incomplete same-expiry CE/PE OI history on ' + day.tradeDate + '.');
-    const maxCe = Math.max(...ce.map((r) => r.oi));
-    const maxPe = Math.max(...pe.map((r) => r.oi));
+    // Match buildSnapshot: aggregate duplicate contract rows by strike before normalization.
+    const aggregateByStrike = (contracts: typeof rows) => {
+      const totals = new Map<number, number>();
+      for (const row of contracts) {
+        if (!Number.isFinite(row.strike) || row.strike <= 0 || !Number.isFinite(row.oi) || row.oi < 0) {
+          throw new Error('Invalid same-expiry strike/OI row on ' + day.tradeDate + '.');
+        }
+        totals.set(row.strike, (totals.get(row.strike) ?? 0) + row.oi);
+      }
+      return totals;
+    };
+    const ceTotals = aggregateByStrike(ce);
+    const peTotals = aggregateByStrike(pe);
+    const maxCe = Math.max(0, ...ceTotals.values());
+    const maxPe = Math.max(0, ...peTotals.values());
     if (!Number.isFinite(maxCe) || maxCe <= 0 || !Number.isFinite(maxPe) || maxPe <= 0) {
       throw new Error('Invalid same-expiry OI normalization data on ' + day.tradeDate + '.');
     }
-    return { CE: new Map(ce.map((r) => [r.strike, r.oi / maxCe])), PE: new Map(pe.map((r) => [r.strike, r.oi / maxPe])) };
+    return {
+      CE: new Map([...ceTotals].map(([strike, oi]) => [strike, oi / maxCe])),
+      PE: new Map([...peTotals].map(([strike, oi]) => [strike, oi / maxPe])),
+    };
   });
   const scored = base.scored.map((candidate) => {
     const side = candidate.side === 'S' ? 'PE' : 'CE';
