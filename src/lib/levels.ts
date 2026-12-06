@@ -180,31 +180,31 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
   if (below.length) {
     const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
     if (sortedPe.length) {
-      push(sortedPe[0].strike, 'S', 'Put OI wall');
+      push(sortedPe[0].strike, 'S', 'Put OI concentration (writer unverified)');
       const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
-      if (second) push(second.strike, 'S', 'Secondary put OI wall');
+      if (second) push(second.strike, 'S', 'Secondary put OI concentration');
     }
   }
   if (above.length) {
     const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
     if (sortedCe.length) {
-      push(sortedCe[0].strike, 'R', 'Call OI wall');
+      push(sortedCe[0].strike, 'R', 'Call OI concentration (writer unverified)');
       const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
-      if (second) push(second.strike, 'R', 'Secondary call OI wall');
+      if (second) push(second.strike, 'R', 'Secondary call OI concentration');
     }
   }
 
   // Positive OI change means new positions were added; bhavcopy cannot identify the seller.
   const peAdditions = below.filter((s) => s.peOi > 0 && s.peOiChg > 0);
   const ceAdditions = above.filter((s) => s.ceOi > 0 && s.ceOiChg > 0);
-  if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'S', 'Put OI addition');
-  if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'R', 'Call OI addition');
+  if (peAdditions.length) push([...peAdditions].sort((a, b) => b.peOiChg - a.peOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'S', 'Put OI increase (initiator unknown)');
+  if (ceAdditions.length) push([...ceAdditions].sort((a, b) => b.ceOiChg - a.ceOiChg || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike)[0].strike, 'R', 'Call OI increase (initiator unknown)');
 
   // Keep put and call volume separate; CE and PE activity are not interchangeable.
   const putVolume = below.filter((s) => s.peVol > 0).sort((a, b) => b.peVol - a.peVol || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
   const callVolume = above.filter((s) => s.ceVol > 0).sort((a, b) => b.ceVol - a.ceVol || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
-  if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot');
-  if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot');
+  if (putVolume.length) push(putVolume[0].strike, 'S', 'Put volume hotspot (trade direction unknown)');
+  if (callVolume.length) push(callVolume[0].strike, 'R', 'Call volume hotspot (trade direction unknown)');
 
   // Futures OHLC is not index OHLC. Do not mix a basis-shifted proxy into the
   // published option-derived S/R candidate set.
@@ -270,7 +270,7 @@ export function selectCandidatesWithFallback(
       fallback.push({
         level,
         side,
-        source: side === 'S' ? 'Fallback put OI strike' : 'Fallback call OI strike',
+        source: side === 'S' ? 'Fallback put OI strike (writer unverified)' : 'Fallback call OI strike (writer unverified)',
       });
       accepted.push(level);
       if (spacedCount([...primary, ...fallback], side) >= 2) break;
