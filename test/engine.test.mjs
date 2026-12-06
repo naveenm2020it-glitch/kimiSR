@@ -299,6 +299,19 @@ async function main() {
   if (historicalPersistence.selected.length !== 4 || historicalPersistence.scored.some((candidate) => !Number.isFinite(candidate.score))) {
     throw new Error('valid prior-session OI persistence did not return four finite selected ranks');
   }
+  const splitContract = d1.day.contracts.find((row) => row.symbol === 'NIFTY' && row.expiry === snap.expiry && row.type === 'PE' && row.oi > 0);
+  if (!splitContract) throw new Error('historical OI duplicate-row fixture is unavailable');
+  const splitHistory = {
+    ...d1.day,
+    contracts: d1.day.contracts.flatMap((row) => row === splitContract
+      ? [{ ...row, oi: row.oi / 2 }, { ...row, oi: row.oi / 2 }]
+      : [row]),
+  };
+  const splitPersistence = selectPublishedLevelsWithPersistence(snap, fallbackSelection.candidates, [splitHistory]);
+  const scoreByLevel = (result) => result.scored.map((candidate) => [candidate.side, candidate.level, candidate.score]);
+  if (JSON.stringify(scoreByLevel(historicalPersistence)) !== JSON.stringify(scoreByLevel(splitPersistence))) {
+    throw new Error('historical OI persistence changed when one contract row was split into duplicate same-strike rows');
+  }
   let futureOiHistoryRejected = false;
   try { selectPublishedLevelsWithPersistence(snap, fallbackSelection.candidates, [d3.day]); }
   catch (e) { futureOiHistoryRejected = String(e).includes('future-data leakage was blocked'); }
