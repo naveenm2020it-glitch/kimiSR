@@ -2,8 +2,8 @@
 
 Audit date: 6 December 2026  
 Repository: `naveenm2020it-glitch/kimiSR`  
-Audit base: `main` at `62502dcf804627ad75c838ce065ee8dc3452d891`  
-Working branch: `test/selected-rank-adversarial-backtest`
+Audit base: `main` at `248d299307558376b5bc8ea0975f012fbc0d1579`  
+Working branch: `fix/sr-grid-spacing-function-audit`
 
 ## Executive verdict
 
