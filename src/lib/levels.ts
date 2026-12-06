@@ -239,8 +239,18 @@ export function selectCandidatesWithFallback(
   const withinRange = (candidate: Candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02;
   const primaryPool = generateCandidates(snap).filter(withinRange);
   const primary = selectNearestCandidates(snap, primaryPool, maxPerSide);
-  const primarySupport = primary.filter((candidate) => candidate.side === 'S').length;
-  const primaryResistance = primary.filter((candidate) => candidate.side === 'R').length;
+  const minSep = snap.close * 0.0012;
+  const spacedCount = (items: Candidate[], side: Side) => {
+    const chosen: number[] = [];
+    const ordered = items.filter((candidate) => candidate.side === side)
+      .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level);
+    for (const candidate of ordered) {
+      if (chosen.every((level) => Math.abs(level - candidate.level) >= minSep)) chosen.push(candidate.level);
+    }
+    return chosen.length;
+  };
+  const primarySupport = spacedCount(primary, 'S');
+  const primaryResistance = spacedCount(primary, 'R');
   const fallback: Candidate[] = [];
 
   const addFallback = (side: Side) => {
@@ -282,8 +292,8 @@ export function selectCandidatesWithFallback(
       primaryResistance,
       fallbackSupport: fallback.filter((candidate) => candidate.side === 'S').length,
       fallbackResistance: fallback.filter((candidate) => candidate.side === 'R').length,
-      finalSupport: candidates.filter((candidate) => candidate.side === 'S').length,
-      finalResistance: candidates.filter((candidate) => candidate.side === 'R').length,
+      finalSupport: spacedCount(candidates, 'S'),
+      finalResistance: spacedCount(candidates, 'R'),
     },
   };
 }
