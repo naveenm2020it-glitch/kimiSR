@@ -150,7 +150,7 @@ export function ControlsPanel(p: Props) {
               <option value="10">10 prior NSE sessions</option>
               <option value="20">20 prior NSE sessions</option>
             </select>
-            {p.persistenceWindow !== 'baseline' && <span className="block text-[11px] leading-relaxed text-amber-500">Experimental and unvalidated. Requires same-expiry CE/PE OI for every prior session. Missing history stops analysis; no fallback.</span>}
+            {p.persistenceWindow !== 'baseline' && <span className="block text-[11px] leading-relaxed text-amber-500">Experimental and unvalidated. Requires same-expiry CE/PE OI for every prior session; weekly expiries may not have enough history for 10/20 sessions. Missing history stops analysis; no fallback.</span>}
           </label>
           <Separator />
           <Button className="w-full" onClick={p.onAnalyze} disabled={!p.canAnalyze || p.analyzing}>
