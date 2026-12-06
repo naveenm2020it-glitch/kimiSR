@@ -250,7 +250,7 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     if (!Number.isFinite(score)) throw new Error(`Candidate score is non-computable for ${candidate.side} at ${candidate.level}.`);
     return { ...candidate, score, rank: 0, reasons: [] };
   });
-  const minSep = snap.close * 0.0012;
+  const minSep = minimumLevelSeparation(snap);
   const pick = (pool: ScoredLevel[], byScore: boolean) => {
     const chosen: ScoredLevel[] = [];
     const compareDistance = (a: ScoredLevel, b: ScoredLevel) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level || a.source.localeCompare(b.source);
@@ -295,6 +295,17 @@ function strikeGridInterval(snap: MarketSnapshot): number {
   }
   if (intervalHundredths > 0) return intervalHundredths / 100;
   return snap.symbol === 'BANKNIFTY' ? 100 : snap.symbol === 'MIDCPNIFTY' ? 25 : 50;
+}
+
+/** Keep distinct published levels at least one observed strike interval apart,
+ * while retaining the existing percentage cap for wider-strike indices.
+ * This avoids rejecting adjacent 25-point FINNIFTY strikes near 26,000.
+ */
+export function minimumLevelSeparation(snap: MarketSnapshot): number {
+  if (!Number.isFinite(snap.close) || snap.close <= 0) throw new RangeError('Reference close must be a positive finite number.');
+  const interval = strikeGridInterval(snap);
+  if (!Number.isFinite(interval) || interval <= 0) throw new RangeError('Strike-grid interval must be a positive finite number.');
+  return Math.min(snap.close * 0.0012, interval);
 }
 
 /** Feature vector for one candidate on one day. CE and PE inputs stay separate. */
