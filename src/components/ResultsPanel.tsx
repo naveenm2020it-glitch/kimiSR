@@ -131,8 +131,9 @@ export function ResultsPanel({ outcome }: Props) {
               then press <span className="text-foreground font-medium">Generate S/R levels</span>.
             </p>
             <p className="text-xs text-muted-foreground">
-              Levels are derived from option open-interest concentrations and additions, separate call/put volume,
-              max pain and basis-adjusted daily range proxies — never pivot formulas.
+              Levels are ranked from selected-expiry option OI concentration, positive OI change,
+              separate call/put volume and proximity. Scores are relative heuristics, not probabilities;
+              OI cannot confirm seller identity. Historical outcome labels remain futures-range proxies.
             </p>
           </div>
         </CardContent>
