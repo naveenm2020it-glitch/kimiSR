@@ -186,7 +186,9 @@ export function ResultsPanel({ outcome }: Props) {
                 <tr className="text-left text-muted-foreground border-b border-border">
                   <th className="py-1.5 pr-4 font-medium">Level</th>
                   <th className="py-1.5 pr-4 font-medium">Side</th>
+                  <th className="py-1.5 pr-4 font-medium">OI max</th>
                   <th className="py-1.5 pr-4 font-medium">OI dom.</th>
+                  <th className="py-1.5 pr-4 font-medium">OI Δ</th>
                   <th className="py-1.5 pr-4 font-medium">+OI</th>
                   <th className="py-1.5 pr-4 font-medium">Volume</th>
                   <th className="py-1.5 pr-4 font-medium">Proximity</th>
@@ -209,7 +211,9 @@ export function ResultsPanel({ outcome }: Props) {
                         <td className={`py-1.5 pr-4 ${c.side === 'S' ? 'text-emerald-500' : 'text-red-400'}`}>
                           {c.side === 'S' ? 'Support' : 'Resistance'}
                         </td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiShareOfMax)}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiConcentration)}</td>
+                        <td className="py-1.5 pr-4 tnum">{c.scoreBreakdown ? `${(c.scoreBreakdown.oiChangeNormalized * 100).toFixed(0)}%` : '—'}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.positiveOiAddition)}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.optionVolume)}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.proximity)}</td>
