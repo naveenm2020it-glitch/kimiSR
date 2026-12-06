@@ -7,7 +7,9 @@ const closeTo = (actual, expected, message) => {
 };
 
 const normal = scoreCandidateEvidence([0.5, 0.7, 0.5, 0.8, 0.6]);
+closeTo(normal.oiShareOfMax, 0.7, 'OI share-of-maximum diagnostic');
 closeTo(normal.oiConcentration, 0.8, 'OI concentration component');
+closeTo(normal.oiChangeNormalized, 0.5, 'signed normalized OI change diagnostic');
 closeTo(normal.positiveOiAddition, 0.5, 'positive OI addition component');
 closeTo(normal.optionVolume, 0.6, 'option volume component');
 closeTo(normal.proximity, 2 / 3, 'proximity component');
@@ -26,6 +28,7 @@ closeTo(capped.score, 0.35 * 0.5 + 0.25 + 0.20 * 0.25, 'bounded combined score')
 
 for (const bad of [
   [], [0, 0, 0, 0], [0, 0, NaN, 0, 0], [0, 0, 0, Infinity, 0],
+  [0, -0.01, 0, 0, 0], [0, 1.01, 0, 0, 0],
   [0, 0, 0, -0.01, 0], [0, 0, 0, 1.01, 0], [0, 0, 0, 0, -0.01], [0, 0, 0, 0, 1.01],
 ]) {
   let rejected = false;
