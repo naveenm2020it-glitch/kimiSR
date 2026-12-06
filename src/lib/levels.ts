@@ -330,6 +330,9 @@ export function scoreCandidateEvidence(features: number[]): {
   const positiveOiAddition = Math.max(0, Math.min(1, features[2]));
   const oiConcentration = features[3];
   const optionVolume = features[4];
+  if (oiConcentration < 0 || oiConcentration > 1 || optionVolume < 0 || optionVolume > 1) {
+    throw new RangeError('Normalized OI concentration and option-volume shares must be between zero and one.');
+  }
   const score = 0.35 * oiConcentration + 0.25 * positiveOiAddition + 0.20 * optionVolume + 0.20 * proximity;
   if (![oiConcentration, positiveOiAddition, optionVolume, proximity, score].every(Number.isFinite)) {
     throw new RangeError('Candidate score components must be finite.');
