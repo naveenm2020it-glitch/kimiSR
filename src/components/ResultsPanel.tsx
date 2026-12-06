@@ -94,7 +94,7 @@ function ReportView({ report }: { report: LevelReport }) {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Stat label="Reference close" value={fmtNum(report.close)} />
         <Stat label="Day change" value={`${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`} tone={chg >= 0 ? 'up' : 'down'} />
-        <Stat label="Day range" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
+        <Stat label="Futures range proxy" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
         <Stat label="Expiry used" value={fmtDate(report.expiry)} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
