@@ -183,12 +183,18 @@ async function main() {
     })),
   };
   const confluenceCandidate = generateCandidates(confluenceSnap).find((c) => c.side === 'S' && c.level === confluenceLevel);
-  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI wall') ||
-    !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
+  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI concentration') ||
+    !confluenceCandidate.source.includes('Put OI increase') || !confluenceCandidate.source.includes('Put volume hotspot')) {
     throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
   }
-  const nearbyEvidenceLevel = confluenceLevel - 10;
-  const nearbyEvidenceCandidates = generateCandidates({ ...confluenceSnap, fut: { ...confluenceSnap.fut, low: nearbyEvidenceLevel } });
+  const nearbyEvidenceLevel = confluenceLevel - 100;
+  const nearbyEvidenceSnap = {
+    ...confluenceSnap,
+    strikes: confluenceSnap.strikes.map((strike) => strike.strike === nearbyEvidenceLevel
+      ? { ...strike, peOi: 400000, peOiChg: 40000, peVol: 400000 }
+      : strike),
+  };
+  const nearbyEvidenceCandidates = generateCandidates(nearbyEvidenceSnap);
   if (!nearbyEvidenceCandidates.some((candidate) => candidate.level === confluenceLevel) ||
     !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
     throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
