@@ -272,14 +272,16 @@ async function main() {
     throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
   }
 
+  const fallbackSupportStrikes = snap.strikes.filter((strike) => strike.strike < snap.close * 0.999).sort((a, b) => b.strike - a.strike).slice(0, 2);
+  const fallbackResistanceStrikes = snap.strikes.filter((strike) => strike.strike > snap.close * 1.001).sort((a, b) => a.strike - b.strike).slice(0, 2);
   const narrowGridSnap = {
     ...snap,
     prevFut: null,
-    fut: { ...snap.fut, low: snap.close - 50, high: snap.close + 50 },
+    fut: { ...snap.fut, low: fallbackSupportStrikes[0].strike, high: fallbackResistanceStrikes[0].strike },
     strikes: snap.strikes.map((strike) => ({
       ...strike,
-      peOi: strike.strike === snap.close - 50 ? 200000 : strike.strike === snap.close - 100 ? 150000 : 0,
-      ceOi: strike.strike === snap.close + 50 ? 200000 : strike.strike === snap.close + 100 ? 150000 : 0,
+      peOi: strike.strike === fallbackSupportStrikes[0].strike ? 200000 : strike.strike === fallbackSupportStrikes[1].strike ? 150000 : 0,
+      ceOi: strike.strike === fallbackResistanceStrikes[0].strike ? 200000 : strike.strike === fallbackResistanceStrikes[1].strike ? 150000 : 0,
       peOiChg: 0, ceOiChg: 0, peVol: 0, ceVol: 0,
     })),
   };
