@@ -338,8 +338,10 @@ export function generateLocalOiClusterCandidates(
   if (inRange.some((strike) => !Number.isFinite(oiAt(strike)) || oiAt(strike) < 0)) {
     throw new RangeError('OI cluster discovery received invalid same-side OI.');
   }
-  const rows = inRange.filter((strike) => oiAt(strike) > 0);
-  if (rows.length < 2) return [];
+  // Keep zero-OI strikes in the grid: dropping them would make non-adjacent
+  // listed strikes look like neighbours and inflate local cluster density.
+  const rows = inRange;
+  if (rows.filter((strike) => oiAt(strike) > 0).length < 2) return [];
 
   const density = rows.map((_, index) => {
     let total = 0;
@@ -354,7 +356,7 @@ export function generateLocalOiClusterCandidates(
   const minSeparation = Math.max(step * 2, snap.close * 0.003);
   const peaks = rows
     .map((strike, index) => ({ strike, density: density[index], index }))
-    .filter(({ index }) =>
+    .filter(({ strike, index }) => oiAt(strike) > 0 &&
       density[index] >= (density[index - 1] ?? -Infinity) &&
       density[index] >= (density[index + 1] ?? -Infinity) &&
       (density[index] > (density[index - 1] ?? -Infinity) ||
