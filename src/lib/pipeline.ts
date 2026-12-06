@@ -66,7 +66,7 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
 /** Import a user-downloaded NSE-format bhavcopy without relying on public CORS proxies. */
 export async function importBhavcopyFile(file: File, dateISO: string): Promise<DayData> {
   if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet.`);
-  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
+  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the verified calendar.`);
   if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Choose a non-empty NSE ZIP/CSV file smaller than 25 MB.');
   const bytes = await file.arrayBuffer();
   const { day } = await parseBhavcopy(bytes, file.name, dateISO);
@@ -267,7 +267,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Symbol: ${report.symbol}    Generated: ${new Date(report.createdAt).toLocaleString('en-IN')}`,
     bar,
     `  Analysis date (NSE data) : ${report.tradeDate}`,
-    `  Expected next F&O session : ${report.forDate} (built-in holiday calendar covers 2026 only)`,
+    `  Expected next F&O session : ${report.forDate} (verified year-versioned NSE calendar)`,
     `  Expiry used              : ${report.expiry}`,
     `  Reference close          : ${report.close.toFixed(2)}`,
     `  Model                    : ${report.modelName}` +
