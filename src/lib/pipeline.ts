@@ -206,7 +206,7 @@ export async function analyze(
   }));
   const selected = selection.selected.map((candidate) => ({
     ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
+    reasons: reasonFor(candidate, candidate.score, snap, cands),
   }));
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
