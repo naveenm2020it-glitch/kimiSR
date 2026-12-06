@@ -311,13 +311,15 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '',
   );
   const csvRows = [
-    'level,side,rank,ranking_score_0_100,picked,source',
+    'level,side,rank,oi_concentration_pct,positive_oi_addition_pct,option_volume_pct,proximity_pct,persistence_pct,heuristic_score_0_100,final_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
       .map((c) => {
         const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        const b = c.scoreBreakdown;
+        const pct = (value?: number) => value === undefined ? '' : (value * 100).toFixed(1);
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiConcentration)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${pct(b?.persistenceScore)},${pct(b?.heuristicScore)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
