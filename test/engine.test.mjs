@@ -272,6 +272,33 @@ async function main() {
     throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
   }
 
+  // Regression: a percentage-only 0.12% gap incorrectly rejects adjacent 25-point FINNIFTY strikes near 26,000.
+  const fineGridSnap = {
+    ...snap,
+    symbol: 'FINNIFTY',
+    strikes: Array.from({ length: 17 }, (_, i) => ({
+      ...snap.strikes[0],
+      strike: 25880 + i * 25,
+      ceOi: 50000 + i * 100,
+      peOi: 52000 + i * 100,
+      ceOiChg: 1000 + i * 10,
+      peOiChg: 1200 + i * 10,
+      ceVol: 4000 + i * 20,
+      peVol: 4500 + i * 20,
+    })),
+  };
+  const fineGridCandidates = [
+    { level: 26050, side: 'S', source: 'adjacent FINNIFTY support 1' },
+    { level: 26025, side: 'S', source: 'adjacent FINNIFTY support 2' },
+    { level: 26100, side: 'R', source: 'adjacent FINNIFTY resistance 1' },
+    { level: 26125, side: 'R', source: 'adjacent FINNIFTY resistance 2' },
+  ];
+  const fineGridPublished = selectPublishedLevels(fineGridSnap, fineGridCandidates);
+  if (fineGridPublished.selected.length !== 4) throw new Error('published-level spacing rejected valid adjacent 25-point FINNIFTY strikes');
+  if (fineGridPublished.selected.some((candidate, index, all) => index > 0 && candidate.side === all[index - 1].side && Math.abs(candidate.level - all[index - 1].level) < 25)) {
+    throw new Error('published-level spacing allowed levels closer than one FINNIFTY strike interval');
+  }
+
   const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   const published = selectPublishedLevels(snap, cands);
