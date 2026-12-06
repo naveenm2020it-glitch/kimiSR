@@ -74,7 +74,9 @@ export interface Candidate {
 }
 
 export interface ScoreBreakdown {
+  oiShareOfMax: number;
   oiConcentration: number;
+  oiChangeNormalized: number;
   positiveOiAddition: number;
   optionVolume: number;
   proximity: number;
