@@ -26,7 +26,9 @@ The score is a relative ranking value, not a calibrated probability. The weights
 ## Structured output
 
 Each scored candidate carries a `scoreBreakdown` object:
+- `oiShareOfMax` is the candidate's same-side OI relative to the side maximum; it is diagnostic only.
 - `oiConcentration`, `positiveOiAddition`, `optionVolume`, and `proximity` are normalized 0–1 components.
+- `oiChangeNormalized` preserves the signed normalized OI change before the positive-only score clamp.
 - `heuristicScore` is the unchanged weighted heuristic before any experiment.
 - `persistenceScore` is present only when an experimental persistence window is selected.
 - `finalScore` matches the candidate's displayed `score`.
