@@ -232,6 +232,62 @@ export function selectNearestCandidates(snap: MarketSnapshot, candidates: Candid
   return [...nearest('S'), ...nearest('R')];
 }
 
+/** Preserve the established candidate method; only scan all valid strikes when a side has fewer than two usable candidates. */
+export function selectCandidatesWithFallback(
+  snap: MarketSnapshot, maxPerSide = 6,
+): { candidates: Candidate[]; diagnostics: { primarySupport: number; primaryResistance: number; fallbackSupport: number; fallbackResistance: number; finalSupport: number; finalResistance: number } } {
+  const withinRange = (candidate: Candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02;
+  const primaryPool = generateCandidates(snap).filter(withinRange);
+  const primary = selectNearestCandidates(snap, primaryPool, maxPerSide);
+  const primarySupport = primary.filter((candidate) => candidate.side === 'S').length;
+  const primaryResistance = primary.filter((candidate) => candidate.side === 'R').length;
+  const fallback: Candidate[] = [];
+
+  const addFallback = (side: Side) => {
+    const existing = new Set(primary.filter((candidate) => candidate.side === side).map((candidate) => candidate.level));
+    const rows = snap.strikes
+      .filter((strike) => side === 'S'
+        ? strike.strike < snap.close * 0.999 && strike.peOi > 0
+        : strike.strike > snap.close * 1.001 && strike.ceOi > 0)
+      .filter((strike) => Math.abs(strike.strike - snap.close) / snap.close < 0.02)
+      .sort((a, b) => {
+        const oiA = side === 'S' ? a.peOi : a.ceOi;
+        const oiB = side === 'S' ? b.peOi : b.ceOi;
+        return Math.abs(a.strike - snap.close) - Math.abs(b.strike - snap.close) ||
+          oiB - oiA || a.strike - b.strike;
+      });
+    for (const strike of rows) {
+      if (existing.has(strike.strike)) continue;
+      fallback.push({
+        level: round2(strike.strike),
+        side,
+        source: side === 'S' ? 'Fallback put OI strike' : 'Fallback call OI strike',
+      });
+      existing.add(strike.strike);
+    }
+  };
+
+  if (primarySupport < 2) addFallback('S');
+  if (primaryResistance < 2) addFallback('R');
+
+  const combined = [...primary, ...fallback];
+  const deduped = combined.filter((candidate, index) =>
+    combined.findIndex((other) => other.side === candidate.side && other.level === candidate.level) === index,
+  );
+  const candidates = selectNearestCandidates(snap, deduped, maxPerSide);
+  return {
+    candidates,
+    diagnostics: {
+      primarySupport,
+      primaryResistance,
+      fallbackSupport: fallback.filter((candidate) => candidate.side === 'S').length,
+      fallbackResistance: fallback.filter((candidate) => candidate.side === 'R').length,
+      finalSupport: candidates.filter((candidate) => candidate.side === 'S').length,
+      finalResistance: candidates.filter((candidate) => candidate.side === 'R').length,
+    },
+  };
+}
+
 /** Assign S1/R1 to the nearest selected level and S2/R2 to the next level outward. */
 export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceClose: number): ScoredLevel[] {
   if (!Number.isFinite(referenceClose) || referenceClose <= 0) throw new RangeError('Reference close must be a positive finite number.');
