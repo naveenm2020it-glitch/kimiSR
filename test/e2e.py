@@ -195,7 +195,7 @@ def main():
 
             # Model & backtest tab: run short autonomous backtest (30 days)
             page.get_by_role("tab", name="Model").click()
-            page.locator("select").nth(2).select_option("30")
+            page.locator("label").filter(has_text="History window for").locator("select").select_option("30")
             page.get_by_role("button", name=re.compile("Run backtest")).click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
             page.wait_for_selector("text=Published rank vs nearest-level baseline", timeout=60000)
