@@ -321,23 +321,26 @@ export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceCl
 
 /** Auditable score components used by the live selector and historical rank backtest. */
 export function scoreCandidateEvidence(features: number[]): {
-  oiConcentration: number; positiveOiAddition: number; optionVolume: number; proximity: number; score: number;
+  oiShareOfMax: number; oiConcentration: number; oiChangeNormalized: number;
+  positiveOiAddition: number; optionVolume: number; proximity: number; score: number;
 } {
   if (features.length < 5 || features.some((value) => !Number.isFinite(value))) {
     throw new RangeError('Candidate scoring requires at least five finite feature values.');
   }
   const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
-  const positiveOiAddition = Math.max(0, Math.min(1, features[2]));
+  const oiShareOfMax = features[1];
+  const oiChangeNormalized = features[2];
+  const positiveOiAddition = Math.max(0, Math.min(1, oiChangeNormalized));
   const oiConcentration = features[3];
   const optionVolume = features[4];
-  if (oiConcentration < 0 || oiConcentration > 1 || optionVolume < 0 || optionVolume > 1) {
+  if ([oiShareOfMax, oiConcentration, optionVolume].some((value) => value < 0 || value > 1)) {
     throw new RangeError('Normalized OI concentration and option-volume shares must be between zero and one.');
   }
   const score = 0.35 * oiConcentration + 0.25 * positiveOiAddition + 0.20 * optionVolume + 0.20 * proximity;
   if (![oiConcentration, positiveOiAddition, optionVolume, proximity, score].every(Number.isFinite)) {
     throw new RangeError('Candidate score components must be finite.');
   }
-  return { oiConcentration, positiveOiAddition, optionVolume, proximity, score };
+  return { oiShareOfMax, oiConcentration, oiChangeNormalized, positiveOiAddition, optionVolume, proximity, score };
 }
 
 /** Exact production heuristic selection, shared by live analysis and rank-level backtesting. */
@@ -350,7 +353,9 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
       ...candidate,
       score,
       scoreBreakdown: {
+        oiShareOfMax: breakdown.oiShareOfMax,
         oiConcentration: breakdown.oiConcentration,
+        oiChangeNormalized: breakdown.oiChangeNormalized,
         positiveOiAddition: breakdown.positiveOiAddition,
         optionVolume: breakdown.optionVolume,
         proximity: breakdown.proximity,
