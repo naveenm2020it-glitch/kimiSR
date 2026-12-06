@@ -311,7 +311,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '',
   );
   const csvRows = [
-    'level,side,rank,oi_concentration_pct,positive_oi_addition_pct,option_volume_pct,proximity_pct,persistence_pct,heuristic_score_0_100,final_score_0_100,picked,source',
+    'level,side,rank,oi_share_of_side_max_pct,oi_concentration_pct,oi_change_normalized_pct,positive_oi_addition_pct,option_volume_pct,proximity_pct,persistence_pct,heuristic_score_0_100,final_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
@@ -319,7 +319,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
         const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
         const b = c.scoreBreakdown;
         const pct = (value?: number) => value === undefined ? '' : (value * 100).toFixed(1);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiConcentration)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${pct(b?.persistenceScore)},${pct(b?.heuristicScore)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.oiChangeNormalized)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${pct(b?.persistenceScore)},${pct(b?.heuristicScore)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
