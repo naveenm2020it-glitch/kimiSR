@@ -346,7 +346,20 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     const features = extractFeatures(candidate, snap, candidates);
     const breakdown = scoreCandidateEvidence(features);
     const score = breakdown.score;
-    return { ...candidate, score, rank: 0, reasons: [] };
+    return {
+      ...candidate,
+      score,
+      scoreBreakdown: {
+        oiConcentration: breakdown.oiConcentration,
+        positiveOiAddition: breakdown.positiveOiAddition,
+        optionVolume: breakdown.optionVolume,
+        proximity: breakdown.proximity,
+        heuristicScore: score,
+        finalScore: score,
+      },
+      rank: 0,
+      reasons: [],
+    };
   });
   const minSep = snap.close * 0.0012;
   const pick = (pool: ScoredLevel[], byScore: boolean) => {
@@ -517,7 +530,10 @@ export function selectPublishedLevelsWithPersistence(
     const persistence = maps.reduce((sum, day) => sum + (day[side].get(candidate.level) ?? 0), 0) / maps.length;
     const score = 0.5 * candidate.score + 0.5 * persistence;
     if (!Number.isFinite(score)) throw new Error('OI persistence score is non-computable.');
-    return { ...candidate, score };
+    const scoreBreakdown = candidate.scoreBreakdown
+      ? { ...candidate.scoreBreakdown, persistenceScore: persistence, finalScore: score }
+      : undefined;
+    return { ...candidate, score, ...(scoreBreakdown ? { scoreBreakdown } : {}) };
   });
   const minSep = snap.close * 0.0012;
   const pick = (pool: ScoredLevel[]) => {
