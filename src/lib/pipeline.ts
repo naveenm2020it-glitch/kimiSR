@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
@@ -153,8 +153,8 @@ export async function analyze(
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
   // keep candidates near the previous close (requirement), relax if needed
-  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter(
-    (c) => Math.abs(c.level - snap.close) / snap.close < 0.02,
+  const cands = selectNearestCandidates(snap, generateCandidates(snap, MAX_CANDIDATE_DISTANCE_PCT).filter(
+    (c) => Math.abs(c.level - snap.close) / snap.close < MAX_CANDIDATE_DISTANCE_PCT,
   ));
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
