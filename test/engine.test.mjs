@@ -43,6 +43,9 @@ async function main() {
   try { nextWeekday('2026-12-31'); } catch { nextYearBoundaryRejected = true; }
   if (!nextYearBoundaryRejected) throw new Error('next session was guessed beyond the 2026 holiday calendar');
   if (!isNseFoHoliday('2026-11-24') || isNseFoHoliday('2026-11-25')) throw new Error('NSE F&O holiday calendar is incorrect');
+  if (!isNseFoHoliday('2026-01-15') || isNseFoTradingSessionDate('2026-01-15')) throw new Error('January 15, 2026 F&O holiday circular was not applied');
+  const januaryTradingDates = recentWeekdays('2026-01-16', 3);
+  if (januaryTradingDates.join(',') !== '2026-01-16,2026-01-14,2026-01-13') throw new Error(`January F&O backfill included the 15-Jan holiday: ${januaryTradingDates}`);
   if (!isNseFoSpecialSession('2026-11-08')) throw new Error('2026 Muhurat F&O special session was not marked as a trading session');
   const recentTradingDates = recentWeekdays('2026-11-25', 3);
   if (recentTradingDates.join(',') !== '2026-11-25,2026-11-23,2026-11-20') throw new Error(`F&O backtest dates included a holiday or missed the right sessions: ${recentTradingDates}`);
