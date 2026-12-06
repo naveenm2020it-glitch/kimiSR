@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, selectPublishedLevelsWithPersistence, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -294,6 +294,15 @@ async function main() {
     !fallbackSelection.candidates.some((candidate) => candidate.source.includes('Fallback call OI'))) {
     throw new Error('fallback candidate provenance was not retained');
   }
+
+  const historicalPersistence = selectPublishedLevelsWithPersistence(snap, fallbackSelection.candidates, [d1.day]);
+  if (historicalPersistence.selected.length !== 4 || historicalPersistence.scored.some((candidate) => !Number.isFinite(candidate.score))) {
+    throw new Error('valid prior-session OI persistence did not return four finite selected ranks');
+  }
+  let futureOiHistoryRejected = false;
+  try { selectPublishedLevelsWithPersistence(snap, fallbackSelection.candidates, [d3.day]); }
+  catch (e) { futureOiHistoryRejected = String(e).includes('future-data leakage was blocked'); }
+  if (!futureOiHistoryRejected) throw new Error('OI persistence accepted a future session and allowed data leakage');
 
   const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
