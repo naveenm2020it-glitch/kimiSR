@@ -305,8 +305,10 @@ async function main() {
   }
 
   const historicalPersistence = selectPublishedLevelsWithPersistence(snap, fallbackSelection.candidates, [d1.day]);
-  if (historicalPersistence.selected.length !== 4 || historicalPersistence.scored.some((candidate) => !Number.isFinite(candidate.score))) {
-    throw new Error('valid prior-session OI persistence did not return four finite selected ranks');
+  if (historicalPersistence.selected.length !== 4 || historicalPersistence.scored.some((candidate) =>
+    !Number.isFinite(candidate.score) || !Number.isFinite(candidate.scoreBreakdown?.persistenceScore) ||
+    Math.abs((candidate.scoreBreakdown?.finalScore ?? NaN) - candidate.score) > 1e-12)) {
+    throw new Error('valid prior-session OI persistence did not return four finite selected ranks with auditable component scores');
   }
   const splitContract = d1.day.contracts.find((row) => row.symbol === 'NIFTY' && row.expiry === snap.expiry && row.type === 'PE' && row.oi > 0);
   if (!splitContract) throw new Error('historical OI duplicate-row fixture is unavailable');
@@ -336,12 +338,24 @@ async function main() {
     if (picked[0].rank !== 1 || picked[1].rank !== 2 || nearest[0].rank !== 1 || nearest[1].rank !== 2) throw new Error(`rank ordering is invalid for ${side}`);
     if (Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
   }
-  if (published.scored.length !== cands.length || published.scored.some((candidate) => !Number.isFinite(candidate.score))) throw new Error('shared production selector returned missing or invalid scores');
+  if (published.scored.length !== cands.length || published.scored.some((candidate) =>
+    !Number.isFinite(candidate.score) || !candidate.scoreBreakdown ||
+    Math.abs(candidate.scoreBreakdown.finalScore - candidate.score) > 1e-12)) {
+    throw new Error('shared production selector returned missing scores or structured score diagnostics');
+  }
   for (const candidate of published.scored) {
     const features = extractFeatures(candidate, snap, cands);
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
     const expectedScore = 0.35 * features[3] + 0.25 * Math.max(0, Math.min(1, features[2])) + 0.20 * features[4] + 0.20 * proximity;
-    if (Math.abs(candidate.score - expectedScore) > 1e-12) throw new Error('S/R score must use independent OI concentration, positive OI change, same-side volume and proximity components without double-counting OI share');
+    const b = candidate.scoreBreakdown;
+    if (Math.abs(candidate.score - expectedScore) > 1e-12 ||
+      Math.abs(b.oiConcentration - features[3]) > 1e-12 ||
+      Math.abs(b.positiveOiAddition - Math.max(0, Math.min(1, features[2]))) > 1e-12 ||
+      Math.abs(b.optionVolume - features[4]) > 1e-12 ||
+      Math.abs(b.proximity - proximity) > 1e-12 ||
+      Math.abs(b.heuristicScore - expectedScore) > 1e-12) {
+      throw new Error('S/R score breakdown must expose the exact independent OI concentration, positive OI change, same-side volume and proximity contributions');
+    }
   }
   if (cands.length < 4) throw new Error('too few candidates');
   if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) throw new Error('missing sides');
