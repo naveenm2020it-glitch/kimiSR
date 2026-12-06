@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -293,6 +293,10 @@ async function main() {
     { level: 26100, side: 'R', source: 'adjacent FINNIFTY resistance 1' },
     { level: 26125, side: 'R', source: 'adjacent FINNIFTY resistance 2' },
   ];
+  if (minimumLevelSeparation(fineGridSnap) !== 25) throw new Error('minimum level separation did not use the observed 25-point FINNIFTY grid');
+  let invalidSpacingRejected = false;
+  try { minimumLevelSeparation({ ...fineGridSnap, close: 0 }); } catch { invalidSpacingRejected = true; }
+  if (!invalidSpacingRejected) throw new Error('minimum level separation accepted a non-positive reference close');
   const fineGridPublished = selectPublishedLevels(fineGridSnap, fineGridCandidates);
   if (fineGridPublished.selected.length !== 4) throw new Error('published-level spacing rejected valid adjacent 25-point FINNIFTY strikes');
   if (fineGridPublished.selected.some((candidate, index, all) => index > 0 && candidate.side === all[index - 1].side && Math.abs(candidate.level - all[index - 1].level) < 25)) {
