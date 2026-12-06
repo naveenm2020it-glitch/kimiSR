@@ -311,6 +311,72 @@ export function selectCandidatesWithFallback(
   };
 }
 
+/**
+ * Experimental local OI-cluster discovery. This is deliberately separate from
+ * the production candidate generator until chronological holdout validation passes.
+ * PE OI is used only for support; CE OI only for resistance.
+ */
+export function generateLocalOiClusterCandidates(
+  snap: MarketSnapshot, side: Side, radius = 2, maxCandidates = 6,
+): Candidate[] {
+  if (!Number.isInteger(radius) || radius < 1 || radius > 2) {
+    throw new RangeError('OI cluster radius must be one or two neighbouring strikes.');
+  }
+  if (!Number.isInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 20) {
+    throw new RangeError('OI cluster candidate limit must be between one and twenty.');
+  }
+  if (!Number.isFinite(snap.close) || snap.close <= 0) {
+    throw new RangeError('OI cluster discovery requires a positive finite reference close.');
+  }
+
+  const inRange = snap.strikes
+    .filter((strike) => Number.isFinite(strike.strike) && strike.strike > 0 &&
+      Math.abs(strike.strike - snap.close) / snap.close < 0.02 &&
+      (side === 'S' ? strike.strike < snap.close * 0.999 : strike.strike > snap.close * 1.001))
+    .sort((a, b) => a.strike - b.strike);
+  const oiAt = (strike: StrikeData) => side === 'S' ? strike.peOi : strike.ceOi;
+  if (inRange.some((strike) => !Number.isFinite(oiAt(strike)) || oiAt(strike) < 0)) {
+    throw new RangeError('OI cluster discovery received invalid same-side OI.');
+  }
+  const rows = inRange.filter((strike) => oiAt(strike) > 0);
+  if (rows.length < 2) return [];
+
+  const density = rows.map((_, index) => {
+    let total = 0;
+    for (let offset = -radius; offset <= radius; offset++) {
+      const neighbour = rows[index + offset];
+      if (!neighbour) continue;
+      total += oiAt(neighbour) / (Math.abs(offset) === 0 ? 1 : Math.abs(offset) === 1 ? 2 : 4);
+    }
+    return total;
+  });
+  const step = strikeGridInterval(snap);
+  const minSeparation = Math.max(step * 2, snap.close * 0.003);
+  const peaks = rows
+    .map((strike, index) => ({ strike, density: density[index], index }))
+    .filter(({ index }) =>
+      density[index] >= (density[index - 1] ?? -Infinity) &&
+      density[index] >= (density[index + 1] ?? -Infinity) &&
+      (density[index] > (density[index - 1] ?? -Infinity) ||
+        density[index] > (density[index + 1] ?? -Infinity)),
+    )
+    .sort((a, b) => b.density - a.density ||
+      Math.abs(a.strike.strike - snap.close) - Math.abs(b.strike.strike - snap.close) ||
+      a.strike.strike - b.strike.strike);
+
+  const selected: Candidate[] = [];
+  for (const peak of peaks) {
+    if (selected.some((candidate) => Math.abs(candidate.level - peak.strike.strike) < minSeparation)) continue;
+    selected.push({
+      level: round2(peak.strike.strike),
+      side,
+      source: side === 'S' ? 'Experimental PE local OI cluster (writer unverified)' : 'Experimental CE local OI cluster (writer unverified)',
+    });
+    if (selected.length === maxCandidates) break;
+  }
+  return selected;
+}
+
 /** Assign S1/R1 to the nearest selected level and S2/R2 to the next level outward. */
 export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceClose: number): ScoredLevel[] {
   if (!Number.isFinite(referenceClose) || referenceClose <= 0) throw new RangeError('Reference close must be a positive finite number.');
