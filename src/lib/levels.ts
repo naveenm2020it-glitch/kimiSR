@@ -254,26 +254,30 @@ export function selectCandidatesWithFallback(
   const fallback: Candidate[] = [];
 
   const addFallback = (side: Side) => {
-    const existing = new Set(primary.filter((candidate) => candidate.side === side).map((candidate) => candidate.level));
+    const accepted = primary.filter((candidate) => candidate.side === side).map((candidate) => candidate.level);
     const rows = snap.strikes
-      .filter((strike) => side === 'S'
-        ? strike.strike < snap.close * 0.999 && strike.peOi > 0
-        : strike.strike > snap.close * 1.001 && strike.ceOi > 0)
+      .filter((strike) => {
+        const oi = side === 'S' ? strike.peOi : strike.ceOi;
+        return Number.isFinite(strike.strike) && strike.strike > 0 && Number.isFinite(oi) && oi > 0 &&
+          (side === 'S' ? strike.strike < snap.close * 0.999 : strike.strike > snap.close * 1.001);
+      })
       .filter((strike) => Math.abs(strike.strike - snap.close) / snap.close < 0.02)
+      // Fallback must be OI-strength-led, not merely the nearest strike.
       .sort((a, b) => {
         const oiA = side === 'S' ? a.peOi : a.ceOi;
         const oiB = side === 'S' ? b.peOi : b.ceOi;
-        return Math.abs(a.strike - snap.close) - Math.abs(b.strike - snap.close) ||
-          oiB - oiA || a.strike - b.strike;
+        return oiB - oiA || Math.abs(a.strike - snap.close) - Math.abs(b.strike - snap.close) || a.strike - b.strike;
       });
     for (const strike of rows) {
-      if (existing.has(strike.strike)) continue;
+      const level = round2(strike.strike);
+      if (accepted.some((existing) => Math.abs(existing - level) < minSep)) continue;
       fallback.push({
-        level: round2(strike.strike),
+        level,
         side,
         source: side === 'S' ? 'Fallback put OI strike' : 'Fallback call OI strike',
       });
-      existing.add(strike.strike);
+      accepted.push(level);
+      if (spacedCount([...primary, ...fallback], side) >= 2) break;
     }
   };
 
