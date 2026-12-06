@@ -447,7 +447,7 @@ export function selectPublishedLevelsWithPersistence(
 ): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
   if (!historyDays.length) throw new Error('OI persistence requires historical NSE sessions.');
   const historyDates = historyDays.map((day) => day.tradeDate);
-  if (historyDates.some((date) => !/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || date >= snap.tradeDate) ||
+  if (historyDates.some((date) => !/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= snap.tradeDate) ||
     new Set(historyDates).size !== historyDates.length) {
     throw new Error('OI persistence history contains an invalid, duplicate or future session; future-data leakage was blocked.');
   }
