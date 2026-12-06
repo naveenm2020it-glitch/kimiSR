@@ -34,7 +34,7 @@ globalThis.TextEncoder = TextEncoder;
 async function main() {
   if (!isNseFoCalendarCovered('2026-12-31') || isNseFoCalendarCovered('2027-01-01')) throw new Error('NSE F&O calendar coverage range is incorrect');
   let unverifiedYearRejected = false;
-  try { recentWeekdays('2027-01-01', 30); } catch (e) { unverifiedYearRejected = String(e).includes('holiday calendar for 2027 is not available'); }
+  try { recentWeekdays('2027-01-01', 30); } catch (e) { unverifiedYearRejected = String(e).includes('Verified NSE F&O calendar for 2027 is not published'); }
   if (!unverifiedYearRejected) throw new Error('backtest guessed sessions for an unverified calendar year');
   let unverifiedSessionRejected = false;
   try { isNseFoTradingSessionDate('2027-01-01'); } catch { unverifiedSessionRejected = true; }
@@ -331,6 +331,12 @@ async function main() {
     if (Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
   }
   if (published.scored.length !== cands.length || published.scored.some((candidate) => !Number.isFinite(candidate.score))) throw new Error('shared production selector returned missing or invalid scores');
+  for (const candidate of published.scored) {
+    const features = extractFeatures(candidate, snap, cands);
+    const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
+    const expectedScore = 0.35 * features[3] + 0.25 * Math.max(0, Math.min(1, features[2])) + 0.20 * features[4] + 0.20 * proximity;
+    if (Math.abs(candidate.score - expectedScore) > 1e-12) throw new Error('S/R score must use independent OI concentration, positive OI change, same-side volume and proximity components without double-counting OI share');
+  }
   if (cands.length < 4) throw new Error('too few candidates');
   if (!cands.some((c) => c.side === 'S') || !cands.some((c) => c.side === 'R')) throw new Error('missing sides');
   const tiedSnap = { ...snap, strikes: snap.strikes.map((strike) => ({ ...strike,
@@ -344,6 +350,7 @@ async function main() {
   const tiedForward = generateCandidates(tiedSnap);
   const tiedReverse = generateCandidates({ ...tiedSnap, strikes: [...tiedSnap.strikes].reverse() });
   if (JSON.stringify(tiedForward) !== JSON.stringify(tiedReverse)) throw new Error('candidate generation changed when equal OI/OI-change/volume rows arrived in a different order');
+  if (tiedForward.some((candidate) => candidate.source.includes('underlying-equivalent'))) throw new Error('basis-adjusted futures OHLC must not create published index S/R candidates');
   const reversePublished = selectPublishedLevels(snap, [...cands].reverse());
   const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
   if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
