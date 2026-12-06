@@ -1,40 +1,48 @@
 # NSE S/R Analyst
 
 A free, browser-based app that downloads official NSE (National Stock Exchange of India)
-F&O bhavcopy reports, derives **two support and two resistance levels near the previous close**
-for the next trading day's intraday session, and **autonomously trains and selects an ML
-model** through chronological validation and holdout testing. It uses a small free download relay
-for NSE's archive because browsers cannot reliably read cross-origin archive files directly.
+F&O bhavcopy reports and derives **two option-chain-evidence support and two resistance candidates**
+near the reference close for the next verified F&O session. The production ranking is a transparent
+heuristic; ML is deliberately disabled because candidate-level proxy-label metrics have not yet
+validated published S1/S2/R1/R2 performance. It uses a small free download relay for NSE's archive
+because browsers cannot reliably read cross-origin archive files directly. This is a research tool,
+not a trade signal or a verified seller-identification product.
 
 ## What it does
 
 1. **You pick a trading date** (and the instrument: NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY).
 2. The app first requests the **official NSE F&O UDiFF bhavcopy** through the NSE-only download relay. The relay tries both official NSE archive hosts, validates the ZIP response, retries transient failures, and briefly caches the public archive in memory. If the relay cannot reach NSE, the browser tries three public CORS-proxy fallbacks concurrently with short timeouts. You can always open the official NSE ZIP link in the app and import the downloaded `.zip` or `.csv` file (up to 25 MB). Imported and downloaded files are stored locally on your device and can be saved to disk or deleted.
-3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. Futures are selected separately and are never merged across expiries.
-4. Candidate levels use the selected option expiry, its OI/volume, and the official UDiFF underlying close.
-   Matching front-month futures OHLC is shifted by the same-session closing basis into the underlying price scale.
-   **No pivot-point or standard formulas are used.**
-5. A candidate-ranking model is evaluated over up to 90 trading sessions. It ranks levels only if it
-   beats a simple baseline on the validation window with enough independent sessions; otherwise transparent heuristic
-   ranking remains active. The separate holdout test is reported but never controls activation. The app picks up to two supports and two resistances near the close.
+3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. CE and PE contracts remain separated by side and expiry.
+4. Candidate levels use selected-expiry option OI, OI change, side-specific option volume, and the official UDiFF underlying close. Published S/R candidates are not created from futures OHLC or max pain.
+5. The production selector uses a transparent heuristic ranking score. S1/S2 and R1/R2 are the nearer/farther ranks among the selected candidates; the score is not a probability. Multi-session OI persistence is experimental and must not be treated as validated production evidence. ML remains disabled.
 6. A **report is generated** (view in-app, download as `.txt` or `.csv`, delete when you like).
 
-## How the ML part works (fully autonomous)
+## Ranking and validation status
 
-The app trains four candidate models on the same labelled dataset built from downloaded
-historical bhavcopies: logistic regression, ridge regression, k-NN, and a small neural net.
-A chronological 60% train / 20% validation / 20% test split is grouped by trading session and purges
-boundary sessions. Each labelled sample uses previous-session features and next-session OHLC, so
-no underlying session is shared between training, validation, and test dependencies. Scaling is fit on training data only;
-models are selected using validation data only. The test window is reserved for final evaluation.
-A model is activated only when validation accuracy beats the training-set majority baseline
-by more than 5 percentage points, with at least 60 validation candidates across 10 independent sessions. The separate holdout test is used only for final reporting. This is a daily-OHLC proxy-label gate, not evidence of trading profitability.
+The production heuristic combines four provisional evidence families: same-side OI concentration (35%),
+positive same-side OI change (25%), same-side traded option volume (20%), and proximity (20%).
+These weights are engineering defaults, not statistically optimized parameters. OI concentration and
+positive OI change do not prove that a seller initiated a position. Aggregate UDiFF OI/volume cannot
+identify buyer-versus-seller initiation or the writer.
 
-The training label is only a daily-OHLC proxy: the next session's futures high/low range is shifted
-using that session's closing futures/underlying basis, then tested for an intersection with the level
-and a close on the expected side. This is not official underlying-index OHLC; the basis can vary
-intraday. Daily data cannot prove an intraday rejection or the path price took. Model output is a relative ranking score on a 0–100 scale,
-not a percentage probability or a trade signal.
+ML is disabled. Earlier candidate-level model metrics did not validate the published rank ordering.
+The app's historical touch/close-side evaluation still uses a basis-shifted futures OHLC proxy, not
+official NIFTY index OHLC; it cannot establish intraday rejection, path, or trading profitability.
+Do not interpret the relative 0–100 score as a calibrated probability.
+
+OI-persistence windows (5/10/20 sessions) are experimental. They require exactly the requested number
+of prior official sessions for the same expiry and fail rather than silently falling back to baseline.
+No persistence setting should be promoted until a predeclared chronological holdout comparison beats
+the baseline on independent sessions with adequate sample size.
+
+## Release limitations
+
+- The versioned calendar currently contains verified 2026 dates only. An unlisted year fails closed;
+  do not invent 2027 holidays or treat every weekday as a trading session.
+- Historical S1/S2/R1/R2 performance has not passed a complete official-data validation gate.
+- Historical touch/hold labels are futures-range proxies until an official index OHLC series is integrated.
+- Seller/writer identity is not observable from aggregate per-strike UDiFF OI and volume.
+- The free Render relay may sleep when idle; initial downloads can be delayed. Manual official ZIP/CSV import remains available.
 
 ## Data source
 
