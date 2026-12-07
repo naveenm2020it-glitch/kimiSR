@@ -1,3 +1,5 @@
 Validate the frozen S2 90-session replay harness syntax and TypeScript engine compilation.
 
 Re-check updated no-lookahead, true nearest baseline, index validation and confidence interval changes.
+
+Export the compiled TypeScript engine and replay harness as a portable artifact.
