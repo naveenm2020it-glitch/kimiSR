@@ -60,3 +60,12 @@ This replay compares the research branch with a nearest-strike baseline. It is *
 ## Release decision
 
 NO-GO for production accuracy claims, customer trading reliance, or merge at this stage. Keep ML and multi-session persistence disabled. The earlier 90-session replay used a different research-branch scorer and candidate path from the then-current main branch; its metrics must not be presented as validation of main. This branch must be replayed and independently reviewed before any promotion.
+
+
+## Staging integration update — 7 December 2026
+
+The isolated validation branch `fix/sr-full-validation-2026-12-07` combines this research implementation with Case 1's secondary-level abstention and rank-aware reporting. Specifically, the staging branch adds the 50% relative-score gate after proximity rank assignment, allows S1/R1 to publish when S2/R2 is withheld, and reconciles selected-rank outcomes using separate nearest-baseline denominators.
+
+This threshold is a conservative engineering rule, not a calibrated probability or a proven accuracy improvement. The local OI-cluster generator remains an experimental candidate source and is not wired into the default live candidate path. OI persistence and ML remain disabled.
+
+The integration must be validated as one exact source branch. Earlier replay metrics on this research branch do not validate the combined staging branch. Rebuild and replay the exact combined TypeScript bundle before any production decision. No merge or deployment to `main` is authorized by this addendum.
