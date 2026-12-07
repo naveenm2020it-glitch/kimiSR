@@ -205,6 +205,25 @@ function buildSignals(engine, days, daily) {
 }
 function fmtPct(value) { return value === null ? 'n/a' : (value * 100).toFixed(1) + '%'; }
 function meanOf(values) { return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null; }
+function wilson95(successes, total) {
+  if (!total) return { lower: null, upper: null };
+  const z = 1.96, p = successes / total, z2 = z * z;
+  const denominator = 1 + z2 / total;
+  const center = (p + z2 / (2 * total)) / denominator;
+  const margin = z * Math.sqrt((p * (1 - p) / total) + (z2 / (4 * total * total))) / denominator;
+  return { lower: Math.max(0, center - margin), upper: Math.min(1, center + margin) };
+}
+function pairedExactBinomialP(wins, losses) {
+  const total = wins + losses;
+  if (!total) return null;
+  const tail = Math.min(wins, losses);
+  let probability = Math.pow(0.5, total), cumulative = probability;
+  for (let i = 0; i < tail; i++) {
+    probability *= (total - i) / (i + 1);
+    cumulative += probability;
+  }
+  return Math.min(1, 2 * cumulative);
+}
 function makeReport(dataCounts, signals, excluded, daily) {
   const uniqueDates = [...new Set(signals.filter(row => row.variant === 'production').map(row => row.date))].sort();
   if (!uniqueDates.length) throw new Error('No usable backtest signals');
@@ -225,10 +244,13 @@ function makeReport(dataCounts, signals, excluded, daily) {
     const ambiguous = count('AMBIGUOUS_CLOSE_AT_LEVEL'), invalid = count('INVALID_DATA');
     const decisive = holds + breaks, touched = decisive + ambiguous;
     const adverse = rows.filter(row => row.adverseAtr !== null && row.outcome.startsWith('TOUCH_')).map(row => row.adverseAtr);
+    const holdInterval = wilson95(holds, decisive);
     metrics.push({
       period, method, rank, selectedSessions: rows.length, touched, holds, breaks, noTouch, gapThrough, ambiguous, invalid,
       touchRate: rows.length ? touched / rows.length : null,
       conditionalHoldRate: decisive ? holds / decisive : null,
+      conditionalHoldRateLower95: holdInterval.lower,
+      conditionalHoldRateUpper95: holdInterval.upper,
       averageAdverseAtrOnTouched: meanOf(adverse),
     });
   }
@@ -247,7 +269,8 @@ function makeReport(dataCounts, signals, excluded, daily) {
       else productionBetter++;
     }
     paired.push({ period, variant, rank, pairedDecisiveTouches: comparable, variantBetter, productionBetter, ties,
-      pairedWinShare: comparable ? variantBetter / comparable : null });
+      pairedWinShare: comparable ? variantBetter / comparable : null,
+      exactBinomialP: pairedExactBinomialP(variantBetter, productionBetter) });
   }
   return {
     meta: {
@@ -276,19 +299,21 @@ function renderMarkdown(report) {
     '- Outcome data: official NIFTY index daily OHLC; not an intraday rejection test.',
     '- Candidate variant: ' + meta.selectionRules, '',
     '## Conditional hold rate and coverage', '',
-    '| Period | Method | Rank | Sessions | Touched | Touch rate | Holds | Breaks | Hold rate among decisive touches | No touch | Gap-through | Ambiguous | Invalid | Mean adverse ATR when touched |',
-    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+    '| Period | Method | Rank | Sessions | Touched | Touch rate | Holds | Breaks | Hold rate among decisive touches | Wilson 95% CI | No touch | Gap-through | Ambiguous | Invalid | Mean adverse ATR when touched |',
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
   ];
   for (const row of report.metrics) {
     lines.push('| ' + [row.period,row.method,row.rank,row.selectedSessions,row.touched,fmtPct(row.touchRate),row.holds,row.breaks,
-      fmtPct(row.conditionalHoldRate),row.noTouch,row.gapThrough,row.ambiguous,row.invalid,
+      fmtPct(row.conditionalHoldRate),
+      row.conditionalHoldRateLower95 === null ? 'n/a' : fmtPct(row.conditionalHoldRateLower95) + '–' + fmtPct(row.conditionalHoldRateUpper95),
+      row.noTouch,row.gapThrough,row.ambiguous,row.invalid,
       row.averageAdverseAtrOnTouched === null ? 'n/a' : row.averageAdverseAtrOnTouched.toFixed(3)].join(' | ') + ' |');
   }
   lines.push('', '## Paired comparisons against production', '',
-    '| Period | Alternative | Rank | Both decisive | Alternative better | Production better | Ties | Alternative paired win share |',
-    '|---|---|---:|---:|---:|---:|---:|---:|');
+    '| Period | Alternative | Rank | Both decisive | Alternative better | Production better | Ties | Alternative paired win share | Exact paired p (exploratory) |',
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|');
   for (const row of report.pairedComparisons) {
-    lines.push('| ' + [row.period,row.variant,row.rank,row.pairedDecisiveTouches,row.variantBetter,row.productionBetter,row.ties,fmtPct(row.pairedWinShare)].join(' | ') + ' |');
+    lines.push('| ' + [row.period,row.variant,row.rank,row.pairedDecisiveTouches,row.variantBetter,row.productionBetter,row.ties,fmtPct(row.pairedWinShare),row.exactBinomialP === null ? 'n/a' : row.exactBinomialP.toFixed(4)].join(' | ') + ' |');
   }
   lines.push('', '## Interpretation guardrails', '',
     '- A no-touch level is not counted as a hold or a break. Touch coverage is shown separately.',
@@ -297,6 +322,7 @@ function renderMarkdown(report) {
     '- Conditional hold rate excludes ambiguous closes at the level.',
     '- The sample window is exploratory, not a robust multi-regime proof of future accuracy.',
     '- No model weights or score thresholds were tuned using the chronological holdout.',
+    '- Wilson intervals describe binomial uncertainty; paired p-values are exploratory and unadjusted for multiple comparisons.',
     '- Aggregate OI does not prove a seller or writer initiated the position.', '');
   return lines.join('\n');
 }
@@ -313,7 +339,7 @@ fs.mkdirSync(outputDir, { recursive: true });
 fs.writeFileSync(path.join(outputDir, 's2-90-replay-report.json'), JSON.stringify(report, null, 2) + '\n');
 fs.writeFileSync(path.join(outputDir, 's2-90-replay-report.md'), renderMarkdown(report));
 writeCsv(path.join(outputDir, 's2-90-replay-signals.csv'), report.signals, ['date','forDate','variant','rank','outcome','level','atr','adverseAtr','note']);
-writeCsv(path.join(outputDir, 's2-90-replay-metrics.csv'), report.metrics, ['period','method','rank','selectedSessions','touched','holds','breaks','noTouch','gapThrough','ambiguous','invalid','touchRate','conditionalHoldRate','averageAdverseAtrOnTouched']);
-writeCsv(path.join(outputDir, 's2-90-replay-paired.csv'), report.pairedComparisons, ['period','variant','rank','pairedDecisiveTouches','variantBetter','productionBetter','ties','pairedWinShare']);
+writeCsv(path.join(outputDir, 's2-90-replay-metrics.csv'), report.metrics, ['period','method','rank','selectedSessions','touched','holds','breaks','noTouch','gapThrough','ambiguous','invalid','touchRate','conditionalHoldRate','conditionalHoldRateLower95','conditionalHoldRateUpper95','averageAdverseAtrOnTouched']);
+writeCsv(path.join(outputDir, 's2-90-replay-paired.csv'), report.pairedComparisons, ['period','variant','rank','pairedDecisiveTouches','variantBetter','productionBetter','ties','pairedWinShare','exactBinomialP']);
 console.log(renderMarkdown(report));
 console.log('Excluded signal dates:', JSON.stringify(built.excluded));
