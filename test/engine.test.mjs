@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -190,6 +190,46 @@ async function main() {
     !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
     throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
   }
+
+  // Regression: global out-of-range OI walls/additions/volume must not hide the strongest local evidence.
+  const rangeSnap = {
+    ...snap,
+    strikes: [
+      { ...snap.strikes[0], strike: 24000, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 1000, ceVol: 0, peVol: 10000 },
+      { ...snap.strikes[0], strike: 25000, ceOi: 0, peOi: 900000, ceOiChg: 0, peOiChg: 900, ceVol: 0, peVol: 9000 },
+      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 400000, ceOiChg: 0, peOiChg: 400, ceVol: 0, peVol: 4000 },
+      { ...snap.strikes[0], strike: 26000, ceOi: 0, peOi: 500000, ceOiChg: 0, peOiChg: 500, ceVol: 0, peVol: 5000 },
+      { ...snap.strikes[0], strike: 26150, ceOi: 500000, peOi: 0, ceOiChg: 500, peOiChg: 0, ceVol: 5000, peVol: 0 },
+      { ...snap.strikes[0], strike: 26200, ceOi: 400000, peOi: 0, ceOiChg: 400, peOiChg: 0, ceVol: 4000, peVol: 0 },
+      { ...snap.strikes[0], strike: 26300, ceOi: 300000, peOi: 0, ceOiChg: 300, peOiChg: 0, ceVol: 3000, peVol: 0 },
+      { ...snap.strikes[0], strike: 28000, ceOi: 1000000, peOi: 0, ceOiChg: 1000, peOiChg: 0, ceVol: 10000, peVol: 0 },
+    ],
+  };
+  const globalRangeCandidates = generateCandidates(rangeSnap);
+  const localRangeCandidates = generateCandidates(rangeSnap, MAX_CANDIDATE_DISTANCE_PCT);
+  for (const [side, localLevel, source] of [
+    ['S', 26000, 'Put OI wall'],
+    ['S', 26000, 'Put OI addition'],
+    ['S', 26000, 'Put volume hotspot'],
+    ['R', 26150, 'Call OI wall'],
+    ['R', 26150, 'Call OI addition'],
+    ['R', 26150, 'Call volume hotspot'],
+  ]) {
+    if (!globalRangeCandidates.some((candidate) => candidate.side === side && candidate.source.includes(source) &&
+      (side === 'S' ? candidate.level === 24000 : candidate.level === 28000))) {
+      throw new Error(`global discovery fixture did not reproduce the out-of-range ${source}`);
+    }
+    if (!localRangeCandidates.some((candidate) => candidate.side === side && candidate.level === localLevel && candidate.source.includes(source))) {
+      throw new Error(`local discovery did not select the strongest in-range ${source}`);
+    }
+  }
+  if (localRangeCandidates.some((candidate) => /OI wall|OI addition|volume hotspot/.test(candidate.source) &&
+    Math.abs(candidate.level - snap.close) / snap.close >= MAX_CANDIDATE_DISTANCE_PCT)) {
+    throw new Error('local option-evidence discovery returned an out-of-range option candidate');
+  }
+  let invalidCandidateRangeRejected = false;
+  try { generateCandidates(rangeSnap, 0); } catch { invalidCandidateRangeRejected = true; }
+  if (!invalidCandidateRangeRejected) throw new Error('candidate discovery accepted a zero distance limit');
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
