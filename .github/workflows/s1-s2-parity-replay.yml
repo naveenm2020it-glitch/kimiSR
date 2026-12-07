@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - fix/sr-full-validation-2026-12-07
-    paths:
-      - ".github/triggers/run-s2-replay-syntax"
   workflow_dispatch:
 
 permissions:
