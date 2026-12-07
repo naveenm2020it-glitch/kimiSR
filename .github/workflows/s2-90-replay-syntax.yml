@@ -25,5 +25,15 @@ jobs:
       - name: Check replay harness syntax and engine compilation
         run: |
           node --check scripts/s2-90-session-replay.mjs
-          npx esbuild src/lib/levels.ts --bundle --platform=node --format=esm --outfile=/tmp/s2-levels.mjs
+          npx esbuild src/lib/levels.ts --bundle --platform=node --format=esm --outfile=s2-levels.bundle.mjs
           npm test
+      - name: Upload portable production engine and replay harness
+        uses: actions/upload-artifact@v4
+        with:
+          name: s2-typescript-engine-replay-kit
+          path: |
+            s2-levels.bundle.mjs
+            scripts/s2-90-session-replay.mjs
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 9
