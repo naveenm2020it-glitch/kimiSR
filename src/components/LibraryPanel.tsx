@@ -150,12 +150,12 @@ export function LibraryPanel(p: Props) {
               {p.model.nSamples} final-fit samples · validation {(p.model.validationAcc * 100).toFixed(1)}% ({p.model.validationSamples} candidates / {p.model.validationSessions} sessions) · holdout test {(p.model.testAcc * 100).toFixed(1)}% ({p.model.testSamples} candidates / {p.model.testSessions} sessions) · validation baseline {(p.model.validationBaseline * 100).toFixed(1)}% · holdout baseline {(p.model.testBaseline * 100).toFixed(1)}% · data through {fmtDate(p.model.trainedThrough)} · trained{' '}
               {new Date(p.model.trainedAt).toLocaleString('en-IN')}
             </div>
-            <p className="text-[10px] text-muted-foreground">These are candidate-level proxy-label metrics only. They do not validate S1/S2/R1/R2 and cannot activate ML. Production remains on heuristic ranking until selected-rank testing passes.</p>
-            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">Candidate-level validation cannot activate ML. Production continues using heuristic ranking until independent S1/S2/R1/R2 backtesting demonstrates an out-of-sample edge over the nearest-level baseline.</p>}
+            <p className="text-[10px] text-muted-foreground">These are candidate-level proxy-label metrics only. They do not validate S1/S2/R1/R2 and cannot activate ML. The live selector is nearest same-side OI-positive; this trained model does not choose levels.</p>
+            {!p.model.hasEdge && <p className="text-[10px] text-muted-foreground">Candidate-level validation cannot activate ML. The nearest same-side OI-positive selector remains active; ML stays disabled until independent rank-level validation proves added value.</p>}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground leading-relaxed">
-            No saved model yet — levels use transparent heuristic ranking. Run the autonomous backtest below to compare four models on separate chronological trading-day groups. Candidate-level model comparison is informational only. ML remains disabled until independent S1/S2/R1/R2 backtesting demonstrates an out-of-sample edge over a nearest-level baseline. Daily OHLC proxy labels do not prove intraday rejection or seller identity.
+            No saved model yet — levels use the nearest same-side OI-positive selector. Run the backtest below to compare its selected ranks with the previous weighted selector and inspect candidate-level models separately. ML remains disabled because candidate-level scores have not proven an improvement in S1/S2/R1/R2. Daily OHLC proxy labels do not prove intraday rejection or seller identity.
           </p>
         )}
 
@@ -190,7 +190,7 @@ export function LibraryPanel(p: Props) {
           {p.btResult && (
             <div className="space-y-2">
               <div className="text-[11px] text-muted-foreground tnum">
-                {p.btResult.rankStats.map((r) => `${r.rank} ${r.selectedSessions}/${r.nearestSessions}`).join(' · ')} selected/nearest rank sessions · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
+                {p.btResult.rankStats.map((r) => `${r.rank} ${r.selectedSessions}/${r.nearestSessions}`).join(' · ')} new/old rank sessions · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
               </div>
               {p.btResult.excludedSessions.length > 0 && (
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2 space-y-1">
@@ -205,10 +205,10 @@ export function LibraryPanel(p: Props) {
                 </div>
               )}
               <div className="rounded-md border border-border p-2 space-y-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wide">Published rank vs nearest-level baseline</p>
-                <p className="text-[10px] text-muted-foreground">Hold rates are close-side proxies among touched sessions. Paired difference compares only dates where both levels were touched. No-touch, gap-through and exact-close ambiguity are separate outcomes. Labels use basis-adjusted futures daily OHLC, not official index intraday OHLC; they cannot prove touch order or seller identity. S2/R2 may be withheld when they exceed the recent-range cap or fail the 50% relative-score gate. Withheld ranks are reported separately, not counted as failed levels.</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wide">Nearest-OI selector vs previous weighted selector</p>
+                <p className="text-[10px] text-muted-foreground">Hold rates are close-side proxies among touched sessions. Paired difference compares only dates where both methods published and touched a level. No-touch, gap-through and exact-close ambiguity are separate outcomes. Labels use basis-adjusted futures daily OHLC, not official index intraday OHLC; they cannot prove touch order or seller identity. The new selector picks nearest distinct PE/CE OI-positive strikes inside 2%; the old weighted selector is the comparator.</p>
                 <table className="w-full text-[10px]">
-                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked hold %</th><th className="py-1 text-right">Withheld</th><th className="py-1 text-right">Nearest hold %</th><th className="py-1 text-right">Paired diff</th></tr></thead>
+                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked hold %</th><th className="py-1 text-right">Withheld</th><th className="py-1 text-right">Old weighted hold %</th><th className="py-1 text-right">Paired diff</th></tr></thead>
                   <tbody>{p.btResult.rankStats.map((r) => (
                     <tr key={r.rank} className="border-b border-border/50">
                       <td className="py-1 font-medium">{r.rank}</td>
@@ -247,7 +247,7 @@ export function LibraryPanel(p: Props) {
               {p.btResult.rows.length === 0 && <p className="text-[10px] text-muted-foreground">Model comparison was not run; selected-rank outcomes above are still valid for the available sessions.</p>}
               {!p.btResult.hasEdge && p.btResult.rows.length > 0 && (
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Note: no candidate model cleared the validation-based activation gate. The untouched test window is reported separately and does not decide activation. Reports continue using heuristic ranking.
+                  Note: no candidate model cleared the validation-based activation gate. The ML model is informational only and does not affect nearest-OI selection. The holdout window is reported separately.
                 </p>
               )}
             </div>
