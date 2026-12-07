@@ -5,3 +5,5 @@ Re-check updated no-lookahead, true nearest baseline, index validation and confi
 Export the compiled TypeScript engine and replay harness as a portable artifact.
 
 Validate the band-normalization ablation and latest replay report changes.
+
+Validate paired touch-coverage accounting and updated final S2 report fields.
