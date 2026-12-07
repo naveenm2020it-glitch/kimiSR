@@ -163,9 +163,14 @@ export function buildSnapshot(
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Generate candidate levels from the selected expiry and the matching futures contract. */
-export function generateCandidates(snap: MarketSnapshot): Candidate[] {
+export const MAX_CANDIDATE_DISTANCE_PCT = 0.02;
+
+/** Generate candidates; option evidence is ranked only after applying the requested close-distance range. */
+export function generateCandidates(snap: MarketSnapshot, maxDistancePct?: number): Candidate[] {
   const close = snap.close;
+  if (!Number.isFinite(close) || close <= 0) throw new RangeError('Reference close must be a positive finite number.');
+  if (maxDistancePct !== undefined && (!Number.isFinite(maxDistancePct) || maxDistancePct <= 0)) throw new RangeError('Candidate distance limit must be a positive finite number.');
+  const inRange = (strike: number) => maxDistancePct === undefined || Math.abs(strike - close) / close < maxDistancePct;
   const out: Candidate[] = [];
   const push = (level: number | null | undefined, side: Side, source: string) => {
     if (level === null || level === undefined || !Number.isFinite(level) || level <= 0) return;
@@ -174,8 +179,8 @@ export function generateCandidates(snap: MarketSnapshot): Candidate[] {
     out.push({ level: round2(level), side, source });
   };
 
-  const below = snap.strikes.filter((s) => s.strike < close * 0.999);
-  const above = snap.strikes.filter((s) => s.strike > close * 1.001);
+  const below = snap.strikes.filter((s) => s.strike < close * 0.999 && inRange(s.strike));
+  const above = snap.strikes.filter((s) => s.strike > close * 1.001 && inRange(s.strike));
 
   if (below.length) {
     const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
