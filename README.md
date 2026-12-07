@@ -1,9 +1,10 @@
 # NSE S/R Analyst
 
 A free, browser-based app that downloads official NSE (National Stock Exchange of India)
-F&O bhavcopy reports, derives **two support and two resistance levels near the previous close**
-for the next trading day's intraday session, and **autonomously trains and selects an ML
-model** through chronological validation and holdout testing. It uses a small free download relay
+F&O bhavcopy reports and derives **two support and two resistance levels near the previous close**
+for the next trading session. The live selector uses the nearest qualifying positive-OI PE strikes
+for support and CE strikes for resistance. ML remains disabled; candidate-level models are informational
+only until rank-level forward validation proves an improvement. It uses a small free download relay
 for NSE's archive because browsers cannot reliably read cross-origin archive files directly.
 
 ## What it does
@@ -11,30 +12,24 @@ for NSE's archive because browsers cannot reliably read cross-origin archive fil
 1. **You pick a trading date** (and the instrument: NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY).
 2. The app first requests the **official NSE F&O UDiFF bhavcopy** through the NSE-only download relay. The relay tries both official NSE archive hosts, validates the ZIP response, retries transient failures, and briefly caches the public archive in memory. If the relay cannot reach NSE, the browser tries three public CORS-proxy fallbacks concurrently with short timeouts. You can always open the official NSE ZIP link in the app and import the downloaded `.zip` or `.csv` file (up to 25 MB). Imported and downloaded files are stored locally on your device and can be saved to disk or deleted.
 3. The **nearest applicable option expiry is loaded automatically** — you can change it manually. Futures are selected separately and are never merged across expiries.
-4. Candidate levels use the selected option expiry, its OI/volume, and the official UDiFF underlying close.
-   Matching front-month futures OHLC is shifted by the same-session closing basis into the underlying price scale.
-   **No pivot-point or standard formulas are used.**
-5. A candidate-ranking model is evaluated over up to 90 trading sessions. It ranks levels only if it
-   beats a simple baseline on the validation window with enough independent sessions; otherwise transparent heuristic
-   ranking remains active. The separate holdout test is reported but never controls activation. The app picks up to two supports and two resistances near the close.
+4. Candidate levels use the selected option expiry and official UDiFF underlying close. PE OI-positive strikes below the close nominate support; CE OI-positive strikes above the close nominate resistance. Only strikes within 2% of the close are eligible. The two nearest distinct strikes on each side are selected using observed strike-grid spacing. Futures OHLC is shown only as range context.
+5. A four-factor evidence score remains visible for diagnostics, but it does **not** choose the published levels. Candidate-level ML comparisons are available for research; ML cannot change the selector until independent S1/S2/R1/R2 forward validation demonstrates added value over the previous method. **No pivot-point or standard formulas are used.**
 6. A **report is generated** (view in-app, download as `.txt` or `.csv`, delete when you like).
 
-## How the ML part works (fully autonomous)
+## Model evaluation (research only; not used to select levels)
 
-The app trains four candidate models on the same labelled dataset built from downloaded
-historical bhavcopies: logistic regression, ridge regression, k-NN, and a small neural net.
+The app can train four candidate models on a labelled dataset built from downloaded
+historical bhavcopies: logistic regression, ridge regression, k-NN, and a small neural net. These models do not select live levels.
 A chronological 60% train / 20% validation / 20% test split is grouped by trading session and purges
 boundary sessions. Each labelled sample uses previous-session features and next-session OHLC, so
 no underlying session is shared between training, validation, and test dependencies. Scaling is fit on training data only;
 models are selected using validation data only. The test window is reserved for final evaluation.
-A model is activated only when validation accuracy beats the training-set majority baseline
-by more than 5 percentage points, with at least 60 validation candidates across 10 independent sessions. The separate holdout test is used only for final reporting. This is a daily-OHLC proxy-label gate, not evidence of trading profitability.
+Candidate-level validation cannot activate ML. Published-rank validation must independently beat the previous weighted selector on new forward sessions before ML can be considered. This is a daily-OHLC proxy-label process, not evidence of intraday rejection or trading profitability.
 
 The training label is only a daily-OHLC proxy: the next session's futures high/low range is shifted
 using that session's closing futures/underlying basis, then tested for an intersection with the level
 and a close on the expected side. This is not official underlying-index OHLC; the basis can vary
-intraday. Daily data cannot prove an intraday rejection or the path price took. Model output is a relative ranking score on a 0–100 scale,
-not a percentage probability or a trade signal.
+intraday. Daily data cannot prove an intraday rejection or the path price took. Any model score is a relative ranking score, not a percentage probability or a trade signal. The live four-factor evidence score is diagnostic only and is not used to select the nearest-OI levels.
 
 ## Data source
 
