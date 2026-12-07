@@ -372,6 +372,7 @@ async function main() {
   }
   const strongSecondarySnap = {
     ...weakSecondarySnap,
+    fut: { ...weakSecondarySnap.fut, high: 26050, low: 25950 },
     strikes: [
       { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
       { ...snap.strikes[0], strike: 25950, ceOi: 0, peOi: 800000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
