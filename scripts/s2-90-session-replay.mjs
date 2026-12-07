@@ -174,7 +174,8 @@ function buildSignals(engine, days, daily) {
       if (!Number.isFinite(snapshot.close) || snapshot.close <= 0 || snapshot.prevClose <= 0) throw new Error('invalid snapshot reference close');
       const variants = makeVariants(engine, snapshot);
       const actualIndexOHLC = indexRange(dailyNext);
-      const atr = atrAt(dailyRows, index + 1);
+      // ATR uses only information known by the signal close; never include the next-session range.
+      const atr = atrAt(dailyRows, index);
       for (const variant of variants) {
         for (const side of ['S', 'R']) for (const rank of [1, 2]) {
           const candidate = variant.selected.find(item => item.side === side && item.rank === rank);
