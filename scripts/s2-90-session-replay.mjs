@@ -169,7 +169,8 @@ function buildSignals(engine, days, daily) {
     try {
       const expiries = engine.allExpiries(day, SYMBOL, day.tradeDate);
       if (!expiries.length) throw new Error('no listed expiry');
-      const snapshot = engine.buildSnapshot(day, previous, next, SYMBOL, expiries[0]);
+      // Keep target-session data out of the feature snapshot; use it only below for outcome labels.
+      const snapshot = engine.buildSnapshot(day, previous, null, SYMBOL, expiries[0]);
       if (!snapshot) throw new Error('production snapshot returned null');
       if (!Number.isFinite(snapshot.close) || snapshot.close <= 0 || snapshot.prevClose <= 0) throw new Error('invalid snapshot reference close');
       const variants = makeVariants(engine, snapshot);
