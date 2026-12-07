@@ -139,15 +139,20 @@ function makeVariants(engine, snap) {
     if (!pool.length) return { name, scored: [], selected: [], error: 'empty candidate pool' };
     try {
       const result = engine.selectPublishedLevels(snap, pool);
-      return { name, scored: result.scored, selected: result.selected, error: null };
+      const selected = name === 'nearest_all_strikes' ? result.nearest : result.selected;
+      return { name, scored: result.scored, selected, error: null };
     } catch (error) {
       return { name, scored: [], selected: [], error: String(error?.message ?? error) };
     }
   });
 }
 function indexRange(row) {
-  return { open: n(row.idx_open, 'idx_open'), high: n(row.idx_high, 'idx_high'), low: n(row.idx_low, 'idx_low'),
-    close: n(row.idx_close, 'idx_close'), prevClose: n(row.idx_close, 'idx_close'), volume: 0, oi: 0, oiChg: 0 };
+  const open = n(row.idx_open, 'idx_open'), high = n(row.idx_high, 'idx_high');
+  const low = n(row.idx_low, 'idx_low'), close = n(row.idx_close, 'idx_close');
+  if (Math.min(open, high, low, close) <= 0 || high < low || open < low || open > high || close < low || close > high) {
+    throw new Error('Invalid official NIFTY index OHLC for ' + row.trade_date);
+  }
+  return { open, high, low, close, prevClose: close, volume: 0, oi: 0, oiChg: 0 };
 }
 function atrAt(dailyRows, index, period = 14) {
   const start = Math.max(1, index - period + 1), ranges = [];
