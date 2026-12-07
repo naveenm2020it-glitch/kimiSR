@@ -207,7 +207,7 @@ def main():
             page.locator("select").nth(2).select_option("30")
             page.get_by_role("button", name=re.compile("Run backtest")).click()
             page.wait_for_selector("text=Autonomous backtest", timeout=5000)
-            page.wait_for_selector("text=Published rank vs nearest-level baseline", timeout=60000)
+            page.wait_for_selector("text=Nearest-OI selector vs previous weighted selector", timeout=60000)
             for rank in ("S1", "S2", "R1", "R2"):
                 assert page.locator("tr").filter(has_text=rank).count() >= 1, f"missing selected-rank result: {rank}"
             if page.locator("td:has-text('Logistic regression')").count():
