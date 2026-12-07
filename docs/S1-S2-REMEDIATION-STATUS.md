@@ -69,3 +69,17 @@ The isolated validation branch `fix/sr-full-validation-2026-12-07` combines this
 This threshold is a conservative engineering rule, not a calibrated probability or a proven accuracy improvement. The local OI-cluster generator remains an experimental candidate source and is not wired into the default live candidate path. OI persistence and ML remain disabled.
 
 The integration must be validated as one exact source branch. Earlier replay metrics on this research branch do not validate the combined staging branch. Rebuild and replay the exact combined TypeScript bundle before any production decision. No merge or deployment to `main` is authorized by this addendum.
+
+
+## Five-defect implementation update — 7 December 2026
+
+This addendum supersedes earlier staging notes that described local OI clusters as research-only or not wired into bounded production discovery.
+
+- The bounded candidate generator now uses strike-grid-aware local PE OI peaks for support and CE OI peaks for resistance. The local cluster generator is part of the live validation branch path.
+- The max-OI share remains diagnostic only; the score does not apply a separate max-OI weight on top of OI concentration.
+- Selected ranks are chosen from the scored candidate pool inside a conservative distance cap: the smaller of the 2% candidate band and two prior-session basis-adjusted futures-range units, with a two-strike grid floor. A weak/distant S2/R2 is withheld. The nearest-level baseline remains uncapped.
+- Backtest outcome classification checks the next-session aligned futures open before intraday range touches. A gap beyond a support/resistance is labelled GAP_THROUGH even if price later returns across it. This is a futures-open proxy, not official spot/index intraday data.
+- Rank backtests now report withheldSessions separately from selected outcomes so an unpublished S2/R2 is not treated as a failed level or hidden in the denominator.
+- Futures OHLC never generates an S/R candidate. It remains clearly labelled range context; PE option-chain rows create support and CE option-chain rows create resistance.
+
+This is engineering correction, not proof of a predictive-accuracy increase. The distance cap uses a basis-adjusted futures range proxy, not official spot ATR. EOD bhavcopy cannot know the future opening price, prove intraday rejection, or identify the option trade initiator/writer. Keep the branch unmerged; require exact final-commit CI/replay and a new independent forward period before considering main.
