@@ -266,10 +266,12 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
       if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
       if (chosen.length === 2) break;
     }
-    // Keep the primary level, but do not force a weak second level onto the report.
-    // The score is a relative heuristic, so this ratio is a quality filter—not a probability.
-    if (byScore && chosen.length === 2 && chosen[1].score < chosen[0].score * MIN_SECONDARY_SCORE_RATIO) chosen.pop();
-    return rankCandidatesByProximity(chosen, snap.close);
+    const ranked = rankCandidatesByProximity(chosen, snap.close);
+    // Compare the actual distance-ranked secondary with its primary. S1/R1 and S2/R2
+    // labels are assigned by proximity, so the quality gate must use that same order.
+    // The score is a relative heuristic, not a calibrated probability.
+    if (byScore && ranked.length === 2 && ranked[1].score < ranked[0].score * MIN_SECONDARY_SCORE_RATIO) ranked.pop();
+    return ranked;
   };
   const selected = [...pick(scored.filter((item) => item.side === 'S'), true), ...pick(scored.filter((item) => item.side === 'R'), true)];
   const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
