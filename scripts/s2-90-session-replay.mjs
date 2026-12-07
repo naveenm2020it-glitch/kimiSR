@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
 import { gunzipSync } from 'node:zlib';
 
 const root = process.argv[2] ?? 's2_90d_out';
@@ -59,6 +58,9 @@ function writeCsv(file, rows, fields) {
 function mean(values) { return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null; }
 
 async function loadEngine() {
+  const bundled = path.resolve(process.env.S2_ENGINE_BUNDLE || 's2-levels.bundle.mjs');
+  if (fs.existsSync(bundled)) return import(pathToFileURL(bundled).href);
+  const { build } = await import('esbuild');
   const temporary = path.join(os.tmpdir(), 'kimi-s2-levels-' + process.pid + '.mjs');
   await build({ entryPoints: ['src/lib/levels.ts'], bundle: true, platform: 'node', format: 'esm', outfile: temporary, sourcemap: false, logLevel: 'silent' });
   const module = await import(pathToFileURL(temporary).href);
