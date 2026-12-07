@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, MIN_SECONDARY_SCORE_RATIO, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, generateNearestOiCandidates, MIN_SECONDARY_SCORE_RATIO, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -338,6 +338,36 @@ async function main() {
 
   const cands = selectCandidatesWithFallback(snap).candidates;
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
+  const nearestOiCandidates = generateNearestOiCandidates(snap);
+  if (nearestOiCandidates.length < 4) throw new Error('nearest-OI candidate generator returned too few eligible strikes');
+  if (nearestOiCandidates.some((candidate) => {
+    const row = snap.strikes.find((strike) => strike.strike === candidate.level);
+    return !row || Math.abs(candidate.level - snap.close) / snap.close >= 0.02 ||
+      (candidate.side === 'S' ? candidate.level >= snap.close * 0.999 || row.peOi <= 0 : candidate.level <= snap.close * 1.001 || row.ceOi <= 0);
+  })) throw new Error('nearest-OI candidate generator included an invalid side, zero-OI, near-ATM or out-of-band strike');
+  const nearestOiPublication = selectPublishedLevels(snap, nearestOiCandidates).nearest;
+  if (nearestOiPublication.length !== 4) throw new Error('nearest-OI selector did not provide two distinct supports and resistances');
+  for (const side of ['S', 'R']) {
+    const eligible = nearestOiCandidates.filter((candidate) => candidate.side === side)
+      .sort((a, b) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level);
+    const expected = [];
+    for (const candidate of eligible) {
+      if (expected.every((item) => Math.abs(item.level - candidate.level) >= minimumLevelSeparation(snap))) expected.push(candidate);
+      if (expected.length === 2) break;
+    }
+    const actual = nearestOiPublication.filter((candidate) => candidate.side === side);
+    if (expected.length !== 2 || actual.length !== 2 || actual.some((candidate, i) => candidate.level !== expected[i].level)) {
+      throw new Error('nearest-OI selector did not return the two nearest distinct same-side levels for ' + side);
+    }
+    if (actual[0].rank !== 1 || actual[1].rank !== 2 || Math.abs(actual[0].level - snap.close) >= Math.abs(actual[1].level - snap.close)) {
+      throw new Error('nearest-OI primary/secondary ranks are not ordered by proximity for ' + side);
+    }
+  }
+  const reverseNearest = selectPublishedLevels(snap, [...nearestOiCandidates].reverse()).nearest;
+  if (JSON.stringify(reverseNearest.map(({ side, level, rank }) => ({ side, level, rank }))) !==
+    JSON.stringify(nearestOiPublication.map(({ side, level, rank }) => ({ side, level, rank })))) {
+    throw new Error('nearest-OI selection changed when candidate input order was reversed');
+  }
   const published = selectPublishedLevels(snap, cands);
   if (published.selected.length < 2 || published.selected.length > 4 || published.nearest.length !== 4) throw new Error('shared selector must publish both primary sides, at most two levels per side, and all nearest baselines');
   for (const side of ['S', 'R']) {
