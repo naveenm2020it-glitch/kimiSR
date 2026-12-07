@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, selectCandidatesWithFallback, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
@@ -152,11 +152,16 @@ export async function analyze(
   }
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
-  // keep candidates near the previous close (requirement), relax if needed
-  const cands = selectNearestCandidates(snap, generateCandidates(snap, MAX_CANDIDATE_DISTANCE_PCT).filter(
-    (c) => Math.abs(c.level - snap.close) / snap.close < MAX_CANDIDATE_DISTANCE_PCT,
-  ));
-  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
+  // Discover inside the publication range, then use the same guarded OI fallback as backtests.
+  const candidateSelection = selectCandidatesWithFallback(snap);
+  const cands = candidateSelection.candidates;
+  console.debug('[S/R candidate diagnostics]', {
+    date: tradeDateISO, symbol, expiry: snap.expiry, close: snap.close, ...candidateSelection.diagnostics,
+  });
+  if (candidateSelection.diagnostics.finalSupport < 2 || candidateSelection.diagnostics.finalResistance < 2) {
+    const d = candidateSelection.diagnostics;
+    throw new Error(`Not enough distinct valid levels within 2% of close (support ${d.finalSupport}/2, resistance ${d.finalResistance}/2). No artificial levels were created. Try another expiry or date.`);
+  }
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
@@ -187,7 +192,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis only as a range proxy; it is not official index OHLC and does not generate option-derived S/R candidates.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 

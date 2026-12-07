@@ -2,7 +2,7 @@
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, SelectedRankMetric, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, selectNearestCandidates, selectPublishedLevels, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, extractFeatures, selectCandidatesWithFallback, selectPublishedLevels, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
@@ -139,11 +139,14 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Previous-session underlying close is unavailable.' });
       continue;
     }
-    const nearCandidates = generateCandidates(snap, MAX_CANDIDATE_DISTANCE_PCT)
-      .filter((c) => Math.abs(c.level - snap.close) / snap.close < MAX_CANDIDATE_DISTANCE_PCT);
-    const cands = selectNearestCandidates(snap, nearCandidates, MAX_CANDS_PER_SIDE);
-    if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis requires at least two distinct support and two distinct resistance candidates; this session was excluded to keep backtest eligibility aligned.' });
+    const candidateSelection = selectCandidatesWithFallback(snap, MAX_CANDS_PER_SIDE);
+    const cands = candidateSelection.candidates;
+    if (candidateSelection.diagnostics.finalSupport < 2 || candidateSelection.diagnostics.finalResistance < 2) {
+      const d = candidateSelection.diagnostics;
+      excludedSessions.push({
+        date: day.tradeDate,
+        reason: `The shared live selector could not find two separated levels within 2% (support ${d.finalSupport}/2, resistance ${d.finalResistance}/2).`,
+      });
       continue;
     }
     let publication: ReturnType<typeof selectPublishedLevels> | null = null;

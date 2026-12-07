@@ -73,10 +73,23 @@ export interface Candidate {
   source: string;
 }
 
+export interface ScoreBreakdown {
+  oiShareOfMax: number;
+  oiConcentration: number;
+  oiChangeNormalized: number;
+  positiveOiAddition: number;
+  optionVolume: number;
+  proximity: number;
+  heuristicScore: number;
+  persistenceScore?: number;
+  finalScore: number;
+}
+
 export interface ScoredLevel extends Candidate {
   score: number; // relative model/heuristic ranking score (not a calibrated probability)
   rank: number;
   reasons: string[];
+  scoreBreakdown?: ScoreBreakdown;
 }
 
 export interface LevelReport {
