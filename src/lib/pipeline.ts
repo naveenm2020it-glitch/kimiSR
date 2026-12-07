@@ -172,8 +172,8 @@ export async function analyze(
   });
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
-  if (supports.length < 1 || resistances.length < 1) {
-    throw new Error('Could not find a valid primary support and resistance level.');
+  if (supports.length !== 2 || resistances.length !== 2) {
+    throw new Error(`Not enough distinct qualifying OI-positive strikes inside 2% of close (support ${supports.length}/2, resistance ${resistances.length}/2). No artificial secondary level was created.`);
   }
 
   const levelReport: LevelReport = {
