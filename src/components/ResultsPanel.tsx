@@ -81,14 +81,24 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'up
   );
 }
 
+function MissingSecondaryCard({ rank, side }: { rank: 'S2' | 'R2'; side: 'Support' | 'Resistance' }) {
+  return (
+    <div className="rounded-md border border-dashed border-border p-3 space-y-1">
+      <div className="text-[11px] font-semibold tracking-widest uppercase text-muted-foreground">{rank} · Secondary {side}</div>
+      <div className="text-sm font-medium">Not published</div>
+      <div className="text-[10px] text-muted-foreground">The secondary candidate did not meet the 50% relative-score quality gate. No level is forced.</div>
+    </div>
+  );
+}
+
 function ReportView({ report }: { report: LevelReport }) {
   const dr = report.dayRange;
   const chg = dr.prevClose > 0 ? ((report.close - dr.prevClose) / dr.prevClose) * 100 : 0;
   const levels = report.levels;
-  const r2 = levels.filter((l) => l.side === 'R').sort((a, b) => b.level - a.level)[0];
-  const r1 = levels.filter((l) => l.side === 'R').sort((a, b) => a.level - b.level)[0];
-  const s1 = levels.filter((l) => l.side === 'S').sort((a, b) => b.level - a.level)[0];
-  const s2 = levels.filter((l) => l.side === 'S').sort((a, b) => a.level - b.level)[0];
+  const r2 = levels.find((l) => l.side === 'R' && l.rank === 2);
+  const r1 = levels.find((l) => l.side === 'R' && l.rank === 1);
+  const s1 = levels.find((l) => l.side === 'S' && l.rank === 1);
+  const s2 = levels.find((l) => l.side === 'S' && l.rank === 2);
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -98,10 +108,10 @@ function ReportView({ report }: { report: LevelReport }) {
         <Stat label="Expiry used" value={fmtDate(report.expiry)} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {r2 && <LevelCard level={r2} close={report.close} big={false} />}
+        {r2 ? <LevelCard level={r2} close={report.close} big={false} /> : <MissingSecondaryCard rank="R2" side="Resistance" />}
         {r1 && <LevelCard level={r1} close={report.close} big />}
         {s1 && <LevelCard level={s1} close={report.close} big />}
-        {s2 && <LevelCard level={s2} close={report.close} big={false} />}
+        {s2 ? <LevelCard level={s2} close={report.close} big={false} /> : <MissingSecondaryCard rank="S2" side="Support" />}
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed">{report.snapshotNote}</p>
       <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
