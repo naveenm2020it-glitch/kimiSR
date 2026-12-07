@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, MIN_SECONDARY_SCORE_RATIO, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -315,12 +315,54 @@ async function main() {
   const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   const published = selectPublishedLevels(snap, cands);
-  if (published.selected.length !== 4 || published.nearest.length !== 4) throw new Error('shared production selector did not return exactly S1/S2/R1/R2 and nearest-level baselines');
+  if (published.selected.length < 2 || published.selected.length > 4 || published.nearest.length !== 4) throw new Error('shared selector must publish both primary sides, at most two levels per side, and all nearest baselines');
   for (const side of ['S', 'R']) {
     const picked = published.selected.filter((candidate) => candidate.side === side);
     const nearest = published.nearest.filter((candidate) => candidate.side === side);
-    if (picked[0].rank !== 1 || picked[1].rank !== 2 || nearest[0].rank !== 1 || nearest[1].rank !== 2) throw new Error(`rank ordering is invalid for ${side}`);
-    if (Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
+    if (picked.length < 1 || picked.length > 2 || picked[0].rank !== 1 || (picked.length === 2 && picked[1].rank !== 2) ||
+      nearest.length !== 2 || nearest[0].rank !== 1 || nearest[1].rank !== 2) throw new Error(`rank ordering is invalid for ${side}`);
+    if (picked.length === 2 && picked[1].score < picked[0].score * MIN_SECONDARY_SCORE_RATIO) throw new Error(`weak ${side} secondary passed the relative-score quality gate`);
+    if (picked.length === 2 && Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
+  }
+
+  // A weak far secondary must be omitted, while a secondary retaining at least
+  // half the primary's heuristic score must remain eligible.
+  const weakSecondarySnap = {
+    ...snap,
+    close: 26000,
+    strikes: [
+      { ...snap.strikes[0], strike: 25500, ceOi: 0, peOi: 1000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+      { ...snap.strikes[0], strike: 26100, ceOi: 1000000, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+      { ...snap.strikes[0], strike: 26500, ceOi: 1000, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+    ],
+  };
+  const weakSecondary = selectPublishedLevels(weakSecondarySnap, [
+    { level: 25500, side: 'S', source: 'weak secondary support' },
+    { level: 25900, side: 'S', source: 'primary support' },
+    { level: 26100, side: 'R', source: 'primary resistance' },
+    { level: 26500, side: 'R', source: 'weak secondary resistance' },
+  ]);
+  if (weakSecondary.selected.length !== 2 || weakSecondary.selected.some((candidate) => candidate.rank !== 1) || weakSecondary.nearest.length !== 4) {
+    throw new Error('weak S2/R2 levels were not omitted while preserving primary and nearest-baseline levels');
+  }
+  const strongSecondarySnap = {
+    ...weakSecondarySnap,
+    strikes: [
+      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+      { ...snap.strikes[0], strike: 25950, ceOi: 0, peOi: 800000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+      { ...snap.strikes[0], strike: 26100, ceOi: 1000000, peOi: 0, ceOiChg: 0, peVol: 0, ceVol: 0 },
+      { ...snap.strikes[0], strike: 26150, ceOi: 800000, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
+    ],
+  };
+  const strongSecondary = selectPublishedLevels(strongSecondarySnap, [
+    { level: 25900, side: 'S', source: 'primary support' },
+    { level: 25950, side: 'S', source: 'strong secondary support' },
+    { level: 26100, side: 'R', source: 'primary resistance' },
+    { level: 26150, side: 'R', source: 'strong secondary resistance' },
+  ]);
+  if (strongSecondary.selected.length !== 4 || strongSecondary.selected.some((candidate) => candidate.rank < 1 || candidate.rank > 2)) {
+    throw new Error('secondary levels with at least 50% relative score were incorrectly removed');
   }
   if (published.scored.length !== cands.length || published.scored.some((candidate) => !Number.isFinite(candidate.score))) throw new Error('shared production selector returned missing or invalid scores');
   if (cands.length < 4) throw new Error('too few candidates');
