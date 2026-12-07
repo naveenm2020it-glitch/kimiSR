@@ -1,0 +1,29 @@
+name: S2 90-session replay harness check
+
+on:
+  push:
+    branches:
+      - experiment/s2-90-session-replay-2026-12-07
+    paths:
+      - ".github/triggers/run-s2-replay-syntax"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check replay harness syntax and engine compilation
+        run: |
+          node --check scripts/s2-90-session-replay.mjs
+          npx esbuild src/lib/levels.ts --bundle --platform=node --format=esm --outfile=/tmp/s2-levels.mjs
+          npm test
