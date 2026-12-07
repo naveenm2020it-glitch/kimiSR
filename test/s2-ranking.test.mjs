@@ -1,4 +1,4 @@
-import { generateCandidates, generateLocalOiClusterCandidates, MAX_CANDIDATE_DISTANCE_PCT, MIN_SECONDARY_SCORE_RATIO, minimumLevelSeparation, scoreCandidateEvidence, selectCandidatesWithFallback, selectPublishedLevels } from '../src/lib/levels';
+import { classifyCandidateOutcome, generateCandidates, generateLocalOiClusterCandidates, MAX_CANDIDATE_DISTANCE_PCT, MAX_PUBLISH_DISTANCE_RANGE_MULTIPLIER, MIN_SECONDARY_SCORE_RATIO, maximumPublishedLevelDistance, minimumLevelSeparation, scoreCandidateEvidence, selectCandidatesWithFallback, selectPublishedLevels } from '../src/lib/levels';
 
 const closeTo = (actual, expected, message) => {
   if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-12) {
@@ -154,5 +154,96 @@ if (fineGridPublished.selected.length !== 4) {
 let invalidSpacingRejected = false;
 try { minimumLevelSeparation({ ...fineGridSnap, close: 0 }); } catch (error) { invalidSpacingRejected = error instanceof RangeError; }
 if (!invalidSpacingRejected) throw new Error('minimum spacing accepted a non-positive reference close');
+
+
+// OI share-of-maximum is diagnostic only; changing it cannot change the score.
+const sameEvidenceLowOiMax = scoreCandidateEvidence([0.5, 0.1, 0.5, 0.8, 0.6]);
+const sameEvidenceHighOiMax = scoreCandidateEvidence([0.5, 0.99, 0.5, 0.8, 0.6]);
+closeTo(sameEvidenceLowOiMax.score, sameEvidenceHighOiMax.score, 'OI max diagnostic must not be counted a second time');
+
+// Bounded production discovery must identify local PE/CE cluster peaks instead
+// of automatically selecting only the globally largest isolated OI print.
+const localPeakRows = clusterSnap.strikes.map((row) => ({
+  ...row,
+  peOi: row.strike === 9900 ? 600 : row.strike === 9950 || row.strike === 9970 ? 500 : row.strike === 9960 ? 400 : 10,
+  ceOi: row.strike === 10050 || row.strike === 10070 ? 500 : 10,
+}));
+const localPeakSnap = {
+  ...clusterSnap,
+  fut: { open: 10000, high: 10050, low: 9950, close: 10000, prevClose: 9990, volume: 100, oi: 1000, oiChg: 0 },
+  strikes: localPeakRows,
+};
+const localPeakCandidates = generateCandidates(localPeakSnap, MAX_CANDIDATE_DISTANCE_PCT);
+if (!localPeakCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 9960 && candidate.source.includes('Put OI concentration cluster')) ||
+    !localPeakCandidates.some((candidate) => candidate.side === 'R' && candidate.level === 10060 && candidate.source.includes('Call OI concentration cluster'))) {
+  throw new Error('bounded discovery did not return the PE/CE local OI cluster centres');
+}
+const localPeakSelection = selectPublishedLevels(localPeakSnap, localPeakCandidates);
+if (localPeakSelection.selected.find((candidate) => candidate.side === 'S' && candidate.rank === 1)?.level !== 9960) {
+  throw new Error('isolated raw OI spike displaced the nearest compact local PE OI cluster from S1');
+}
+
+// S1/S2/R1/R2 must be nearest-first and stay within a recent-range distance cap.
+const distanceSnap = {
+  close: 10000,
+  symbol: 'NIFTY',
+  fut: { open: 10000, high: 10050, low: 9950, close: 10000, prevClose: 9990, volume: 100, oi: 1000, oiChg: 0 },
+  strikes: Array.from({ length: 31 }, (_, index) => {
+    const strike = 9850 + index * 10;
+    const peOi = strike === 9990 ? 500 : strike === 9980 ? 400 : 10;
+    const ceOi = strike === 10010 ? 500 : strike === 10020 ? 400 : 10;
+    const peOiChg = strike === 9990 ? 100 : strike === 9980 ? 80 : 0;
+    const ceOiChg = strike === 10010 ? 100 : strike === 10020 ? 80 : 0;
+    const peVol = strike === 9990 ? 100 : strike === 9980 ? 80 : 0;
+    const ceVol = strike === 10010 ? 100 : strike === 10020 ? 80 : 0;
+    return { strike, peOi, ceOi, peOiChg, ceOiChg, peVol, ceVol };
+  }),
+};
+closeTo(maximumPublishedLevelDistance(distanceSnap), Math.min(
+  distanceSnap.close * MAX_CANDIDATE_DISTANCE_PCT,
+  Math.max(minimumLevelSeparation(distanceSnap) * 2, (distanceSnap.fut.high - distanceSnap.fut.low) * MAX_PUBLISH_DISTANCE_RANGE_MULTIPLIER),
+), 'range-based maximum publication distance');
+const distanceCandidates = [
+  { level: 9990, side: 'S', source: 'near PE cluster' },
+  { level: 9980, side: 'S', source: 'second PE cluster' },
+  { level: 9700, side: 'S', source: 'distant PE wall' },
+  { level: 10010, side: 'R', source: 'near CE cluster' },
+  { level: 10020, side: 'R', source: 'second CE cluster' },
+  { level: 10300, side: 'R', source: 'distant CE wall' },
+];
+const distanceSelection = selectPublishedLevels(distanceSnap, distanceCandidates);
+if (distanceSelection.selected.some((candidate) => Math.abs(candidate.level - distanceSnap.close) > maximumPublishedLevelDistance(distanceSnap)) ||
+    distanceSelection.selected.some((candidate) => candidate.level === 9700 || candidate.level === 10300)) {
+  throw new Error('published level exceeded the recent-range cap');
+}
+for (const [side, rank, expected] of [['S', 1, 9990], ['S', 2, 9980], ['R', 1, 10010], ['R', 2, 10020]]) {
+  if (distanceSelection.selected.find((candidate) => candidate.side === side && candidate.rank === rank)?.level !== expected) {
+    throw new Error('wrong proximity rank for ' + side + rank);
+  }
+}
+
+// Opening-gap-through must take priority over a later intraday cross/recovery.
+const supportOpenGap = classifyCandidateOutcome({ level: 100, side: 'S', source: 'test' }, {
+  open: 98, high: 104, low: 97, close: 103,
+});
+if (supportOpenGap !== 'GAP_THROUGH') throw new Error('support opening gap was incorrectly counted as a touch/hold');
+const resistanceOpenGap = classifyCandidateOutcome({ level: 100, side: 'R', source: 'test' }, {
+  open: 102, high: 104, low: 98, close: 99,
+});
+if (resistanceOpenGap !== 'GAP_THROUGH') throw new Error('resistance opening gap was incorrectly counted as a touch/hold');
+const normalSupportTouch = classifyCandidateOutcome({ level: 100, side: 'S', source: 'test' }, {
+  open: 101, high: 104, low: 99, close: 103,
+});
+if (normalSupportTouch !== 'TOUCH_CLOSE_HOLD_PROXY') throw new Error('normal in-session support touch was misclassified');
+
+// Futures OHLC is context only; changing it must not alter option-derived candidates.
+const optionOnlyCandidates = generateCandidates(localPeakSnap, MAX_CANDIDATE_DISTANCE_PCT);
+const mutatedFuturesCandidates = generateCandidates({
+  ...localPeakSnap,
+  fut: { ...localPeakSnap.fut, open: 15000, high: 16000, low: 14000, close: 15000 },
+}, MAX_CANDIDATE_DISTANCE_PCT);
+if (JSON.stringify(optionOnlyCandidates) !== JSON.stringify(mutatedFuturesCandidates)) {
+  throw new Error('futures OHLC contaminated option-derived S/R candidate discovery');
+}
 
 console.log('ALL S1/S2 PARITY AND RANGE REGRESSION TESTS PASSED');
