@@ -1,1 +1,2 @@
 Trigger exact-branch S2 replay harness syntax and TypeScript bundle validation.
+Rerun after combined S/R staging regression fixes.
