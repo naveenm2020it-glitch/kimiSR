@@ -36,7 +36,7 @@ function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; b
         />
       </div>
       <div className="text-[10px] text-muted-foreground">
-        Relative ranking score <span className="tnum text-foreground">{(level.score * 100).toFixed(0)}/100</span> · {level.source}
+        Diagnostic evidence score <span className="tnum text-foreground">{(level.score * 100).toFixed(0)}/100</span> (not used for selection) · {level.source}
       </div>
     </div>
   );
@@ -86,7 +86,7 @@ function MissingSecondaryCard({ rank, side }: { rank: 'S2' | 'R2'; side: 'Suppor
     <div className="rounded-md border border-dashed border-border p-3 space-y-1">
       <div className="text-[11px] font-semibold tracking-widest uppercase text-muted-foreground">{rank} · Secondary {side}</div>
       <div className="text-sm font-medium">Not published</div>
-      <div className="text-[10px] text-muted-foreground">No distinct outward candidate stayed inside the recent-range distance cap and passed the 50% relative-score gate. No level is forced.</div>
+      <div className="text-[10px] text-muted-foreground">No second distinct same-side strike with positive OI was available inside the 2% candidate band. No distant level is forced.</div>
     </div>
   );
 }
@@ -114,7 +114,7 @@ function ReportView({ report }: { report: LevelReport }) {
         {s2 ? <LevelCard level={s2} close={report.close} big={false} /> : <MissingSecondaryCard rank="S2" side="Support" />}
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed">{report.snapshotNote}</p>
-      <p className="text-xs text-muted-foreground leading-relaxed">S/R candidates come only from the selected-expiry option chain: PE for support and CE for resistance. Futures data is shown only as range context. Aggregate OI does not prove that a participant sold or wrote an option.</p>
+      <p className="text-xs text-muted-foreground leading-relaxed">S1/S2 are the nearest distinct selected-expiry PE OI-positive strikes below the reference close. R1/R2 are the nearest distinct selected-expiry CE OI-positive strikes above it. The four-factor score shown on each card is diagnostic only; it does not select the level. Aggregate OI does not prove that a participant sold or wrote an option.</p>
       <p className="text-xs text-amber-600 leading-relaxed">Opening-gap rule: if the next session opens below a support level or above a resistance level, treat that level as gap-through/invalidated. The EOD report cannot know tomorrow's opening price in advance.</p>
       <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
         {levels.slice().sort((a, b) => b.level - a.level).map((l) => (
@@ -143,9 +143,9 @@ export function ResultsPanel({ outcome }: Props) {
               then press <span className="text-foreground font-medium">Generate S/R levels</span>.
             </p>
             <p className="text-xs text-muted-foreground">
-              Levels are ranked from selected-expiry OI concentration, positive OI change, separate call/put volume
-              and proximity. Scores are relative heuristics, not probabilities; OI cannot confirm seller identity.
-              Futures OHLC is only a basis-adjusted range proxy, not official index OHLC.
+              Levels are selected by proximity from positive same-side OI strikes: PE below the close for support,
+              CE above the close for resistance. The legacy four-factor score is diagnostic only, not the selector.
+              OI cannot confirm seller identity; futures OHLC is range context, not official index OHLC.
             </p>
           </div>
         </CardContent>
@@ -187,7 +187,7 @@ export function ResultsPanel({ outcome }: Props) {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-            All candidate levels by ranking score
+            All eligible option strikes (diagnostic scores do not select levels)
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -198,11 +198,11 @@ export function ResultsPanel({ outcome }: Props) {
                   <th className="py-1.5 pr-4 font-medium">Level</th>
                   <th className="py-1.5 pr-4 font-medium">Side</th>
                   <th className="py-1.5 pr-4 font-medium">OI max · diag</th>
-                  <th className="py-1.5 pr-4 font-medium">OI dom. · scored</th>
-                  <th className="py-1.5 pr-4 font-medium">+OI · scored</th>
-                  <th className="py-1.5 pr-4 font-medium">Volume</th>
-                  <th className="py-1.5 pr-4 font-medium">Proximity</th>
-                  <th className="py-1.5 pr-4 font-medium">Final score</th>
+                  <th className="py-1.5 pr-4 font-medium">OI dom. · diag</th>
+                  <th className="py-1.5 pr-4 font-medium">+OI · diag</th>
+                  <th className="py-1.5 pr-4 font-medium">Volume · diag</th>
+                  <th className="py-1.5 pr-4 font-medium">Proximity · diag</th>
+                  <th className="py-1.5 pr-4 font-medium">Diagnostic score</th>
                   <th className="py-1.5 pr-4 font-medium">Pattern source</th>
                   <th className="py-1.5 font-medium">Picked</th>
                 </tr>
