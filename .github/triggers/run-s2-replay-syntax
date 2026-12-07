@@ -7,3 +7,5 @@ Export the compiled TypeScript engine and replay harness as a portable artifact.
 Validate the band-normalization ablation and latest replay report changes.
 
 Validate paired touch-coverage accounting and updated final S2 report fields.
+
+Validate the ATR-normalized research variant and common 14-session warm-up.
