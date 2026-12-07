@@ -42,7 +42,7 @@ function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
     const pairedSelectedHoldRate = pairedTouched ? pairedSelectedHoldProxy / pairedTouched : null;
     const pairedNearestHoldRate = pairedTouched ? pairedNearestHoldProxy / pairedTouched : null;
     return {
-      rank, selectedSessions: selected.selectedSessions, touched: selected.touched,
+      rank, selectedSessions: selected.selectedSessions, nearestSessions: nearest.selectedSessions, touched: selected.touched,
       holdProxy: selected.holdProxy, breakProxy: selected.breakProxy, noTouch: selected.noTouch,
       gapThrough: selected.gapThrough, ambiguous: selected.ambiguous, invalid: selected.invalid, touchHoldRate,
       nearestTouched: nearest.touched, nearestHoldProxy: nearest.holdProxy,
@@ -152,8 +152,9 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: `The shared live selector rejected this session: ${error instanceof Error ? error.message : String(error)}` });
       continue;
     }
-    if (!publication || publication.selected.length !== 4 || publication.nearest.length !== 4) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish two separated levels on each side after scoring; this session is excluded from selected-rank backtesting.' });
+    if (!publication || publication.selected.filter((candidate) => candidate.side === 'S').length < 1 ||
+      publication.selected.filter((candidate) => candidate.side === 'R').length < 1 || publication.nearest.length !== 4) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish both primary levels after scoring; this session is excluded from selected-rank backtesting.' });
       continue;
     }
     const selectedByRank = new Map(publication.selected.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
@@ -161,11 +162,13 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
     for (const metric of rankMetrics) {
       const selectedCandidate = selectedByRank.get(metric.rank);
       const nearestCandidate = nearestByRank.get(metric.rank);
-      if (!selectedCandidate || !nearestCandidate) throw new Error(`Selected-rank backtest is missing ${metric.rank} for ${day.tradeDate}.`);
-      const selectedOutcome = classifyCandidateOutcome(selectedCandidate, snap.nextFut);
+      if (!nearestCandidate) throw new Error(`Nearest-level baseline is missing ${metric.rank} for ${day.tradeDate}.`);
       const nearestOutcome = classifyCandidateOutcome(nearestCandidate, snap.nextFut);
-      recordRankOutcome(metric.selected, selectedOutcome);
       recordRankOutcome(metric.nearest, nearestOutcome);
+      // Secondary ranks are legitimately absent when the quality gate rejects them.
+      if (!selectedCandidate) continue;
+      const selectedOutcome = classifyCandidateOutcome(selectedCandidate, snap.nextFut);
+      recordRankOutcome(metric.selected, selectedOutcome);
       const selectedTouched = selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || selectedOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
       const nearestTouched = nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || nearestOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
       if (selectedTouched && nearestTouched) {
