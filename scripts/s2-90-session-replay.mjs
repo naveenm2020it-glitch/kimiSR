@@ -303,19 +303,31 @@ function makeReport(dataCounts, signals, excluded, daily) {
   const paired = [];
   for (const [period, include] of sets) for (const variant of ['production_band','cluster_augmented','cluster_augmented_band','cluster_only','cluster_only_band','nearest_all_strikes']) for (const rank of ranks) {
     let comparable = 0, variantBetter = 0, productionBetter = 0, ties = 0;
+    let bothTouched = 0, variantOnlyTouched = 0, productionOnlyTouched = 0;
+    let variantOnlyHold = 0, productionOnlyHold = 0;
     for (const row of signals.filter(item => item.variant === variant && item.rank === rank && include(item))) {
       const baseline = byKey.get(row.date + '|' + rank + '|production');
       if (!baseline) continue;
+      const touched = outcome => outcome === 'TOUCH_CLOSE_HOLD_PROXY' || outcome === 'TOUCH_CLOSE_BREAK_PROXY' || outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL';
       const decisive = outcome => outcome === 'TOUCH_CLOSE_HOLD_PROXY' || outcome === 'TOUCH_CLOSE_BREAK_PROXY';
+      const variantTouch = touched(row.outcome), productionTouch = touched(baseline.outcome);
+      if (variantTouch && productionTouch) bothTouched++;
+      else if (variantTouch) variantOnlyTouched++;
+      else if (productionTouch) productionOnlyTouched++;
+      if (row.outcome === 'TOUCH_CLOSE_HOLD_PROXY' && !productionTouch) variantOnlyHold++;
+      if (baseline.outcome === 'TOUCH_CLOSE_HOLD_PROXY' && !variantTouch) productionOnlyHold++;
       if (!decisive(row.outcome) || !decisive(baseline.outcome)) continue;
       comparable++;
       if (row.outcome === baseline.outcome) ties++;
       else if (row.outcome === 'TOUCH_CLOSE_HOLD_PROXY') variantBetter++;
       else productionBetter++;
     }
-    paired.push({ period, variant, rank, pairedDecisiveTouches: comparable, variantBetter, productionBetter, ties,
+    paired.push({
+      period, variant, rank, pairedDecisiveTouches: comparable, variantBetter, productionBetter, ties,
+      bothTouched, variantOnlyTouched, productionOnlyTouched, variantOnlyHold, productionOnlyHold,
       pairedWinShare: comparable ? variantBetter / comparable : null,
-      exactBinomialP: pairedExactBinomialP(variantBetter, productionBetter) });
+      exactBinomialP: pairedExactBinomialP(variantBetter, productionBetter),
+    });
   }
   return {
     meta: {
@@ -355,10 +367,10 @@ function renderMarkdown(report) {
       row.averageAdverseAtrOnTouched === null ? 'n/a' : row.averageAdverseAtrOnTouched.toFixed(3)].join(' | ') + ' |');
   }
   lines.push('', '## Paired comparisons against production', '',
-    '| Period | Alternative | Rank | Both decisive | Alternative better | Production better | Ties | Alternative paired win share | Exact paired p (exploratory) |',
-    '|---|---|---:|---:|---:|---:|---:|---:|---:|');
+    '| Period | Alternative | Rank | Both decisive | Both touched | Alternative-only touches | Production-only touches | Alternative-only holds | Production-only holds | Alternative better | Production better | Ties | Alternative paired win share | Exact paired p (exploratory) |',
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const row of report.pairedComparisons) {
-    lines.push('| ' + [row.period,row.variant,row.rank,row.pairedDecisiveTouches,row.variantBetter,row.productionBetter,row.ties,fmtPct(row.pairedWinShare),row.exactBinomialP === null ? 'n/a' : row.exactBinomialP.toFixed(4)].join(' | ') + ' |');
+    lines.push('| ' + [row.period,row.variant,row.rank,row.pairedDecisiveTouches,row.bothTouched,row.variantOnlyTouched,row.productionOnlyTouched,row.variantOnlyHold,row.productionOnlyHold,row.variantBetter,row.productionBetter,row.ties,fmtPct(row.pairedWinShare),row.exactBinomialP === null ? 'n/a' : row.exactBinomialP.toFixed(4)].join(' | ') + ' |');
   }
   lines.push('', '## Interpretation guardrails', '',
     '- A no-touch level is not counted as a hold or a break. Touch coverage is shown separately.',
@@ -385,6 +397,6 @@ fs.writeFileSync(path.join(outputDir, 's2-90-replay-report.json'), JSON.stringif
 fs.writeFileSync(path.join(outputDir, 's2-90-replay-report.md'), renderMarkdown(report));
 writeCsv(path.join(outputDir, 's2-90-replay-signals.csv'), report.signals, ['date','forDate','variant','rank','outcome','level','atr','adverseAtr','note']);
 writeCsv(path.join(outputDir, 's2-90-replay-metrics.csv'), report.metrics, ['period','method','rank','selectedSessions','touched','holds','breaks','noTouch','gapThrough','ambiguous','invalid','touchRate','conditionalHoldRate','conditionalHoldRateLower95','conditionalHoldRateUpper95','averageAdverseAtrOnTouched']);
-writeCsv(path.join(outputDir, 's2-90-replay-paired.csv'), report.pairedComparisons, ['period','variant','rank','pairedDecisiveTouches','variantBetter','productionBetter','ties','pairedWinShare','exactBinomialP']);
+writeCsv(path.join(outputDir, 's2-90-replay-paired.csv'), report.pairedComparisons, ['period','variant','rank','pairedDecisiveTouches','bothTouched','variantOnlyTouched','productionOnlyTouched','variantOnlyHold','productionOnlyHold','variantBetter','productionBetter','ties','pairedWinShare','exactBinomialP']);
 console.log(renderMarkdown(report));
 console.log('Excluded signal dates:', JSON.stringify(built.excluded));
