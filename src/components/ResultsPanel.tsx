@@ -86,7 +86,7 @@ function MissingSecondaryCard({ rank, side }: { rank: 'S2' | 'R2'; side: 'Suppor
     <div className="rounded-md border border-dashed border-border p-3 space-y-1">
       <div className="text-[11px] font-semibold tracking-widest uppercase text-muted-foreground">{rank} · Secondary {side}</div>
       <div className="text-sm font-medium">Not published</div>
-      <div className="text-[10px] text-muted-foreground">The secondary candidate did not meet the 50% relative-score quality gate. No level is forced.</div>
+      <div className="text-[10px] text-muted-foreground">No distinct outward candidate stayed inside the recent-range distance cap and passed the 50% relative-score gate. No level is forced.</div>
     </div>
   );
 }
@@ -104,7 +104,7 @@ function ReportView({ report }: { report: LevelReport }) {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Stat label="Reference close" value={fmtNum(report.close)} />
         <Stat label="Day change" value={`${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`} tone={chg >= 0 ? 'up' : 'down'} />
-        <Stat label="Futures range proxy" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
+        <Stat label="Futures range context · not a seller level" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
         <Stat label="Expiry used" value={fmtDate(report.expiry)} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -114,6 +114,7 @@ function ReportView({ report }: { report: LevelReport }) {
         {s2 ? <LevelCard level={s2} close={report.close} big={false} /> : <MissingSecondaryCard rank="S2" side="Support" />}
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed">{report.snapshotNote}</p>
+      <p className="text-xs text-muted-foreground leading-relaxed">S/R candidates come only from the selected-expiry option chain: PE for support and CE for resistance. Futures data is shown only as range context. Aggregate OI does not prove that a participant sold or wrote an option.</p>
       <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
         {levels.slice().sort((a, b) => b.level - a.level).map((l) => (
           <span key={`${l.side}${l.rank}`} className="rounded border border-border px-2 py-1">
@@ -195,10 +196,9 @@ export function ResultsPanel({ outcome }: Props) {
                 <tr className="text-left text-muted-foreground border-b border-border">
                   <th className="py-1.5 pr-4 font-medium">Level</th>
                   <th className="py-1.5 pr-4 font-medium">Side</th>
-                  <th className="py-1.5 pr-4 font-medium">OI max</th>
-                  <th className="py-1.5 pr-4 font-medium">OI dom.</th>
-                  <th className="py-1.5 pr-4 font-medium">OI Δ</th>
-                  <th className="py-1.5 pr-4 font-medium">+OI</th>
+                  <th className="py-1.5 pr-4 font-medium">OI max · diag</th>
+                  <th className="py-1.5 pr-4 font-medium">OI dom. · scored</th>
+                  <th className="py-1.5 pr-4 font-medium">+OI · scored</th>
                   <th className="py-1.5 pr-4 font-medium">Volume</th>
                   <th className="py-1.5 pr-4 font-medium">Proximity</th>
                   <th className="py-1.5 pr-4 font-medium">Final score</th>
@@ -221,7 +221,6 @@ export function ResultsPanel({ outcome }: Props) {
                         </td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiShareOfMax)}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiConcentration)}</td>
-                        <td className="py-1.5 pr-4 tnum">{c.scoreBreakdown ? `${(c.scoreBreakdown.oiChangeNormalized * 100).toFixed(0)}%` : '—'}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.positiveOiAddition)}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.optionVolume)}</td>
                         <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.proximity)}</td>
