@@ -3,9 +3,8 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, selectCandidatesWithFallback, selectPublishedLevels, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, generateNearestOiCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
-import { loadStoredModel } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
@@ -107,9 +106,10 @@ async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promi
 
 function reasonFor(cand: Candidate, score: number): string[] {
   const reasons: string[] = [`Source pattern: ${cand.source}`];
-  if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
-  else if (score >= 0.5) reasons.push('Mid-range relative ranking score; this is not a calibrated probability');
-  else reasons.push('Lower relative ranking score — treat as a weaker candidate');
+  reasons.push('Selected by proximity among same-side OI-positive strikes; this diagnostic score did not choose the level.');
+  if (score >= 0.62) reasons.push('Higher relative evidence diagnostic; not a calibrated probability');
+  else if (score >= 0.5) reasons.push('Mid-range relative evidence diagnostic; not a calibrated probability');
+  else reasons.push('Lower relative evidence diagnostic; rank is still based on proximity');
   if (cand.source.includes('OI wall')) reasons.push('Large outstanding open interest is concentrated at this strike');
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
@@ -152,29 +152,24 @@ export async function analyze(
   }
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
-  // Discover inside the publication range, then use the same guarded OI fallback as backtests.
-  const candidateSelection = selectCandidatesWithFallback(snap);
-  const cands = candidateSelection.candidates;
-  console.debug('[S/R candidate diagnostics]', {
-    date: tradeDateISO, symbol, expiry: snap.expiry, close: snap.close, ...candidateSelection.diagnostics,
-  });
-  if (candidateSelection.diagnostics.finalSupport < 2 || candidateSelection.diagnostics.finalResistance < 2) {
-    const d = candidateSelection.diagnostics;
-    throw new Error(`Not enough distinct valid levels within 2% of close (support ${d.finalSupport}/2, resistance ${d.finalResistance}/2). No artificial levels were created. Try another expiry or date.`);
-  }
-
-  const storedModel = loadStoredModel(symbol, tradeDateISO);
-  // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
-  // Keep ML out of production scoring until selected-rank validation is implemented and passes.
+  // The preview uses every qualifying same-side OI-positive strike and selects by proximity.
+  // The former weighted score remains visible below as a diagnostic, not a selector.
+  const cands = generateNearestOiCandidates(snap);
   const selection = selectPublishedLevels(snap, cands);
   const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
     ...candidate,
     reasons: reasonFor(candidate, candidate.score),
   }));
-  const selected = selection.selected.map((candidate) => ({
+  const selected = selection.nearest.map((candidate) => ({
     ...candidate,
     reasons: reasonFor(candidate, candidate.score),
   }));
+  console.debug('[S/R nearest-OI diagnostics]', {
+    date: tradeDateISO, symbol, expiry: snap.expiry, close: snap.close,
+    eligibleSupport: cands.filter((candidate) => candidate.side === 'S').length,
+    eligibleResistance: cands.filter((candidate) => candidate.side === 'R').length,
+    selected: selected.map(({ side, rank, level }) => ({ side, rank, level })),
+  });
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
   if (supports.length < 1 || resistances.length < 1) {
@@ -190,9 +185,9 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
+    modelName: 'Nearest same-side OI-positive selector (ML disabled; legacy score is diagnostic only)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis only as a range context proxy; it never creates an option-derived level. PE option-chain evidence feeds support and CE option-chain evidence feeds resistance. Aggregate OI does not identify sellers or position initiators. S1/R1 are the nearest qualifying levels; S2/R2 must be distinct, within the prior-session range cap (with a two-strike grid floor), and score at least 50% of the primary. The next-session open is unknown from EOD bhavcopy; an open beyond a level is a gap-through, not a hold. Scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. S1/S2 are the nearest distinct selected-expiry PE OI-positive strikes below the close; R1/R2 are the nearest distinct selected-expiry CE OI-positive strikes above the close. Candidates are restricted to 2% of the reference close and use observed strike-grid spacing. The former four-factor score is visible only as a diagnostic; it does not select or rank levels. Aggregate OI does not identify sellers or position initiators. Futures OHLC is range context only. The next-session open is unknown from EOD bhavcopy; an open beyond a level is a gap-through, not a hold. Diagnostic scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable; futures range context is incomplete.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -248,7 +243,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .map(l),
     ...(['S', 'R'] as const)
       .filter((side) => !report.levels.some((level) => level.side === side && level.rank === 2))
-      .map((side) => `  ${side}2  NOT PUBLISHED  (secondary ranking score below 50% of the primary score)`),
+      .map((side) => `  ${side}2  NOT PUBLISHED  (no second distinct OI-positive strike inside the 2% candidate band)`),
     thin,
     '',
     '  REASONING',
@@ -260,7 +255,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   }
   lines.push(
     '',
-    '  ALL OPTION-CHAIN CANDIDATES CONSIDERED (model-scored)',
+    '  ALL ELIGIBLE OPTION STRIKES (four-factor score is diagnostic only)',
     thin,
     ...all
       .slice()
@@ -272,8 +267,10 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       }),
     '',
     bar,
-    '  Method: selected-expiry OI concentration, positive OI changes, side-specific',
-    '  option volume and proximity. OI/volume cannot identify the trade initiator.',
+    '  Method: nearest distinct PE OI-positive strikes below the close are supports;',
+    '  nearest distinct CE OI-positive strikes above the close are resistances.',
+    '  The legacy four-factor score is diagnostic only and does not select levels.',
+    '  Aggregate OI/volume cannot identify the trade initiator or prove a seller.',
     '  Futures OHLC shifted by closing basis is range context only; it never creates a level.',
     '  EOD data cannot know the next session opening gap. An open beyond a level',
     '  is a gap-through, even if price later returns across it. Daily proxy labels',
