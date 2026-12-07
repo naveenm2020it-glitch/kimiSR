@@ -265,29 +265,32 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
-      .map(
-        (c) =>
-          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  ${c.source}`,
-      ),
+      .map((c) => {
+        const b = c.scoreBreakdown;
+        const pct = (value?: number) => value === undefined ? '—' : (value * 100).toFixed(0) + '%';
+        return `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  OImax ${pct(b?.oiShareOfMax)}  OIdom ${pct(b?.oiConcentration)}  OIΔ ${pct(b?.oiChangeNormalized)}  +OI ${pct(b?.positiveOiAddition)}  Vol ${pct(b?.optionVolume)}  Near ${pct(b?.proximity)}  ${c.source}`;
+      }),
     '',
     bar,
-    '  Method: selected-expiry OI walls/additions, side-specific option volume,',
-    '  and futures OHLC shifted to the underlying scale using closing basis.',
-    '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
-    '  futures OHLC is not official index OHLC. Daily proxy labels',
+    '  Method: selected-expiry OI concentration, positive OI changes, side-specific',
+    '  option volume and proximity. OI/volume cannot identify the trade initiator.',
+    '  Futures OHLC shifted by closing basis is only a range proxy, not official index OHLC.',
+    '  Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
     '',
   );
   const csvRows = [
-    'level,side,rank,ranking_score_0_100,picked,source',
+    'level,side,rank,oi_share_of_side_max_pct,oi_concentration_pct,oi_change_normalized_pct,positive_oi_addition_pct,option_volume_pct,proximity_pct,ranking_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
       .map((c) => {
         const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        const b = c.scoreBreakdown;
+        const pct = (value?: number) => value === undefined ? '' : (value * 100).toFixed(1);
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.oiChangeNormalized)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
