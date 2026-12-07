@@ -455,14 +455,23 @@ async function main() {
     if (acc < 0.7) throw new Error(`${m.name} failed separable sanity`);
   }
 
-  // dataset builder over 3 days (tiny — just check it runs and shapes are right)
-  const ds = buildDataset([d1.day, d2.day, d3.day], 'NIFTY');
+  // Dataset fixture includes an actual in-session touch after a safe open.
+  // The earlier synthetic d3 close gap-through all d2 support candidates, so
+  // the stricter opening-gap classifier correctly produced no binary samples.
+  const datasetNextDay = {
+    ...d3.day,
+    contracts: d3.day.contracts.map((c) => c.type === 'FUT'
+      ? { ...c, open: 26080, high: 26220, low: 26000, close: 26120, prevClose: 26100 }
+      : { ...c, underlying: 26100 }),
+  };
+  // Dataset builder over 3 days (tiny — just check it runs and shapes are right).
+  const ds = buildDataset([d1.day, d2.day, datasetNextDay], 'NIFTY');
   const noPreviousFuturesDay = { ...d1.day, contracts: d1.day.contracts.filter((c) => c.type !== 'FUT') };
-  const noPreviousFuturesDs = buildDataset([noPreviousFuturesDay, d2.day, d3.day], 'NIFTY');
+  const noPreviousFuturesDs = buildDataset([noPreviousFuturesDay, d2.day, datasetNextDay], 'NIFTY');
   if (noPreviousFuturesDs.excludedSessions.some((item) => item.reason.includes('previous-session OHLC'))) {
     throw new Error('backtest excluded a session that live analysis can still publish without previous-day futures-range candidates');
   }
-  const partialDs = buildDataset([d1.day, partialUnderlyingDay, d3.day], 'NIFTY');
+  const partialDs = buildDataset([d1.day, partialUnderlyingDay, datasetNextDay], 'NIFTY');
   if (!partialDs.excludedSessions.some((item) => item.reason.includes('Incomplete UDiFF underlying-price coverage'))) {
     throw new Error('backtest did not record partial underlying-price coverage as an explicit exclusion');
   }
