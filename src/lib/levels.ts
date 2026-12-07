@@ -164,6 +164,8 @@ export function buildSnapshot(
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const MAX_CANDIDATE_DISTANCE_PCT = 0.02;
+// This is a relative ranking threshold, not a calibrated probability.
+export const MIN_SECONDARY_SCORE_RATIO = 0.5;
 
 /** Generate candidates; option evidence is ranked only after applying the requested close-distance range. */
 export function generateCandidates(snap: MarketSnapshot, maxDistancePct?: number): Candidate[] {
@@ -264,6 +266,9 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
       if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
       if (chosen.length === 2) break;
     }
+    // Keep the primary level, but do not force a weak second level onto the report.
+    // The score is a relative heuristic, so this ratio is a quality filter—not a probability.
+    if (byScore && chosen.length === 2 && chosen[1].score < chosen[0].score * MIN_SECONDARY_SCORE_RATIO) chosen.pop();
     return rankCandidatesByProximity(chosen, snap.close);
   };
   const selected = [...pick(scored.filter((item) => item.side === 'S'), true), ...pick(scored.filter((item) => item.side === 'R'), true)];
