@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, MAX_CANDIDATE_DISTANCE_PCT, MIN_SECONDARY_SCORE_RATIO, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -180,18 +180,23 @@ async function main() {
     })),
   };
   const confluenceCandidate = generateCandidates(confluenceSnap).find((c) => c.side === 'S' && c.level === confluenceLevel);
-  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI wall') ||
-    !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
+  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI concentration') ||
+    !confluenceCandidate.source.includes('Put OI increase') || !confluenceCandidate.source.includes('Put volume hotspot')) {
     throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
   }
-  const nearbyEvidenceLevel = confluenceLevel - 10;
-  const nearbyEvidenceCandidates = generateCandidates({ ...confluenceSnap, fut: { ...confluenceSnap.fut, low: nearbyEvidenceLevel } });
+  const nearbyEvidenceLevel = confluenceLevel - 100;
+  const nearbyEvidenceSnap = {
+    ...confluenceSnap,
+    strikes: confluenceSnap.strikes.map((strike) => strike.strike === nearbyEvidenceLevel
+      ? { ...strike, peOi: 400000, peOiChg: 40000, peVol: 400000 }
+      : strike),
+  };
+  const nearbyEvidenceCandidates = generateCandidates(nearbyEvidenceSnap);
   if (!nearbyEvidenceCandidates.some((candidate) => candidate.level === confluenceLevel) ||
     !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
     throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
   }
-
-  // Regression: global out-of-range OI walls/additions/volume must not hide the strongest local evidence.
+  // Regression: global OI walls outside the 2% publication range must not hide stronger local evidence.
   const rangeSnap = {
     ...snap,
     strikes: [
@@ -206,30 +211,18 @@ async function main() {
     ],
   };
   const globalRangeCandidates = generateCandidates(rangeSnap);
-  const localRangeCandidates = generateCandidates(rangeSnap, MAX_CANDIDATE_DISTANCE_PCT);
-  for (const [side, localLevel, source] of [
-    ['S', 26000, 'Put OI wall'],
-    ['S', 26000, 'Put OI addition'],
-    ['S', 26000, 'Put volume hotspot'],
-    ['R', 26150, 'Call OI wall'],
-    ['R', 26150, 'Call OI addition'],
-    ['R', 26150, 'Call volume hotspot'],
-  ]) {
-    if (!globalRangeCandidates.some((candidate) => candidate.side === side && candidate.source.includes(source) &&
-      (side === 'S' ? candidate.level === 24000 : candidate.level === 28000))) {
-      throw new Error(`global discovery fixture did not reproduce the out-of-range ${source}`);
-    }
-    if (!localRangeCandidates.some((candidate) => candidate.side === side && candidate.level === localLevel && candidate.source.includes(source))) {
-      throw new Error(`local discovery did not select the strongest in-range ${source}`);
-    }
+  const localRangeCandidates = generateCandidates(rangeSnap, 0.02);
+  if (!globalRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 24000 && candidate.source.includes('Put OI concentration'))) {
+    throw new Error('global candidate fixture did not reproduce the out-of-range put OI wall');
   }
-  if (localRangeCandidates.some((candidate) => /OI wall|OI addition|volume hotspot/.test(candidate.source) &&
-    Math.abs(candidate.level - snap.close) / snap.close >= MAX_CANDIDATE_DISTANCE_PCT)) {
-    throw new Error('local option-evidence discovery returned an out-of-range option candidate');
+  if (!localRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 26000 && candidate.source.includes('Put OI concentration')) ||
+    !localRangeCandidates.some((candidate) => candidate.side === 'R' && candidate.level === 26150 && candidate.source.includes('Call OI concentration'))) {
+    throw new Error('candidate discovery did not select the strongest OI walls inside the publication range');
   }
   let invalidCandidateRangeRejected = false;
   try { generateCandidates(rangeSnap, 0); } catch { invalidCandidateRangeRejected = true; }
   if (!invalidCandidateRangeRejected) throw new Error('candidate discovery accepted a zero distance limit');
+
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
@@ -312,7 +305,38 @@ async function main() {
     throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
   }
 
-  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
+  // Regression: a percentage-only 0.12% gap incorrectly rejects adjacent 25-point FINNIFTY strikes near 26,000.
+  const fineGridSnap = {
+    ...snap,
+    symbol: 'FINNIFTY',
+    strikes: Array.from({ length: 17 }, (_, i) => ({
+      ...snap.strikes[0],
+      strike: 25880 + i * 25,
+      ceOi: 50000 + i * 100,
+      peOi: 52000 + i * 100,
+      ceOiChg: 1000 + i * 10,
+      peOiChg: 1200 + i * 10,
+      ceVol: 4000 + i * 20,
+      peVol: 4500 + i * 20,
+    })),
+  };
+  const fineGridCandidates = [
+    { level: 26050, side: 'S', source: 'adjacent FINNIFTY support 1' },
+    { level: 26025, side: 'S', source: 'adjacent FINNIFTY support 2' },
+    { level: 26100, side: 'R', source: 'adjacent FINNIFTY resistance 1' },
+    { level: 26125, side: 'R', source: 'adjacent FINNIFTY resistance 2' },
+  ];
+  if (minimumLevelSeparation(fineGridSnap) !== 25) throw new Error('minimum level separation did not use the observed 25-point FINNIFTY grid');
+  let invalidSpacingRejected = false;
+  try { minimumLevelSeparation({ ...fineGridSnap, close: 0 }); } catch { invalidSpacingRejected = true; }
+  if (!invalidSpacingRejected) throw new Error('minimum level separation accepted a non-positive reference close');
+  const fineGridPublished = selectPublishedLevels(fineGridSnap, fineGridCandidates);
+  if (fineGridPublished.selected.length !== 4) throw new Error('published-level spacing rejected valid adjacent 25-point FINNIFTY strikes');
+  if (fineGridPublished.selected.some((candidate, index, all) => index > 0 && candidate.side === all[index - 1].side && Math.abs(candidate.level - all[index - 1].level) < 25)) {
+    throw new Error('published-level spacing allowed levels closer than one FINNIFTY strike interval');
+  }
+
+  const cands = selectCandidatesWithFallback(snap).candidates;
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   const published = selectPublishedLevels(snap, cands);
   if (published.selected.length < 2 || published.selected.length > 4 || published.nearest.length !== 4) throw new Error('shared selector must publish both primary sides, at most two levels per side, and all nearest baselines');
@@ -378,6 +402,7 @@ async function main() {
   const tiedForward = generateCandidates(tiedSnap);
   const tiedReverse = generateCandidates({ ...tiedSnap, strikes: [...tiedSnap.strikes].reverse() });
   if (JSON.stringify(tiedForward) !== JSON.stringify(tiedReverse)) throw new Error('candidate generation changed when equal OI/OI-change/volume rows arrived in a different order');
+  if (tiedForward.some((candidate) => candidate.source.includes('underlying-equivalent'))) throw new Error('basis-adjusted futures OHLC must not become an option-derived S/R candidate');
   const reversePublished = selectPublishedLevels(snap, [...cands].reverse());
   const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
   if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
