@@ -162,7 +162,34 @@ function selectBandNormalized(engine, snap, candidates) {
   return [...pick('S'), ...pick('R')];
 }
 
-function makeVariants(engine, snap) {
+function selectAtrNormalized(engine, snap, candidates, atr) {
+  if (!Number.isFinite(atr) || atr <= 0 || !Number.isFinite(snap.close) || snap.close <= 0) {
+    throw new Error('ATR-normalized scoring requires a positive finite signal-day ATR.');
+  }
+  const atrPercent = (atr / snap.close) * 100;
+  const scored = candidates.map(candidate => {
+    const features = engine.extractFeatures(candidate, snap, candidates);
+    features[0] = (features[0] / atrPercent) * 1.5;
+    const breakdown = engine.scoreCandidateEvidence(features);
+    return { ...candidate, score: breakdown.score, rank: 0, reasons: [] };
+  });
+  const minimumSeparation = snap.close * 0.0012;
+  const pick = side => {
+    const chosen = [];
+    const ordered = scored.filter(item => item.side === side).sort((a, b) =>
+      b.score - a.score ||
+      Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) ||
+      a.level - b.level || a.source.localeCompare(b.source));
+    for (const candidate of ordered) {
+      if (chosen.every(item => Math.abs(item.level - candidate.level) >= minimumSeparation)) chosen.push(candidate);
+      if (chosen.length === 2) break;
+    }
+    return engine.rankCandidatesByProximity(chosen, snap.close);
+  };
+  return [...pick('S'), ...pick('R')];
+}
+
+function makeVariants(engine, snap, atr) {
   const productionPool = engine.selectCandidatesWithFallback(snap).candidates;
   const clusters = [
     ...engine.generateLocalOiClusterCandidates(snap, 'S', 2, 8),
@@ -178,13 +205,16 @@ function makeVariants(engine, snap) {
     { name: 'cluster_augmented_band', pool: clusterAugmented, band: true },
     { name: 'cluster_only', pool: clusterOnly, band: false },
     { name: 'cluster_only_band', pool: clusterOnly, band: true },
+    { name: 'production_atr', pool: productionPool, atr: true },
+    { name: 'cluster_augmented_atr', pool: clusterAugmented, atr: true },
+    { name: 'cluster_only_atr', pool: clusterOnly, atr: true },
     { name: 'nearest_all_strikes', pool: nearest, band: false, nearest: true },
   ];
-  return variants.map(({ name, pool, band, nearest: isNearest }) => {
+  return variants.map(({ name, pool, band, atr: useAtr, nearest: isNearest }) => {
     if (!pool.length) return { name, scored: [], selected: [], error: 'empty candidate pool' };
     try {
       const result = engine.selectPublishedLevels(snap, pool);
-      const selected = isNearest ? result.nearest : band ? selectBandNormalized(engine, snap, pool) : result.selected;
+      const selected = isNearest ? result.nearest : useAtr ? selectAtrNormalized(engine, snap, pool, atr) : band ? selectBandNormalized(engine, snap, pool) : result.selected;
       return { name, scored: result.scored, selected, error: null };
     } catch (error) {
       return { name, scored: [], selected: [], error: String(error?.message ?? error) };
@@ -212,7 +242,9 @@ function atrAt(dailyRows, index, period = 14) {
 function buildSignals(engine, days, daily) {
   const dailyRows = [...daily.values()].sort((a, b) => a.trade_date.localeCompare(b.trade_date));
   const signals = [], excluded = [];
-  for (let index = 1; index < days.length - 1; index++) {
+  // Fourteen prior/including-signal true-range observations are required before any signal is evaluated.
+  // Every strategy shares the same warm-up and the same signal dates.
+  for (let index = 14; index < days.length - 1; index++) {
     const day = days[index], previous = days[index - 1], next = days[index + 1];
     const dailyNow = daily.get(day.tradeDate), dailyNext = daily.get(next.tradeDate);
     if (!dailyNow || !dailyNext) { excluded.push({ date: day.tradeDate, reason: 'missing official index daily row' }); continue; }
@@ -223,10 +255,10 @@ function buildSignals(engine, days, daily) {
       const snapshot = engine.buildSnapshot(day, previous, null, SYMBOL, expiries[0]);
       if (!snapshot) throw new Error('production snapshot returned null');
       if (!Number.isFinite(snapshot.close) || snapshot.close <= 0 || snapshot.prevClose <= 0) throw new Error('invalid snapshot reference close');
-      const variants = makeVariants(engine, snapshot);
-      const actualIndexOHLC = indexRange(dailyNext);
       // ATR uses only information known by the signal close; never include the next-session range.
       const atr = atrAt(dailyRows, index);
+      const variants = makeVariants(engine, snapshot, atr);
+      const actualIndexOHLC = indexRange(dailyNext);
       for (const variant of variants) {
         for (const side of ['S', 'R']) for (const rank of [1, 2]) {
           const candidate = variant.selected.find(item => item.side === side && item.rank === rank);
@@ -275,7 +307,7 @@ function makeReport(dataCounts, signals, excluded, daily) {
   const splitIndex = Math.floor(uniqueDates.length * 0.60);
   const splitDate = uniqueDates[splitIndex] ?? uniqueDates[uniqueDates.length - 1];
   const metrics = [], ranks = ['S1', 'S2', 'R1', 'R2'];
-  const methods = ['production', 'production_band', 'cluster_augmented', 'cluster_augmented_band', 'cluster_only', 'cluster_only_band', 'nearest_all_strikes'];
+  const methods = ['production', 'production_band', 'cluster_augmented', 'cluster_augmented_band', 'cluster_only', 'cluster_only_band', 'production_atr', 'cluster_augmented_atr', 'cluster_only_atr', 'nearest_all_strikes'];
   const sets = [
     ['all', row => true],
     ['discovery_first_60pct', row => row.date < splitDate],
@@ -301,7 +333,7 @@ function makeReport(dataCounts, signals, excluded, daily) {
   }
   const byKey = new Map(signals.map(row => [row.date + '|' + row.rank + '|' + row.variant, row]));
   const paired = [];
-  for (const [period, include] of sets) for (const variant of ['production_band','cluster_augmented','cluster_augmented_band','cluster_only','cluster_only_band','nearest_all_strikes']) for (const rank of ranks) {
+  for (const [period, include] of sets) for (const variant of ['production_band','cluster_augmented','cluster_augmented_band','cluster_only','cluster_only_band','production_atr','cluster_augmented_atr','cluster_only_atr','nearest_all_strikes']) for (const rank of ranks) {
     let comparable = 0, variantBetter = 0, productionBetter = 0, ties = 0;
     let bothTouched = 0, variantOnlyTouched = 0, productionOnlyTouched = 0;
     let variantOnlyHold = 0, productionOnlyHold = 0;
@@ -338,7 +370,8 @@ function makeReport(dataCounts, signals, excluded, daily) {
       chronologicalDiscoverySessions: splitIndex,
       chronologicalHoldoutSessions: uniqueDates.length - splitIndex,
       holdoutStartSignalDate: splitDate,
-      selectionRules: 'Production scores remain unchanged for the control. Research-only variants test radius=2 local OI peaks (up to 8 per side) and side-specific feature normalization inside the same 2% publication band; no score weights or thresholds are tuned on this sample.',
+      warmupSessions: 14,
+      selectionRules: 'Production scoring is unchanged. Research variants test radius=2 local OI clusters, side-specific normalization inside the 2% publication band, and distance-to-close scaled by signal-day ATR (14 true-range observations); all variants share identical dates and candidate pools where applicable.',
       baseline: 'Nearest two distinct same-side OI-positive strikes within the production 2% band.',
       exclusions: excluded,
       ...dataCounts,
@@ -354,7 +387,9 @@ function renderMarkdown(report) {
     '- Official option rows: ' + meta.optionRows + ' (CE ' + meta.ceRows + ', PE ' + meta.peRows + '); futures rows ' + meta.futuresRows,
     '- Signal/next-session pairs: ' + meta.signalSessions + '; chronological holdout ' + meta.chronologicalHoldoutSessions + ' sessions beginning ' + meta.holdoutStartSignalDate,
     '- Outcome data: official NIFTY index daily OHLC; not an intraday rejection test.',
-    '- Candidate variant: ' + meta.selectionRules, '',
+    '- Candidate variant: ' + meta.selectionRules,
+    '- Warm-up: ' + meta.warmupSessions + ' sessions excluded from every variant for comparable 14-period ATR.',
+    '',
     '## Conditional hold rate and coverage', '',
     '| Period | Method | Rank | Sessions | Touched | Touch rate | Holds | Breaks | Hold rate among decisive touches | Wilson 95% CI | No touch | Gap-through | Ambiguous | Invalid | Mean adverse ATR when touched |',
     '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
