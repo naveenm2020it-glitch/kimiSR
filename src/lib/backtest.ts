@@ -2,7 +2,7 @@
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, SelectedRankMetric, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, selectCandidatesWithFallback, selectPublishedLevels, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, extractFeatures, generateNearestOiCandidates, selectCandidatesWithFallback, selectPublishedLevels, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
@@ -139,45 +139,40 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Previous-session underlying close is unavailable.' });
       continue;
     }
-    const candidateSelection = selectCandidatesWithFallback(snap, MAX_CANDS_PER_SIDE);
-    const cands = candidateSelection.candidates;
-    if (candidateSelection.diagnostics.finalSupport < 2 || candidateSelection.diagnostics.finalResistance < 2) {
-      const d = candidateSelection.diagnostics;
+    // Frozen comparator: the previous weighted heuristic selector.
+    const legacyCandidateSelection = selectCandidatesWithFallback(snap, MAX_CANDS_PER_SIDE);
+    const legacyPublication = selectPublishedLevels(snap, legacyCandidateSelection.candidates);
+
+    // Proposed live selector: nearest PE OI-positive supports and CE OI-positive resistances.
+    const cands = generateNearestOiCandidates(snap);
+    const publication = selectPublishedLevels(snap, cands);
+    const publishedSupport = publication.nearest.filter((candidate) => candidate.side === 'S');
+    const publishedResistance = publication.nearest.filter((candidate) => candidate.side === 'R');
+    if (publishedSupport.length !== 2 || publishedResistance.length !== 2) {
       excludedSessions.push({
         date: day.tradeDate,
-        reason: `The shared live selector could not find two separated levels within 2% (support ${d.finalSupport}/2, resistance ${d.finalResistance}/2).`,
+        reason: `The nearest-OI selector could not find two distinct same-side OI-positive levels inside 2% (support ${publishedSupport.length}/2, resistance ${publishedResistance.length}/2).`,
       });
       continue;
     }
-    let publication: ReturnType<typeof selectPublishedLevels> | null = null;
-    try { publication = selectPublishedLevels(snap, cands); }
-    catch (error) {
-      excludedSessions.push({ date: day.tradeDate, reason: `The shared live selector rejected this session: ${error instanceof Error ? error.message : String(error)}` });
-      continue;
-    }
-    if (!publication || publication.selected.filter((candidate) => candidate.side === 'S').length < 1 ||
-      publication.selected.filter((candidate) => candidate.side === 'R').length < 1 || publication.nearest.length !== 4) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish both primary levels after scoring; this session is excluded from selected-rank backtesting.' });
-      continue;
-    }
-    const selectedByRank = new Map(publication.selected.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
-    const nearestByRank = new Map(publication.nearest.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
+    const selectedByRank = new Map(publication.nearest.map((candidate) => [`${candidate.side}${candidate.rank}`, candidate]));
+    const legacyByRank = new Map(legacyPublication.selected.map((candidate) => [`${candidate.side}${candidate.rank}`, candidate]));
     for (const metric of rankMetrics) {
       const selectedCandidate = selectedByRank.get(metric.rank);
-      const nearestCandidate = nearestByRank.get(metric.rank);
-      if (!nearestCandidate) throw new Error(`Nearest-level baseline is missing ${metric.rank} for ${day.tradeDate}.`);
-      const nearestOutcome = classifyCandidateOutcome(nearestCandidate, snap.nextFut);
-      recordRankOutcome(metric.nearest, nearestOutcome);
-      // Missing S2/R2 is intentional when the live distance/quality gate rejects it.
-      if (!selectedCandidate) { metric.withheldSessions++; continue; }
+      const legacyCandidate = legacyByRank.get(metric.rank);
+      if (!selectedCandidate) throw new Error(`The nearest-OI selector is missing ${metric.rank} for ${day.tradeDate}.`);
       const selectedOutcome = classifyCandidateOutcome(selectedCandidate, snap.nextFut);
       recordRankOutcome(metric.selected, selectedOutcome);
-      const selectedTouched = selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || selectedOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
-      const nearestTouched = nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || nearestOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
-      if (selectedTouched && nearestTouched) {
-        metric.pairedTouched++;
-        if (selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedSelectedHoldProxy++;
-        if (nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedNearestHoldProxy++;
+      if (legacyCandidate) {
+        const legacyOutcome = classifyCandidateOutcome(legacyCandidate, snap.nextFut);
+        recordRankOutcome(metric.nearest, legacyOutcome);
+        const selectedTouched = selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || selectedOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
+        const legacyTouched = legacyOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || legacyOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
+        if (selectedTouched && legacyTouched) {
+          metric.pairedTouched++;
+          if (selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedSelectedHoldProxy++;
+          if (legacyOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedNearestHoldProxy++;
+        }
       }
     }
     const sessionRows: { features: number[]; label: number }[] = [];
