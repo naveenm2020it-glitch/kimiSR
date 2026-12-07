@@ -330,9 +330,9 @@ export function selectCandidatesWithFallback(
 }
 
 /**
- * Experimental local OI-cluster discovery. This is deliberately separate from
- * the production candidate generator until chronological holdout validation passes.
- * PE OI is used only for support; CE OI only for resistance.
+ * Local OI-cluster discovery used by bounded production candidate generation.
+ * PE OI is used only for support; CE OI only for resistance. A live candidate
+ * is not proof of an option writer or seller.
  */
 export function generateLocalOiClusterCandidates(
   snap: MarketSnapshot, side: Side, radius = 2, maxCandidates = 6,
@@ -456,27 +456,28 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
   });
   const minSep = minimumLevelSeparation(snap);
   const maxDistance = maximumPublishedLevelDistance(snap);
-  const pick = (pool: ScoredLevel[], applySecondaryGate: boolean, applyDistanceCap: boolean) => {
-    // Ranks are assigned nearest-first; a distant high score cannot become S2/R2.
-    const ordered = pool
-      .filter((candidate) =>
-        (candidate.side === 'S' ? candidate.level < snap.close : candidate.level > snap.close) &&
-        (!applyDistanceCap || Math.abs(candidate.level - snap.close) <= maxDistance),
-      )
-      .sort((a, b) =>
-        Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) ||
-        a.level - b.level ||
-        a.source.localeCompare(b.source),
-      );
+  const pick = (pool: ScoredLevel[], byScore: boolean, applyDistanceCap: boolean) => {
+    const eligible = pool.filter((candidate) =>
+      (candidate.side === 'S' ? candidate.level < snap.close : candidate.level > snap.close) &&
+      (!applyDistanceCap || Math.abs(candidate.level - snap.close) <= maxDistance),
+    );
+    const compareDistance = (a: ScoredLevel, b: ScoredLevel) =>
+      Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) ||
+      a.level - b.level ||
+      a.source.localeCompare(b.source);
+    // Keep the strongest evidence inside the publication distance cap, then
+    // label the selected pair by proximity as S1/S2 and R1/R2.
+    const ordered = eligible.sort((a, b) => (byScore ? b.score - a.score : 0) || compareDistance(a, b));
     const chosen: ScoredLevel[] = [];
     for (const candidate of ordered) {
-      if (chosen.length && Math.abs(chosen[0].level - candidate.level) < minSep) continue;
-      if (chosen.length && applySecondaryGate &&
-        candidate.score < chosen[0].score * MIN_SECONDARY_SCORE_RATIO) continue;
-      chosen.push(candidate);
+      if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
       if (chosen.length === 2) break;
     }
-    return rankCandidatesByProximity(chosen, snap.close);
+    const ranked = rankCandidatesByProximity(chosen, snap.close);
+    // Apply the secondary gate after assigning the displayed rank.
+    if (byScore && ranked.length === 2 &&
+      ranked[1].score < ranked[0].score * MIN_SECONDARY_SCORE_RATIO) ranked.pop();
+    return ranked;
   };
   const selected = [...pick(scored.filter((item) => item.side === 'S'), true, true), ...pick(scored.filter((item) => item.side === 'R'), true, true)];
   // Keep the nearest baseline unfiltered so the evaluation denominator is
