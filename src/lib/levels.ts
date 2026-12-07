@@ -456,12 +456,12 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
   });
   const minSep = minimumLevelSeparation(snap);
   const maxDistance = maximumPublishedLevelDistance(snap);
-  const pick = (pool: ScoredLevel[], applySecondaryGate: boolean) => {
+  const pick = (pool: ScoredLevel[], applySecondaryGate: boolean, applyDistanceCap: boolean) => {
     // Ranks are assigned nearest-first; a distant high score cannot become S2/R2.
     const ordered = pool
       .filter((candidate) =>
         (candidate.side === 'S' ? candidate.level < snap.close : candidate.level > snap.close) &&
-        Math.abs(candidate.level - snap.close) <= maxDistance,
+        (!applyDistanceCap || Math.abs(candidate.level - snap.close) <= maxDistance),
       )
       .sort((a, b) =>
         Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) ||
@@ -478,8 +478,10 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     }
     return rankCandidatesByProximity(chosen, snap.close);
   };
-  const selected = [...pick(scored.filter((item) => item.side === 'S'), true), ...pick(scored.filter((item) => item.side === 'R'), true)];
-  const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
+  const selected = [...pick(scored.filter((item) => item.side === 'S'), true, true), ...pick(scored.filter((item) => item.side === 'R'), true, true)];
+  // Keep the nearest baseline unfiltered so the evaluation denominator is
+  // comparable and the guard does not silently remove baseline observations.
+  const nearest = [...pick(scored.filter((item) => item.side === 'S'), false, false), ...pick(scored.filter((item) => item.side === 'R'), false, false)];
   return { scored, selected, nearest };
 }
 
