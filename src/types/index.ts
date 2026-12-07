@@ -122,6 +122,7 @@ export interface ModelComparisonRow {
 export interface SelectedRankMetric {
   rank: 'S1' | 'S2' | 'R1' | 'R2';
   selectedSessions: number;
+  withheldSessions: number;
   nearestSessions: number;
   touched: number;
   holdProxy: number;
