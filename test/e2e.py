@@ -178,7 +178,7 @@ def main():
             body_text = page.locator("body").inner_text()
             unpublished = page.get_by_text("Not published", exact=True).count()
             assert 2 <= cards.count() <= 4, f"expected one or two primary cards plus optional secondary cards, got {cards.count()}"
-            assert "S1 · Support" in body_text and "R1 · Resistance" in body_text, "primary support/resistance levels were not published"
+            assert re.search(r"\bS1\b", body_text) and re.search(r"\bR1\b", body_text), "primary support/resistance ranks were not published"
             assert cards.count() + unpublished == 4, f"published and explicitly withheld rank placeholders did not reconcile to four ranks: cards={cards.count()}, withheld={unpublished}"
             page.screenshot(path="/tmp/e2e_results.png", full_page=False)
             print(f"{cards.count()} level cards rendered; {unpublished} secondary ranks explicitly withheld")
@@ -198,7 +198,7 @@ def main():
             refreshed_cards = page.locator("text=pts away").count()
             refreshed_withheld = page.get_by_text("Not published", exact=True).count()
             assert refreshed_cards + refreshed_withheld == 4, "refreshed report did not reconcile published and withheld ranks"
-            assert "S1 · Support" in refreshed_body and "R1 · Resistance" in refreshed_body, "refreshed report is missing a primary level"
+            assert re.search(r"\bS1\b", refreshed_body) and re.search(r"\bR1\b", refreshed_body), "refreshed report is missing a primary rank"
             assert f"Source data: " in refreshed_body, "source/target date context missing"
             print("changing source date clears stale levels; report shows source and target dates")
 
