@@ -192,7 +192,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis only as a range proxy; it is not official index OHLC and does not generate option-derived S/R candidates. S2/R2 are omitted when the distance-ranked secondary score is below 50% of its primary score; scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis only as a range context proxy; it never creates an option-derived level. PE option-chain evidence feeds support and CE option-chain evidence feeds resistance. Aggregate OI does not identify sellers or position initiators. S1/R1 are the nearest qualifying levels; S2/R2 must be distinct, within the prior-session range cap (with a two-strike grid floor), and score at least 50% of the primary. The next-session open is unknown from EOD bhavcopy; an open beyond a level is a gap-through, not a hold. Scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -240,7 +240,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Model                    : ${report.modelName}` +
       (report.modelTestAccuracy !== null ? `  (test accuracy on daily-OHLC proxy labels ${(report.modelTestAccuracy * 100).toFixed(1)}%)` : ''),
     '',
-    '  DERIVED LEVELS (near previous close, no pivot formulas used)',
+    '  DERIVED OPTION-CHAIN LEVELS (near previous close, no pivot formulas used)',
     thin,
     ...report.levels
       .slice()
@@ -260,7 +260,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   }
   lines.push(
     '',
-    '  ALL CANDIDATES CONSIDERED (model-scored)',
+    '  ALL OPTION-CHAIN CANDIDATES CONSIDERED (model-scored)',
     thin,
     ...all
       .slice()
@@ -268,21 +268,22 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .map((c) => {
         const b = c.scoreBreakdown;
         const pct = (value?: number) => value === undefined ? '—' : (value * 100).toFixed(0) + '%';
-        return `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  OImax ${pct(b?.oiShareOfMax)}  OIdom ${pct(b?.oiConcentration)}  OIΔ ${pct(b?.oiChangeNormalized)}  +OI ${pct(b?.positiveOiAddition)}  Vol ${pct(b?.optionVolume)}  Near ${pct(b?.proximity)}  ${c.source}`;
+        return `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  OImax-diagnostic ${pct(b?.oiShareOfMax)}  OIdom-scored ${pct(b?.oiConcentration)}  +OI-scored ${pct(b?.positiveOiAddition)}  Vol-scored ${pct(b?.optionVolume)}  Near-scored ${pct(b?.proximity)}  ${c.source}`;
       }),
     '',
     bar,
     '  Method: selected-expiry OI concentration, positive OI changes, side-specific',
     '  option volume and proximity. OI/volume cannot identify the trade initiator.',
-    '  Futures OHLC shifted by closing basis is only a range proxy, not official index OHLC.',
-    '  Daily proxy labels',
+    '  Futures OHLC shifted by closing basis is range context only; it never creates a level.',
+    '  EOD data cannot know the next session opening gap. An open beyond a level',
+    '  is a gap-through, even if price later returns across it. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
     '',
   );
   const csvRows = [
-    'level,side,rank,oi_share_of_side_max_pct,oi_concentration_pct,oi_change_normalized_pct,positive_oi_addition_pct,option_volume_pct,proximity_pct,ranking_score_0_100,picked,source',
+    'level,side,rank,oi_share_of_side_max_pct_diagnostic,oi_concentration_pct_scored,positive_oi_addition_pct_scored,option_volume_pct_scored,proximity_pct_scored,ranking_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
@@ -290,7 +291,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
         const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
         const b = c.scoreBreakdown;
         const pct = (value?: number) => value === undefined ? '' : (value * 100).toFixed(1);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.oiChangeNormalized)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
