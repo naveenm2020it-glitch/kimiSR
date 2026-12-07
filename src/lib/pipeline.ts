@@ -172,8 +172,8 @@ export async function analyze(
   }));
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
-  if (supports.length < 2 || resistances.length < 2) {
-    throw new Error('Could not find two distinct levels on each side of the close.');
+  if (supports.length < 1 || resistances.length < 1) {
+    throw new Error('Could not find a valid primary support and resistance level.');
   }
 
   const levelReport: LevelReport = {
@@ -187,7 +187,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC. S2/R2 are omitted when the second candidate's relative ranking score is below 50% of the strongest distinct candidate on that side; scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -223,6 +223,10 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   const l = (s: ScoredLevel) =>
     `  ${s.side}${s.rank}  ${s.level.toFixed(2)}  (${s.side === 'S' ? 'SUPPORT' : 'RESISTANCE'})  ranking score ${(s.score * 100).toFixed(0)}/100  [${s.source}]`;
 
+  const missingSecondaryRanks = (['S', 'R'] as const)
+    .filter((side) => !report.levels.some((level) => level.side === side && level.rank === 2))
+    .map((side) => `  ${side}2  NOT PUBLISHED  (secondary ranking score below 50% of the strongest distinct candidate on that side)`);
+
   const lines: string[] = [
     bar,
     '  NSE SUPPORT / RESISTANCE LEVEL REPORT',
@@ -241,6 +245,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       .slice()
       .sort((a, b) => b.level - a.level)
       .map(l),
+    ...missingSecondaryRanks,
     thin,
     '',
     '  REASONING',
