@@ -236,6 +236,30 @@ export function generateCandidates(snap: MarketSnapshot, maxDistancePct?: number
   return deduped;
 }
 
+/**
+ * Build the all-strike nearest-level baseline that performed best in the current
+ * 90-session comparison. PE OI nominates support; CE OI nominates resistance.
+ * Positive OI is an eligibility check, not proof that a seller opened a position.
+ * Candidates are restricted to 2% of the official underlying close.
+ */
+export function generateNearestOiCandidates(snap: MarketSnapshot): Candidate[] {
+  if (!Number.isFinite(snap.close) || snap.close <= 0) {
+    throw new RangeError('Nearest-OI candidate discovery requires a positive finite reference close.');
+  }
+  const candidates: Candidate[] = [];
+  for (const strike of snap.strikes) {
+    if (!Number.isFinite(strike.strike) || strike.strike <= 0 ||
+      Math.abs(strike.strike - snap.close) / snap.close >= MAX_CANDIDATE_DISTANCE_PCT) continue;
+    if (strike.strike < snap.close * 0.999 && Number.isFinite(strike.peOi) && strike.peOi > 0) {
+      candidates.push({ level: round2(strike.strike), side: 'S', source: 'Nearest PE OI-positive strike (writer unverified)' });
+    }
+    if (strike.strike > snap.close * 1.001 && Number.isFinite(strike.ceOi) && strike.ceOi > 0) {
+      candidates.push({ level: round2(strike.strike), side: 'R', source: 'Nearest CE OI-positive strike (writer unverified)' });
+    }
+  }
+  return candidates.sort((a, b) => a.side.localeCompare(b.side) || a.level - b.level);
+}
+
 /** Keep inference and backtest feature vectors on the same nearest-level candidate set. */
 export function selectNearestCandidates(snap: MarketSnapshot, candidates: Candidate[], maxPerSide = 6): Candidate[] {
   if (!Number.isInteger(maxPerSide) || maxPerSide < 1) throw new RangeError('Candidate limit must be a positive integer.');
