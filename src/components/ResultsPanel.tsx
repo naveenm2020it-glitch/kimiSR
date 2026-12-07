@@ -104,7 +104,7 @@ function ReportView({ report }: { report: LevelReport }) {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Stat label="Reference close" value={fmtNum(report.close)} />
         <Stat label="Day change" value={`${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`} tone={chg >= 0 ? 'up' : 'down'} />
-        <Stat label="Day range" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
+        <Stat label="Futures range proxy" value={`${fmtNum(dr.low, 0)} – ${fmtNum(dr.high, 0)}`} />
         <Stat label="Expiry used" value={fmtDate(report.expiry)} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -141,8 +141,9 @@ export function ResultsPanel({ outcome }: Props) {
               then press <span className="text-foreground font-medium">Generate S/R levels</span>.
             </p>
             <p className="text-xs text-muted-foreground">
-              Levels are derived from option open-interest concentrations and additions, separate call/put volume,
-              max pain and basis-adjusted daily range proxies — never pivot formulas.
+              Levels are ranked from selected-expiry OI concentration, positive OI change, separate call/put volume
+              and proximity. Scores are relative heuristics, not probabilities; OI cannot confirm seller identity.
+              Futures OHLC is only a basis-adjusted range proxy, not official index OHLC.
             </p>
           </div>
         </CardContent>
@@ -194,7 +195,13 @@ export function ResultsPanel({ outcome }: Props) {
                 <tr className="text-left text-muted-foreground border-b border-border">
                   <th className="py-1.5 pr-4 font-medium">Level</th>
                   <th className="py-1.5 pr-4 font-medium">Side</th>
-                  <th className="py-1.5 pr-4 font-medium">Ranking score</th>
+                  <th className="py-1.5 pr-4 font-medium">OI max</th>
+                  <th className="py-1.5 pr-4 font-medium">OI dom.</th>
+                  <th className="py-1.5 pr-4 font-medium">OI Δ</th>
+                  <th className="py-1.5 pr-4 font-medium">+OI</th>
+                  <th className="py-1.5 pr-4 font-medium">Volume</th>
+                  <th className="py-1.5 pr-4 font-medium">Proximity</th>
+                  <th className="py-1.5 pr-4 font-medium">Final score</th>
                   <th className="py-1.5 pr-4 font-medium">Pattern source</th>
                   <th className="py-1.5 font-medium">Picked</th>
                 </tr>
@@ -205,12 +212,19 @@ export function ResultsPanel({ outcome }: Props) {
                   .sort((a, b) => b.level - a.level)
                   .map((c, i) => {
                     const picked = report.levels.some((l) => l.side === c.side && l.level === c.level);
+                    const pct = (value?: number) => value === undefined ? '—' : `${(value * 100).toFixed(0)}%`;
                     return (
                       <tr key={i} className="border-b border-border/50">
                         <td className="py-1.5 pr-4 tnum">{fmtNum(c.level)}</td>
                         <td className={`py-1.5 pr-4 ${c.side === 'S' ? 'text-emerald-500' : 'text-red-400'}`}>
                           {c.side === 'S' ? 'Support' : 'Resistance'}
                         </td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiShareOfMax)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.oiConcentration)}</td>
+                        <td className="py-1.5 pr-4 tnum">{c.scoreBreakdown ? `${(c.scoreBreakdown.oiChangeNormalized * 100).toFixed(0)}%` : '—'}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.positiveOiAddition)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.optionVolume)}</td>
+                        <td className="py-1.5 pr-4 tnum">{pct(c.scoreBreakdown?.proximity)}</td>
                         <td className="py-1.5 pr-4 tnum">{(c.score * 100).toFixed(0)}/100</td>
                         <td className="py-1.5 pr-4 text-muted-foreground">{c.source}</td>
                         <td className="py-1.5">{picked ? 'Yes' : <span className="text-muted-foreground">—</span>}</td>
