@@ -165,8 +165,8 @@ closeTo(sameEvidenceLowOiMax.score, sameEvidenceHighOiMax.score, 'OI max diagnos
 // of automatically selecting only the globally largest isolated OI print.
 const localPeakRows = clusterSnap.strikes.map((row) => ({
   ...row,
-  peOi: row.strike === 9900 ? 600 : row.strike === 9950 || row.strike === 9970 ? 500 : row.strike === 9960 ? 400 : 10,
-  ceOi: row.strike === 10050 || row.strike === 10070 ? 500 : 10,
+  peOi: row.strike === 9900 ? 600 : row.strike === 9950 || row.strike === 9970 ? 350 : row.strike === 9960 ? 500 : 10,
+  ceOi: row.strike === 10050 || row.strike === 10070 ? 350 : row.strike === 10060 ? 500 : 10,
 }));
 const localPeakSnap = {
   ...clusterSnap,
