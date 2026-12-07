@@ -115,6 +115,7 @@ function ReportView({ report }: { report: LevelReport }) {
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed">{report.snapshotNote}</p>
       <p className="text-xs text-muted-foreground leading-relaxed">S/R candidates come only from the selected-expiry option chain: PE for support and CE for resistance. Futures data is shown only as range context. Aggregate OI does not prove that a participant sold or wrote an option.</p>
+      <p className="text-xs text-amber-600 leading-relaxed">Opening-gap rule: if the next session opens below a support level or above a resistance level, treat that level as gap-through/invalidated. The EOD report cannot know tomorrow's opening price in advance.</p>
       <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
         {levels.slice().sort((a, b) => b.level - a.level).map((l) => (
           <span key={`${l.side}${l.rank}`} className="rounded border border-border px-2 py-1">
