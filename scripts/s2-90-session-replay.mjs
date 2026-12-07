@@ -125,23 +125,66 @@ function dedupeCandidates(candidates) {
   }
   return [...unique.values()];
 }
+function selectBandNormalized(engine, snap, candidates) {
+  const scored = candidates.map(candidate => {
+    const features = engine.extractFeatures(candidate, snap, candidates);
+    const local = snap.strikes.filter(strike =>
+      Math.abs(strike.strike - snap.close) / snap.close < 0.02 &&
+      (candidate.side === 'S' ? strike.strike < snap.close : strike.strike > snap.close));
+    const oiAt = strike => candidate.side === 'S' ? strike.peOi : strike.ceOi;
+    const changeAt = strike => candidate.side === 'S' ? strike.peOiChg : strike.ceOiChg;
+    const volumeAt = strike => candidate.side === 'S' ? strike.peVol : strike.ceVol;
+    const row = local.find(strike => strike.strike === candidate.level);
+    const maxOi = Math.max(1, ...local.map(oiAt));
+    const maxChange = Math.max(1, ...local.map(strike => Math.abs(changeAt(strike))));
+    const totalOi = Math.max(1, local.reduce((sum, strike) => sum + oiAt(strike), 0));
+    const totalVolume = Math.max(1, local.reduce((sum, strike) => sum + volumeAt(strike), 0));
+    features[1] = row ? oiAt(row) / maxOi : 0;
+    features[2] = row ? changeAt(row) / maxChange : 0;
+    features[3] = row ? oiAt(row) / totalOi : 0;
+    features[4] = row ? volumeAt(row) / totalVolume : 0;
+    const breakdown = engine.scoreCandidateEvidence(features);
+    return { ...candidate, score: breakdown.score, rank: 0, reasons: [] };
+  });
+  const minimumSeparation = snap.close * 0.0012;
+  const pick = side => {
+    const chosen = [];
+    const ordered = scored.filter(item => item.side === side).sort((a, b) =>
+      b.score - a.score ||
+      Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) ||
+      a.level - b.level || a.source.localeCompare(b.source));
+    for (const candidate of ordered) {
+      if (chosen.every(item => Math.abs(item.level - candidate.level) >= minimumSeparation)) chosen.push(candidate);
+      if (chosen.length === 2) break;
+    }
+    return engine.rankCandidatesByProximity(chosen, snap.close);
+  };
+  return [...pick('S'), ...pick('R')];
+}
+
 function makeVariants(engine, snap) {
   const productionPool = engine.selectCandidatesWithFallback(snap).candidates;
   const clusters = [
     ...engine.generateLocalOiClusterCandidates(snap, 'S', 2, 8),
     ...engine.generateLocalOiClusterCandidates(snap, 'R', 2, 8),
   ];
+  const clusterAugmented = dedupeCandidates([...productionPool, ...clusters]);
+  const clusterOnly = dedupeCandidates(clusters);
+  const nearest = dedupeCandidates([...allStrikeCandidates(snap, 'S'), ...allStrikeCandidates(snap, 'R')]);
   const variants = [
-    ['production', productionPool],
-    ['cluster_augmented', dedupeCandidates([...productionPool, ...clusters])],
-    ['cluster_only', dedupeCandidates(clusters)],
-    ['nearest_all_strikes', dedupeCandidates([...allStrikeCandidates(snap, 'S'), ...allStrikeCandidates(snap, 'R')])],
+    { name: 'production', pool: productionPool, band: false },
+    { name: 'production_band', pool: productionPool, band: true },
+    { name: 'cluster_augmented', pool: clusterAugmented, band: false },
+    { name: 'cluster_augmented_band', pool: clusterAugmented, band: true },
+    { name: 'cluster_only', pool: clusterOnly, band: false },
+    { name: 'cluster_only_band', pool: clusterOnly, band: true },
+    { name: 'nearest_all_strikes', pool: nearest, band: false, nearest: true },
   ];
-  return variants.map(([name, pool]) => {
+  return variants.map(({ name, pool, band, nearest: isNearest }) => {
     if (!pool.length) return { name, scored: [], selected: [], error: 'empty candidate pool' };
     try {
       const result = engine.selectPublishedLevels(snap, pool);
-      const selected = name === 'nearest_all_strikes' ? result.nearest : result.selected;
+      const selected = isNearest ? result.nearest : band ? selectBandNormalized(engine, snap, pool) : result.selected;
       return { name, scored: result.scored, selected, error: null };
     } catch (error) {
       return { name, scored: [], selected: [], error: String(error?.message ?? error) };
@@ -232,7 +275,7 @@ function makeReport(dataCounts, signals, excluded, daily) {
   const splitIndex = Math.floor(uniqueDates.length * 0.60);
   const splitDate = uniqueDates[splitIndex] ?? uniqueDates[uniqueDates.length - 1];
   const metrics = [], ranks = ['S1', 'S2', 'R1', 'R2'];
-  const methods = ['production', 'cluster_augmented', 'cluster_only', 'nearest_all_strikes'];
+  const methods = ['production', 'production_band', 'cluster_augmented', 'cluster_augmented_band', 'cluster_only', 'cluster_only_band', 'nearest_all_strikes'];
   const sets = [
     ['all', row => true],
     ['discovery_first_60pct', row => row.date < splitDate],
@@ -258,7 +301,7 @@ function makeReport(dataCounts, signals, excluded, daily) {
   }
   const byKey = new Map(signals.map(row => [row.date + '|' + row.rank + '|' + row.variant, row]));
   const paired = [];
-  for (const [period, include] of sets) for (const variant of ['cluster_augmented','cluster_only','nearest_all_strikes']) for (const rank of ranks) {
+  for (const [period, include] of sets) for (const variant of ['production_band','cluster_augmented','cluster_augmented_band','cluster_only','cluster_only_band','nearest_all_strikes']) for (const rank of ranks) {
     let comparable = 0, variantBetter = 0, productionBetter = 0, ties = 0;
     for (const row of signals.filter(item => item.variant === variant && item.rank === rank && include(item))) {
       const baseline = byKey.get(row.date + '|' + rank + '|production');
@@ -283,7 +326,7 @@ function makeReport(dataCounts, signals, excluded, daily) {
       chronologicalDiscoverySessions: splitIndex,
       chronologicalHoldoutSessions: uniqueDates.length - splitIndex,
       holdoutStartSignalDate: splitDate,
-      selectionRules: 'Production selector and score remain unchanged. Cluster candidate discovery uses frozen radius=2, max 8 peaks per side, merged with production candidates; no weights tuned on this sample.',
+      selectionRules: 'Production scores remain unchanged for the control. Research-only variants test radius=2 local OI peaks (up to 8 per side) and side-specific feature normalization inside the same 2% publication band; no score weights or thresholds are tuned on this sample.',
       baseline: 'Nearest two distinct same-side OI-positive strikes within the production 2% band.',
       exclusions: excluded,
       ...dataCounts,
