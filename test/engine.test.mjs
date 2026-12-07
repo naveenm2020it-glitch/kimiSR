@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
+import { buildSnapshot, generateCandidates, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -180,12 +180,18 @@ async function main() {
     })),
   };
   const confluenceCandidate = generateCandidates(confluenceSnap).find((c) => c.side === 'S' && c.level === confluenceLevel);
-  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI wall') ||
-    !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
+  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI concentration') ||
+    !confluenceCandidate.source.includes('Put OI increase') || !confluenceCandidate.source.includes('Put volume hotspot')) {
     throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
   }
-  const nearbyEvidenceLevel = confluenceLevel - 10;
-  const nearbyEvidenceCandidates = generateCandidates({ ...confluenceSnap, fut: { ...confluenceSnap.fut, low: nearbyEvidenceLevel } });
+  const nearbyEvidenceLevel = confluenceLevel - 100;
+  const nearbyEvidenceSnap = {
+    ...confluenceSnap,
+    strikes: confluenceSnap.strikes.map((strike) => strike.strike === nearbyEvidenceLevel
+      ? { ...strike, peOi: 400000, peOiChg: 40000, peVol: 400000 }
+      : strike),
+  };
+  const nearbyEvidenceCandidates = generateCandidates(nearbyEvidenceSnap);
   if (!nearbyEvidenceCandidates.some((candidate) => candidate.level === confluenceLevel) ||
     !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
     throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
@@ -206,11 +212,11 @@ async function main() {
   };
   const globalRangeCandidates = generateCandidates(rangeSnap);
   const localRangeCandidates = generateCandidates(rangeSnap, 0.02);
-  if (!globalRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 24000 && candidate.source.includes('Put OI wall'))) {
+  if (!globalRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 24000 && candidate.source.includes('Put OI concentration'))) {
     throw new Error('global candidate fixture did not reproduce the out-of-range put OI wall');
   }
-  if (!localRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 26000 && candidate.source.includes('Put OI wall')) ||
-    !localRangeCandidates.some((candidate) => candidate.side === 'R' && candidate.level === 26150 && candidate.source.includes('Call OI wall'))) {
+  if (!localRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 26000 && candidate.source.includes('Put OI concentration')) ||
+    !localRangeCandidates.some((candidate) => candidate.side === 'R' && candidate.level === 26150 && candidate.source.includes('Call OI concentration'))) {
     throw new Error('candidate discovery did not select the strongest OI walls inside the publication range');
   }
   let invalidCandidateRangeRejected = false;
@@ -330,7 +336,7 @@ async function main() {
     throw new Error('published-level spacing allowed levels closer than one FINNIFTY strike interval');
   }
 
-  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
+  const cands = selectCandidatesWithFallback(snap).candidates;
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   const published = selectPublishedLevels(snap, cands);
   if (published.selected.length !== 4 || published.nearest.length !== 4) throw new Error('shared production selector did not return exactly S1/S2/R1/R2 and nearest-level baselines');
@@ -354,6 +360,7 @@ async function main() {
   const tiedForward = generateCandidates(tiedSnap);
   const tiedReverse = generateCandidates({ ...tiedSnap, strikes: [...tiedSnap.strikes].reverse() });
   if (JSON.stringify(tiedForward) !== JSON.stringify(tiedReverse)) throw new Error('candidate generation changed when equal OI/OI-change/volume rows arrived in a different order');
+  if (tiedForward.some((candidate) => candidate.source.includes('underlying-equivalent'))) throw new Error('basis-adjusted futures OHLC must not become an option-derived S/R candidate');
   const reversePublished = selectPublishedLevels(snap, [...cands].reverse());
   const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
   if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
