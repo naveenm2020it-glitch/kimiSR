@@ -1,1 +1,1 @@
-Trigger a fresh S1/S2 replay bundle build after the option-only candidate and test fixes.
+Trigger an exact-branch replay-kit build with the corrected research four-factor baseline label and parity tests.
