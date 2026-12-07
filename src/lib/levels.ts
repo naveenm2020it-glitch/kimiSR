@@ -373,7 +373,7 @@ export function generateLocalOiClusterCandidates(
     if (steps > radius || Math.abs(distance - steps * step) > Math.max(0.01, step * 0.01)) return total;
     return total + oiAt(neighbour) / (2 ** steps);
   }, 0));
-  const minSeparation = Math.max(step * 2, snap.close * 0.003);
+  const minSeparation = minimumLevelSeparation(snap);
   const peaks = rows
     .map((strike, index) => ({ strike, density: density[index], index }))
     .filter(({ strike, index }) => oiAt(strike) > 0 &&
