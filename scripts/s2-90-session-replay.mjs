@@ -190,22 +190,22 @@ function selectAtrNormalized(engine, snap, candidates, atr) {
 }
 
 function makeVariants(engine, snap, atr) {
-  const productionPool = engine.selectCandidatesWithFallback(snap).candidates;
+  const basePool = engine.selectCandidatesWithFallback(snap).candidates;
   const clusters = [
     ...engine.generateLocalOiClusterCandidates(snap, 'S', 2, 8),
     ...engine.generateLocalOiClusterCandidates(snap, 'R', 2, 8),
   ];
-  const clusterAugmented = dedupeCandidates([...productionPool, ...clusters]);
+  const clusterAugmented = dedupeCandidates([...basePool, ...clusters]);
   const clusterOnly = dedupeCandidates(clusters);
   const nearest = dedupeCandidates([...allStrikeCandidates(snap, 'S'), ...allStrikeCandidates(snap, 'R')]);
   const variants = [
-    { name: 'production', pool: productionPool, band: false },
-    { name: 'production_band', pool: productionPool, band: true },
+    { name: 'research_4factor_base', pool: basePool, band: false },
+    { name: 'four_factor_band', pool: basePool, band: true },
     { name: 'cluster_augmented', pool: clusterAugmented, band: false },
     { name: 'cluster_augmented_band', pool: clusterAugmented, band: true },
     { name: 'cluster_only', pool: clusterOnly, band: false },
     { name: 'cluster_only_band', pool: clusterOnly, band: true },
-    { name: 'production_atr', pool: productionPool, atr: true },
+    { name: 'four_factor_atr', pool: basePool, atr: true },
     { name: 'cluster_augmented_atr', pool: clusterAugmented, atr: true },
     { name: 'cluster_only_atr', pool: clusterOnly, atr: true },
     { name: 'nearest_all_strikes', pool: nearest, band: false, nearest: true },
@@ -253,7 +253,7 @@ function buildSignals(engine, days, daily) {
       if (!expiries.length) throw new Error('no listed expiry');
       // Keep target-session data out of the feature snapshot; use it only below for outcome labels.
       const snapshot = engine.buildSnapshot(day, previous, null, SYMBOL, expiries[0]);
-      if (!snapshot) throw new Error('production snapshot returned null');
+      if (!snapshot) throw new Error('research branch snapshot returned null');
       if (!Number.isFinite(snapshot.close) || snapshot.close <= 0 || snapshot.prevClose <= 0) throw new Error('invalid snapshot reference close');
       // ATR uses only information known by the signal close; never include the next-session range.
       const atr = atrAt(dailyRows, index);
@@ -302,12 +302,12 @@ function pairedExactBinomialP(wins, losses) {
   return Math.min(1, 2 * cumulative);
 }
 function makeReport(dataCounts, signals, excluded, daily) {
-  const uniqueDates = [...new Set(signals.filter(row => row.variant === 'production').map(row => row.date))].sort();
+  const uniqueDates = [...new Set(signals.filter(row => row.variant === 'research_4factor_base').map(row => row.date))].sort();
   if (!uniqueDates.length) throw new Error('No usable backtest signals');
   const splitIndex = Math.floor(uniqueDates.length * 0.60);
   const splitDate = uniqueDates[splitIndex] ?? uniqueDates[uniqueDates.length - 1];
   const metrics = [], ranks = ['S1', 'S2', 'R1', 'R2'];
-  const methods = ['production', 'production_band', 'cluster_augmented', 'cluster_augmented_band', 'cluster_only', 'cluster_only_band', 'production_atr', 'cluster_augmented_atr', 'cluster_only_atr', 'nearest_all_strikes'];
+  const methods = ['research_4factor_base', 'four_factor_band', 'cluster_augmented', 'cluster_augmented_band', 'cluster_only', 'cluster_only_band', 'four_factor_atr', 'cluster_augmented_atr', 'cluster_only_atr', 'nearest_all_strikes'];
   const sets = [
     ['all', row => true],
     ['discovery_first_60pct', row => row.date < splitDate],
@@ -333,32 +333,32 @@ function makeReport(dataCounts, signals, excluded, daily) {
   }
   const byKey = new Map(signals.map(row => [row.date + '|' + row.rank + '|' + row.variant, row]));
   const paired = [];
-  for (const [period, include] of sets) for (const variant of ['production_band','cluster_augmented','cluster_augmented_band','cluster_only','cluster_only_band','production_atr','cluster_augmented_atr','cluster_only_atr','nearest_all_strikes']) for (const rank of ranks) {
-    let comparable = 0, variantBetter = 0, productionBetter = 0, ties = 0;
-    let bothTouched = 0, variantOnlyTouched = 0, productionOnlyTouched = 0;
-    let variantOnlyHold = 0, productionOnlyHold = 0;
+  for (const [period, include] of sets) for (const variant of ['four_factor_band','cluster_augmented','cluster_augmented_band','cluster_only','cluster_only_band','four_factor_atr','cluster_augmented_atr','cluster_only_atr','nearest_all_strikes']) for (const rank of ranks) {
+    let comparable = 0, variantBetter = 0, baseBetter = 0, ties = 0;
+    let bothTouched = 0, variantOnlyTouched = 0, baseOnlyTouched = 0;
+    let variantOnlyHold = 0, baseOnlyHold = 0;
     for (const row of signals.filter(item => item.variant === variant && item.rank === rank && include(item))) {
-      const baseline = byKey.get(row.date + '|' + rank + '|production');
+      const baseline = byKey.get(row.date + '|' + rank + '|research_4factor_base');
       if (!baseline) continue;
       const touched = outcome => outcome === 'TOUCH_CLOSE_HOLD_PROXY' || outcome === 'TOUCH_CLOSE_BREAK_PROXY' || outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL';
       const decisive = outcome => outcome === 'TOUCH_CLOSE_HOLD_PROXY' || outcome === 'TOUCH_CLOSE_BREAK_PROXY';
-      const variantTouch = touched(row.outcome), productionTouch = touched(baseline.outcome);
-      if (variantTouch && productionTouch) bothTouched++;
+      const variantTouch = touched(row.outcome), baseTouch = touched(baseline.outcome);
+      if (variantTouch && baseTouch) bothTouched++;
       else if (variantTouch) variantOnlyTouched++;
-      else if (productionTouch) productionOnlyTouched++;
-      if (row.outcome === 'TOUCH_CLOSE_HOLD_PROXY' && !productionTouch) variantOnlyHold++;
-      if (baseline.outcome === 'TOUCH_CLOSE_HOLD_PROXY' && !variantTouch) productionOnlyHold++;
+      else if (baseTouch) baseOnlyTouched++;
+      if (row.outcome === 'TOUCH_CLOSE_HOLD_PROXY' && !baseTouch) variantOnlyHold++;
+      if (baseline.outcome === 'TOUCH_CLOSE_HOLD_PROXY' && !variantTouch) baseOnlyHold++;
       if (!decisive(row.outcome) || !decisive(baseline.outcome)) continue;
       comparable++;
       if (row.outcome === baseline.outcome) ties++;
       else if (row.outcome === 'TOUCH_CLOSE_HOLD_PROXY') variantBetter++;
-      else productionBetter++;
+      else baseBetter++;
     }
     paired.push({
-      period, variant, rank, pairedDecisiveTouches: comparable, variantBetter, productionBetter, ties,
-      bothTouched, variantOnlyTouched, productionOnlyTouched, variantOnlyHold, productionOnlyHold,
+      period, variant, rank, pairedDecisiveTouches: comparable, variantBetter, baseBetter, ties,
+      bothTouched, variantOnlyTouched, baseOnlyTouched, variantOnlyHold, baseOnlyHold,
       pairedWinShare: comparable ? variantBetter / comparable : null,
-      exactBinomialP: pairedExactBinomialP(variantBetter, productionBetter),
+      exactBinomialP: pairedExactBinomialP(variantBetter, baseBetter),
     });
   }
   return {
@@ -371,8 +371,8 @@ function makeReport(dataCounts, signals, excluded, daily) {
       chronologicalHoldoutSessions: uniqueDates.length - splitIndex,
       holdoutStartSignalDate: splitDate,
       warmupSessions: 14,
-      selectionRules: 'Production scoring is unchanged. Research variants test radius=2 local OI clusters, side-specific normalization inside the 2% publication band, and distance-to-close scaled by signal-day ATR (14 true-range observations); all variants share identical dates and candidate pools where applicable.',
-      baseline: 'Nearest two distinct same-side OI-positive strikes within the production 2% band.',
+      selectionRules: 'This is NOT the deployed main-branch production scorer. It replays the research-branch four-family heuristic (35% same-side OI concentration, 25% positive same-side OI change, 20% same-side option-volume share, 20% proximity), with local-first 2% candidate filtering, guarded same-side OI fallback, and observed strike-grid spacing. Research variants test radius=2 local OI clusters, side-specific normalization inside the 2% band, and distance-to-close scaled by signal-day ATR (14 prior true-range observations). This report is not a validation of the main-branch production score.',
+      baseline: 'Nearest two distinct same-side OI-positive strikes within the fixed 2% publication band.',
       exclusions: excluded,
       ...dataCounts,
     },
@@ -401,11 +401,11 @@ function renderMarkdown(report) {
       row.noTouch,row.gapThrough,row.ambiguous,row.invalid,
       row.averageAdverseAtrOnTouched === null ? 'n/a' : row.averageAdverseAtrOnTouched.toFixed(3)].join(' | ') + ' |');
   }
-  lines.push('', '## Paired comparisons against production', '',
-    '| Period | Alternative | Rank | Both decisive | Both touched | Alternative-only touches | Production-only touches | Alternative-only holds | Production-only holds | Alternative better | Production better | Ties | Alternative paired win share | Exact paired p (exploratory) |',
+  lines.push('', '## Paired comparisons against the research four-factor base', '',
+    '| Period | Alternative | Rank | Both decisive | Both touched | Alternative-only touches | Base-only touches | Alternative-only holds | Base-only holds | Alternative better | Base better | Ties | Alternative paired win share | Exact paired p (exploratory) |',
     '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const row of report.pairedComparisons) {
-    lines.push('| ' + [row.period,row.variant,row.rank,row.pairedDecisiveTouches,row.bothTouched,row.variantOnlyTouched,row.productionOnlyTouched,row.variantOnlyHold,row.productionOnlyHold,row.variantBetter,row.productionBetter,row.ties,fmtPct(row.pairedWinShare),row.exactBinomialP === null ? 'n/a' : row.exactBinomialP.toFixed(4)].join(' | ') + ' |');
+    lines.push('| ' + [row.period,row.variant,row.rank,row.pairedDecisiveTouches,row.bothTouched,row.variantOnlyTouched,row.baseOnlyTouched,row.variantOnlyHold,row.baseOnlyHold,row.variantBetter,row.baseBetter,row.ties,fmtPct(row.pairedWinShare),row.exactBinomialP === null ? 'n/a' : row.exactBinomialP.toFixed(4)].join(' | ') + ' |');
   }
   lines.push('', '## Interpretation guardrails', '',
     '- A no-touch level is not counted as a hold or a break. Touch coverage is shown separately.',
@@ -432,6 +432,6 @@ fs.writeFileSync(path.join(outputDir, 's2-90-replay-report.json'), JSON.stringif
 fs.writeFileSync(path.join(outputDir, 's2-90-replay-report.md'), renderMarkdown(report));
 writeCsv(path.join(outputDir, 's2-90-replay-signals.csv'), report.signals, ['date','forDate','variant','rank','outcome','level','atr','adverseAtr','note']);
 writeCsv(path.join(outputDir, 's2-90-replay-metrics.csv'), report.metrics, ['period','method','rank','selectedSessions','touched','holds','breaks','noTouch','gapThrough','ambiguous','invalid','touchRate','conditionalHoldRate','conditionalHoldRateLower95','conditionalHoldRateUpper95','averageAdverseAtrOnTouched']);
-writeCsv(path.join(outputDir, 's2-90-replay-paired.csv'), report.pairedComparisons, ['period','variant','rank','pairedDecisiveTouches','bothTouched','variantOnlyTouched','productionOnlyTouched','variantOnlyHold','productionOnlyHold','variantBetter','productionBetter','ties','pairedWinShare','exactBinomialP']);
+writeCsv(path.join(outputDir, 's2-90-replay-paired.csv'), report.pairedComparisons, ['period','variant','rank','pairedDecisiveTouches','bothTouched','variantOnlyTouched','baseOnlyTouched','variantOnlyHold','baseOnlyHold','variantBetter','baseBetter','ties','pairedWinShare','exactBinomialP']);
 console.log(renderMarkdown(report));
 console.log('Excluded signal dates:', JSON.stringify(built.excluded));
