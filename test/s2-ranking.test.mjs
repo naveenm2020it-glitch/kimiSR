@@ -1,4 +1,4 @@
-import { generateCandidates, generateLocalOiClusterCandidates, MAX_CANDIDATE_DISTANCE_PCT, minimumLevelSeparation, scoreCandidateEvidence, selectCandidatesWithFallback, selectPublishedLevels } from '../src/lib/levels';
+import { generateCandidates, generateLocalOiClusterCandidates, MAX_CANDIDATE_DISTANCE_PCT, MIN_SECONDARY_SCORE_RATIO, minimumLevelSeparation, scoreCandidateEvidence, selectCandidatesWithFallback, selectPublishedLevels } from '../src/lib/levels';
 
 const closeTo = (actual, expected, message) => {
   if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-12) {
@@ -118,8 +118,15 @@ if (fallback.diagnostics.primarySupport !== 1 || fallback.diagnostics.primaryRes
   throw new Error('guarded OI fallback failed to add a second distinct same-side level');
 }
 const fallbackPublished = selectPublishedLevels(fallbackSnap, fallback.candidates);
-if (fallbackPublished.selected.length !== 4) {
-  throw new Error('shared selector failed to rank the four levels returned by the live fallback');
+if (fallbackPublished.selected.length < 2 || fallbackPublished.selected.length > 4 || fallbackPublished.nearest.length !== 4) {
+  throw new Error('shared selector must preserve both primary levels, apply the secondary quality gate, and retain all nearest baselines');
+}
+for (const side of ['S', 'R']) {
+  const picked = fallbackPublished.selected.filter((candidate) => candidate.side === side);
+  if (picked.length < 1 || picked.length > 2 || picked[0].rank !== 1 ||
+      (picked.length === 2 && (picked[1].rank !== 2 || picked[1].score < picked[0].score * MIN_SECONDARY_SCORE_RATIO))) {
+    throw new Error('shared selector published an invalid primary/secondary rank for ' + side);
+  }
 }
 
 // Validate observed 25-point spacing and ensure a neighbouring listed strike can remain S2/R2.
