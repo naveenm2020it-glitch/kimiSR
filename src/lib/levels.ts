@@ -184,20 +184,31 @@ export function generateCandidates(snap: MarketSnapshot, maxDistancePct?: number
   const below = snap.strikes.filter((s) => s.strike < close * 0.999 && inRange(s.strike));
   const above = snap.strikes.filter((s) => s.strike > close * 1.001 && inRange(s.strike));
 
-  if (below.length) {
-    const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
-    if (sortedPe.length) {
-      push(sortedPe[0].strike, 'S', 'Put OI concentration (writer unverified)');
-      const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
-      if (second) push(second.strike, 'S', 'Secondary put OI concentration');
+  if (maxDistancePct !== undefined) {
+    // Production discovers distinct local OI peaks. PE and CE remain isolated.
+    for (const candidate of generateLocalOiClusterCandidates(snap, 'S', 1, 6, maxDistancePct)) {
+      push(candidate.level, 'S', 'Put OI concentration cluster (writer unverified)');
     }
-  }
-  if (above.length) {
-    const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
-    if (sortedCe.length) {
-      push(sortedCe[0].strike, 'R', 'Call OI concentration (writer unverified)');
-      const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
-      if (second) push(second.strike, 'R', 'Secondary call OI concentration');
+    for (const candidate of generateLocalOiClusterCandidates(snap, 'R', 1, 6, maxDistancePct)) {
+      push(candidate.level, 'R', 'Call OI concentration cluster (writer unverified)');
+    }
+  } else {
+    // Unbounded mode is retained for full-chain diagnostics only.
+    if (below.length) {
+      const sortedPe = below.filter((s) => s.peOi > 0).sort((a, b) => b.peOi - a.peOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
+      if (sortedPe.length) {
+        push(sortedPe[0].strike, 'S', 'Put OI concentration (writer unverified)');
+        const second = sortedPe.find((s) => Math.abs(s.strike - sortedPe[0].strike) / close > 0.003);
+        if (second) push(second.strike, 'S', 'Secondary put OI concentration');
+      }
+    }
+    if (above.length) {
+      const sortedCe = above.filter((s) => s.ceOi > 0).sort((a, b) => b.ceOi - a.ceOi || Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike);
+      if (sortedCe.length) {
+        push(sortedCe[0].strike, 'R', 'Call OI concentration (writer unverified)');
+        const second = sortedCe.find((s) => Math.abs(s.strike - sortedCe[0].strike) / close > 0.003);
+        if (second) push(second.strike, 'R', 'Secondary call OI concentration');
+      }
     }
   }
 
@@ -325,6 +336,7 @@ export function selectCandidatesWithFallback(
  */
 export function generateLocalOiClusterCandidates(
   snap: MarketSnapshot, side: Side, radius = 2, maxCandidates = 6,
+  maxDistancePct = MAX_CANDIDATE_DISTANCE_PCT,
 ): Candidate[] {
   if (!Number.isInteger(radius) || radius < 1 || radius > 2) {
     throw new RangeError('OI cluster radius must be one or two neighbouring strikes.');
@@ -335,10 +347,13 @@ export function generateLocalOiClusterCandidates(
   if (!Number.isFinite(snap.close) || snap.close <= 0) {
     throw new RangeError('OI cluster discovery requires a positive finite reference close.');
   }
+  if (!Number.isFinite(maxDistancePct) || maxDistancePct <= 0) {
+    throw new RangeError('OI cluster distance limit must be a positive finite number.');
+  }
 
   const inRange = snap.strikes
     .filter((strike) => Number.isFinite(strike.strike) && strike.strike > 0 &&
-      Math.abs(strike.strike - snap.close) / snap.close < 0.02 &&
+      Math.abs(strike.strike - snap.close) / snap.close < maxDistancePct &&
       (side === 'S' ? strike.strike < snap.close * 0.999 : strike.strike > snap.close * 1.001))
     .sort((a, b) => a.strike - b.strike);
   const oiAt = (strike: StrikeData) => side === 'S' ? strike.peOi : strike.ceOi;
@@ -350,16 +365,14 @@ export function generateLocalOiClusterCandidates(
   const rows = inRange;
   if (rows.filter((strike) => oiAt(strike) > 0).length < 2) return [];
 
-  const density = rows.map((_, index) => {
-    let total = 0;
-    for (let offset = -radius; offset <= radius; offset++) {
-      const neighbour = rows[index + offset];
-      if (!neighbour) continue;
-      total += oiAt(neighbour) / (Math.abs(offset) === 0 ? 1 : Math.abs(offset) === 1 ? 2 : 4);
-    }
-    return total;
-  });
   const step = strikeGridInterval(snap);
+  // Use actual strike distance so missing rows cannot masquerade as neighbours.
+  const density = rows.map((centre) => rows.reduce((total, neighbour) => {
+    const distance = Math.abs(neighbour.strike - centre.strike);
+    const steps = Math.round(distance / step);
+    if (steps > radius || Math.abs(distance - steps * step) > Math.max(0.01, step * 0.01)) return total;
+    return total + oiAt(neighbour) / (2 ** steps);
+  }, 0));
   const minSeparation = Math.max(step * 2, snap.close * 0.003);
   const peaks = rows
     .map((strike, index) => ({ strike, density: density[index], index }))
@@ -379,7 +392,7 @@ export function generateLocalOiClusterCandidates(
     selected.push({
       level: round2(peak.strike.strike),
       side,
-      source: side === 'S' ? 'Experimental PE local OI cluster (writer unverified)' : 'Experimental CE local OI cluster (writer unverified)',
+      source: side === 'S' ? 'PE local OI cluster (writer unverified)' : 'CE local OI cluster (writer unverified)',
     });
     if (selected.length === maxCandidates) break;
   }
@@ -442,19 +455,28 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     };
   });
   const minSep = minimumLevelSeparation(snap);
-  const pick = (pool: ScoredLevel[], byScore: boolean) => {
+  const maxDistance = maximumPublishedLevelDistance(snap);
+  const pick = (pool: ScoredLevel[], applySecondaryGate: boolean) => {
+    // Ranks are assigned nearest-first; a distant high score cannot become S2/R2.
+    const ordered = pool
+      .filter((candidate) =>
+        (candidate.side === 'S' ? candidate.level < snap.close : candidate.level > snap.close) &&
+        Math.abs(candidate.level - snap.close) <= maxDistance,
+      )
+      .sort((a, b) =>
+        Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) ||
+        a.level - b.level ||
+        a.source.localeCompare(b.source),
+      );
     const chosen: ScoredLevel[] = [];
-    const compareDistance = (a: ScoredLevel, b: ScoredLevel) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level || a.source.localeCompare(b.source);
-    const sorted = pool.slice().sort((a, b) => (byScore ? b.score - a.score : 0) || compareDistance(a, b));
-    for (const candidate of sorted) {
-      if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
+    for (const candidate of ordered) {
+      if (chosen.length && Math.abs(chosen[0].level - candidate.level) < minSep) continue;
+      if (chosen.length && applySecondaryGate &&
+        candidate.score < chosen[0].score * MIN_SECONDARY_SCORE_RATIO) continue;
+      chosen.push(candidate);
       if (chosen.length === 2) break;
     }
-    const ranked = rankCandidatesByProximity(chosen, snap.close);
-    // S1/R1 and S2/R2 are distance-ranked, so compare the displayed secondary
-    // against the displayed primary rather than the score-selection order.
-    if (byScore && ranked.length === 2 && ranked[1].score < ranked[0].score * MIN_SECONDARY_SCORE_RATIO) ranked.pop();
-    return ranked;
+    return rankCandidatesByProximity(chosen, snap.close);
   };
   const selected = [...pick(scored.filter((item) => item.side === 'S'), true), ...pick(scored.filter((item) => item.side === 'R'), true)];
   const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
@@ -500,12 +522,30 @@ export function minimumLevelSeparation(snap: MarketSnapshot): number {
   return Math.min(snap.close * 0.0012, interval);
 }
 
+/**
+ * Conservative distance cap for secondary levels. This uses the prior
+ * completed session's basis-adjusted futures range as context, not ATR.
+ */
+export const MAX_PUBLISH_DISTANCE_RANGE_MULTIPLIER = 2;
+
+export function maximumPublishedLevelDistance(snap: MarketSnapshot): number {
+  if (!Number.isFinite(snap.close) || snap.close <= 0) throw new RangeError('Reference close must be a positive finite number.');
+  const sessionRange = snap.fut.high - snap.fut.low;
+  if (!Number.isFinite(sessionRange) || sessionRange <= 0) throw new RangeError('Prior-session range proxy must be positive and finite.');
+  const gridFloor = strikeGridInterval(snap) * 2;
+  return Math.min(
+    snap.close * MAX_CANDIDATE_DISTANCE_PCT,
+    Math.max(gridFloor, sessionRange * MAX_PUBLISH_DISTANCE_RANGE_MULTIPLIER),
+  );
+}
+
 /** Feature vector for one candidate on one day. CE and PE inputs stay separate. */
 export function extractFeatures(cand: Candidate, snap: MarketSnapshot, all: Candidate[]): number[] {
   const close = snap.close;
   const distPct = ((cand.level - close) / close) * 100;
   const sideStrikes = snap.strikes.filter((s) =>
-    cand.side === 'S' ? s.strike < close : s.strike > close,
+    Math.abs(s.strike - close) / close < MAX_CANDIDATE_DISTANCE_PCT &&
+    (cand.side === 'S' ? s.strike < close : s.strike > close),
   );
   const oiAt = (s: StrikeData) => (cand.side === 'S' ? s.peOi : s.ceOi);
   const chgAt = (s: StrikeData) => (cand.side === 'S' ? s.peOiChg : s.ceOiChg);
@@ -556,6 +596,12 @@ export function classifyCandidateOutcome(cand: Candidate, nextFut: FutData): Can
     nextFut.high < nextFut.low || nextFut.open < nextFut.low || nextFut.open > nextFut.high ||
     nextFut.close < nextFut.low || nextFut.close > nextFut.high ||
     (cand.side !== 'S' && cand.side !== 'R')) return 'INVALID_DATA';
+
+  // An open beyond the level invalidates it even if price later reverses.
+  const gapThroughAtOpen = cand.side === 'S'
+    ? nextFut.open < cand.level - 0.005
+    : nextFut.open > cand.level + 0.005;
+  if (gapThroughAtOpen) return 'GAP_THROUGH';
 
   const touched = nextFut.low <= cand.level && nextFut.high >= cand.level;
   if (!touched) {
