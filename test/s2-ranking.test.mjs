@@ -170,6 +170,8 @@ const localPeakRows = clusterSnap.strikes.map((row) => ({
 }));
 const localPeakSnap = {
   ...clusterSnap,
+  prevClose: 9990,
+  daysToExpiry: 10,
   fut: { open: 10000, high: 10050, low: 9950, close: 10000, prevClose: 9990, volume: 100, oi: 1000, oiChg: 0 },
   strikes: localPeakRows,
 };
@@ -186,6 +188,8 @@ if (localPeakSelection.selected.find((candidate) => candidate.side === 'S' && ca
 // S1/S2/R1/R2 must be nearest-first and stay within a recent-range distance cap.
 const distanceSnap = {
   close: 10000,
+  prevClose: 9990,
+  daysToExpiry: 15,
   symbol: 'NIFTY',
   fut: { open: 10000, high: 10050, low: 9950, close: 10000, prevClose: 9990, volume: 100, oi: 1000, oiChg: 0 },
   strikes: Array.from({ length: 31 }, (_, index) => {
