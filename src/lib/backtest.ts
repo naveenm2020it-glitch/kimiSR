@@ -23,7 +23,7 @@ export interface BacktestProgress {
 
 type RankKey = SelectedRankMetric['rank'];
 type MutableRankCounts = { selectedSessions: number; touched: number; holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; ambiguous: number; invalid: number };
-type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts; pairedTouched: number; pairedSelectedHoldProxy: number; pairedNearestHoldProxy: number };
+type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts; withheldSessions: number; pairedTouched: number; pairedSelectedHoldProxy: number; pairedNearestHoldProxy: number };
 const rankKeys: RankKey[] = ['S1', 'S2', 'R1', 'R2'];
 const emptyRankCounts = (): MutableRankCounts => ({ selectedSessions: 0, touched: 0, holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, ambiguous: 0, invalid: 0 });
 function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof classifyCandidateOutcome>): void {
@@ -36,13 +36,13 @@ function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof
   else counts.invalid++;
 }
 function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
-  return metrics.map(({ rank, selected, nearest, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy }) => {
+  return metrics.map(({ rank, selected, nearest, withheldSessions, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy }) => {
     const touchHoldRate = selected.touched ? selected.holdProxy / selected.touched : null;
     const nearestTouchHoldRate = nearest.touched ? nearest.holdProxy / nearest.touched : null;
     const pairedSelectedHoldRate = pairedTouched ? pairedSelectedHoldProxy / pairedTouched : null;
     const pairedNearestHoldRate = pairedTouched ? pairedNearestHoldProxy / pairedTouched : null;
     return {
-      rank, selectedSessions: selected.selectedSessions, nearestSessions: nearest.selectedSessions, touched: selected.touched,
+      rank, selectedSessions: selected.selectedSessions, withheldSessions, nearestSessions: nearest.selectedSessions, touched: selected.touched,
       holdProxy: selected.holdProxy, breakProxy: selected.breakProxy, noTouch: selected.noTouch,
       gapThrough: selected.gapThrough, ambiguous: selected.ambiguous, invalid: selected.invalid, touchHoldRate,
       nearestTouched: nearest.touched, nearestHoldProxy: nearest.holdProxy,
@@ -100,7 +100,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const daysUsed: string[] = [];
   const excludedSessions: { date: string; reason: string }[] = [];
   const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, ambiguous: 0, invalid: 0 };
-  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts(), pairedTouched: 0, pairedSelectedHoldProxy: 0, pairedNearestHoldProxy: 0 }));
+  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts(), withheldSessions: 0, pairedTouched: 0, pairedSelectedHoldProxy: 0, pairedNearestHoldProxy: 0 }));
   if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
   if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
   for (let i = 1; i < sorted.length - 1; i++) {
@@ -168,8 +168,8 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       if (!nearestCandidate) throw new Error(`Nearest-level baseline is missing ${metric.rank} for ${day.tradeDate}.`);
       const nearestOutcome = classifyCandidateOutcome(nearestCandidate, snap.nextFut);
       recordRankOutcome(metric.nearest, nearestOutcome);
-      // Missing S2/R2 is intentional when the live secondary-quality gate rejects it.
-      if (!selectedCandidate) continue;
+      // Missing S2/R2 is intentional when the live distance/quality gate rejects it.
+      if (!selectedCandidate) { metric.withheldSessions++; continue; }
       const selectedOutcome = classifyCandidateOutcome(selectedCandidate, snap.nextFut);
       recordRankOutcome(metric.selected, selectedOutcome);
       const selectedTouched = selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || selectedOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
