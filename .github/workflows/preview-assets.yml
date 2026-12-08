@@ -64,8 +64,18 @@ jobs:
           test "$ready" = "1"
           curl --fail --silent --show-error --max-time 45 "$PREVIEW_URL/healthz" -o /tmp/preview-health.json
           node -e 'const h=require("/tmp/preview-health.json");if(h.status!=="ok")process.exit(1);console.log("Render relay health:",h.status)'
-          curl --fail --silent --show-error --max-time 90 "$PREVIEW_URL/api/nse/contract-delta?date=2026-12-07" -o /tmp/contract-delta-real.csv
-          test -s /tmp/contract-delta-real.csv
+          delta_ready=0
+          for attempt in $(seq 1 24); do
+            delta_status="$(curl --silent --show-error --max-time 90 -o /tmp/contract-delta-real.csv -w '%{http_code}' "$PREVIEW_URL/api/nse/contract-delta?date=2026-12-07" || true)"
+            if [ "$delta_status" = "200" ] && [ -s /tmp/contract-delta-real.csv ]; then
+              delta_ready=1
+              break
+            fi
+            echo "Contract Delta endpoint attempt $attempt returned HTTP $delta_status; waiting for Render rolling deploy / NSE retry"
+            head -c 400 /tmp/contract-delta-real.csv || true
+            sleep 5
+          done
+          test "$delta_ready" = "1"
           npx esbuild src/lib/contractDelta.ts --bundle --platform=node --format=esm --outfile=/tmp/contract-delta-parser.mjs
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
