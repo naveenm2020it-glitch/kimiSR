@@ -258,7 +258,7 @@ def main():
             page.get_by_role("tab", name="NSE files").click()
             n_files = page.locator("ul li").count()
             assert n_files >= 1, "no downloaded files listed"
-            delta_row = page.locator("ul li").filter(has_text=re.compile(r"Contract_Delta_\\d+\\.csv"))
+            delta_row = page.locator("ul li").filter(has_text="Contract_Delta_")
             bhavcopy_row = page.locator("ul li").filter(has_text=re.compile(r"BhavCopy_NSE_FO_"))
             assert delta_row.count() >= 1, "automatically downloaded Contract Delta file is not listed"
             assert bhavcopy_row.count() >= 1, "automatically downloaded bhavcopy is not listed"
