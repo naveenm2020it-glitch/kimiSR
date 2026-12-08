@@ -260,7 +260,7 @@ async function main() {
   const nextWeeklyOptions = d2.day.contracts
     .filter((c) => c.symbol === 'NIFTY' && (c.type === 'CE' || c.type === 'PE'))
     .map((c) => ({ ...c, expiry: '2026-12-08' }));
-  const sameDayExpiryFuture = { ...futRow, expiry: '2026-12-01', open: 30000, high: 30100, low: 29900, close: 30050, prevClose: 30000, volume: 999999999 };
+  const sameDayExpiryFuture = { ...futRow, expiry: '2026-12-01', open: 30000, high: 30300, low: 29900, close: 30050, prevClose: 30000, volume: 999999999 };
   const expiryDayData = {
     ...d2.day,
     tradeDate: '2026-12-01',
@@ -274,7 +274,7 @@ async function main() {
   if (!expiryDaySnapshot || expiryDaySnapshot.expiry !== '2026-12-08' || expiryDaySnapshot.daysToExpiry !== 7) {
     throw new Error('expiry-day analysis did not roll to the next unexpired option series');
   }
-  if (Math.abs(expiryDaySnapshot.fut.close - snap.close) > 0.01) {
+  if (Math.abs(expiryDaySnapshot.fut.close - snap.close) > 0.01 || expiryDaySnapshot.fut.high >= 26200) {
     throw new Error('expiry-day analysis used the same-day expiring futures contract instead of the next unexpired future');
   }
   if (buildSnapshot(expiryDayData, d2.day, null, 'NIFTY', '2026-12-01') !== null) {
