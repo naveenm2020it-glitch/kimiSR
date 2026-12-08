@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, nseArchiveUrl, nseContractDeltaUrl, contractDeltaFileName } from '../server/nse-relay.mjs';
 
 const zip = new Uint8Array(1024);
@@ -56,11 +59,15 @@ await assert.rejects(
 const invalidFetch = async () => new Response('<html>blocked</html>', { status: 200 });
 await assert.rejects(() => fetchNseArchive('2026-12-03', invalidFetch), /non-ZIP/);
 
+const staticRoot = await mkdtemp(join(tmpdir(), 'kimi-sr-preview-'));
+await writeFile(join(staticRoot, 'index.html'), '<!doctype html><title>KimiSR preview</title>');
+await writeFile(join(staticRoot, 'app.js'), 'window.kimiSRPreview = true;');
 const server = createNseRelayServer({
   fetchImpl: async (url) => String(url).includes('Contract_Delta_')
     ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
     : new Response(zip, { status: 200 }),
   allowedOrigins: ['https://kimi-sr-analyst.onrender.com'],
+  staticRoot,
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const address = server.address();
@@ -69,6 +76,18 @@ try {
   const health = await fetch(base + '/healthz');
   assert.equal(health.status, 200);
   assert.equal((await health.json()).status, 'ok');
+
+  const appShell = await fetch(base + '/');
+  assert.equal(appShell.status, 200);
+  assert.match(await appShell.text(), /KimiSR preview/);
+
+  const appAsset = await fetch(base + '/app.js');
+  assert.equal(appAsset.status, 200);
+  assert.match(await appAsset.text(), /kimiSRPreview/);
+
+  const appRoute = await fetch(base + '/reports');
+  assert.equal(appRoute.status, 200);
+  assert.match(await appRoute.text(), /KimiSR preview/);
 
   const badDate = await fetch(base + '/api/nse/bhavcopy?date=2026-02-31', {
     headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },
@@ -102,6 +121,7 @@ try {
   assert.equal(badDeltaDate.status, 400);
 } finally {
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  await rm(staticRoot, { recursive: true, force: true });
 }
 
 console.log('NSE relay tests passed');
