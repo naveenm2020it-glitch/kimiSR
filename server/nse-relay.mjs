@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 
 const ARCHIVE_HOSTS = ['https://archives.nseindia.com', 'https://nsearchives.nseindia.com'];
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+const MAX_DELTA_CSV_BYTES = 16 * 1024 * 1024;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_ORIGINS = [
   'https://kimi-sr-analyst.onrender.com',
@@ -24,6 +25,82 @@ function parseDate(date) {
 export function nseArchiveUrl(date, host = ARCHIVE_HOSTS[0]) {
   const ymd = parseDate(date).replaceAll('-', '');
   return host + '/content/fo/BhavCopy_NSE_FO_0_0_0_' + ymd + '_F_0000.csv.zip';
+}
+
+export function nseContractDeltaUrl(date, host = ARCHIVE_HOSTS[0]) {
+  const ddmmyyyy = parseDate(date).slice(8, 10) + parseDate(date).slice(5, 7) + parseDate(date).slice(0, 4);
+  return host + '/content/fo/Contract_Delta_' + ddmmyyyy + '.csv';
+}
+
+export function contractDeltaFileName(date) {
+  const iso = parseDate(date);
+  return 'Contract_Delta_' + iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(0, 4) + '.csv';
+}
+
+function contractDeltaCsvIsValid(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 100 || bytes.byteLength > MAX_DELTA_CSV_BYTES) return false;
+  const sample = new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.byteLength, 4096))).replace(/^\\uFEFF/, '');
+  if (/^\\s*</.test(sample)) return false;
+  const header = sample.split(/\\r?\\n/, 1)[0].toLowerCase().replace(/[^a-z0-9,;|]/g, '');
+  const has = (...names) => names.some((name) => header.includes(name));
+  return has('date') && has('symbol') && has('expiryday', 'expirydate') &&
+    has('strikeprice') && has('optiontype') && has('deltafactor');
+}
+
+export async function fetchNseContractDelta(date, fetchImpl = fetch) {
+  parseDate(date);
+  const failures = [];
+  for (const host of ARCHIVE_HOSTS) {
+    const url = nseContractDeltaUrl(date, host);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 18000);
+      try {
+        const response = await fetchImpl(url, {
+          method: 'GET',
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+            'Accept': 'text/csv, text/plain, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': 'https://www.nseindia.com/',
+            'Origin': 'https://www.nseindia.com',
+          },
+        });
+        if (!response.ok) {
+          const detail = host + ' returned HTTP ' + response.status + ' (attempt ' + attempt + '/2)';
+          failures.push(detail);
+          relayLog('nse_delta_upstream_failure', { date, host, attempt, status: response.status });
+          if (response.status === 404 || response.status === 403 || response.status === 410 || attempt === 2 ||
+            !(response.status === 408 || response.status === 429 || response.status >= 500)) break;
+          await wait(retryDelay(response, attempt));
+          continue;
+        }
+        const buffer = await response.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        if (!contractDeltaCsvIsValid(bytes)) {
+          failures.push(host + ' returned an invalid Contract Delta CSV response');
+          relayLog('nse_delta_upstream_failure', { date, host, attempt, error: 'invalid Contract Delta CSV', responseBytes: bytes.byteLength });
+          break;
+        }
+        relayLog('nse_delta_upstream_success', { date, host, attempt, csvBytes: bytes.byteLength });
+        return { bytes, source: host, url, fetchedAt: Date.now() };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        failures.push(host + ' ' + message + ' (attempt ' + attempt + '/2)');
+        relayLog('nse_delta_upstream_failure', { date, host, attempt, error: message });
+        if (attempt < 2) await wait(Math.min(4000, attempt * 1500));
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  }
+  const error = new Error(failures.join('; ') || 'No NSE Contract Delta archive host responded.');
+  error.code = 'NSE_DELTA_UNAVAILABLE';
+  error.details = failures;
+  throw error;
 }
 
 function zipIsValid(bytes) {
@@ -143,6 +220,39 @@ export function createNseRelayServer(options = {}) {
       response.end(JSON.stringify({ status: 'ok', service: 'nse-archive-relay' }));
       return;
     }
+    if (request.method === 'GET' && pathname === '/api/nse/contract-delta') {
+      let date;
+      try {
+        date = parseDate(new URL(request.url || '/', 'http://localhost').searchParams.get('date'));
+      } catch (error) {
+        response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        response.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error), code: 'INVALID_DATE' }));
+        return;
+      }
+      try {
+        const report = await fetchNseContractDelta(date, fetchImpl);
+        const filename = contractDeltaFileName(date);
+        response.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Length': String(report.bytes.byteLength),
+          'Content-Disposition': 'attachment; filename="' + filename + '"',
+          'Cache-Control': 'private, max-age=300',
+          'X-NSE-Source': report.source,
+        });
+        response.end(Buffer.from(report.bytes));
+      } catch (error) {
+        response.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        relayLog('nse_delta_request_failed', { date, code: error?.code || 'NSE_DELTA_UNAVAILABLE', details: Array.isArray(error?.details) ? error.details : [] });
+        response.end(JSON.stringify({
+          error: error instanceof Error ? error.message : String(error),
+          code: error?.code || 'NSE_DELTA_UNAVAILABLE',
+          date,
+          details: Array.isArray(error?.details) ? error.details : [],
+        }));
+      }
+      return;
+    }
+
     if (request.method !== 'GET' || pathname !== '/api/nse/bhavcopy') {
       response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
       response.end(JSON.stringify({ error: 'Route not found.' }));
