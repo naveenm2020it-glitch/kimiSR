@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { extname, join, resolve } from 'node:path';
 
 const ARCHIVE_HOSTS = ['https://archives.nseindia.com', 'https://nsearchives.nseindia.com'];
+function isOfficialNseHost(hostname) {
+  return hostname === 'nseindia.com' || hostname.endsWith('.nseindia.com') ||
+    hostname === 'nseindia.in' || hostname.endsWith('.nseindia.in');
+}
+
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 const MAX_DELTA_CSV_BYTES = 16 * 1024 * 1024;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
