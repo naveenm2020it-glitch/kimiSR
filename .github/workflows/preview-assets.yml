@@ -31,15 +31,27 @@ jobs:
       - name: Build the production frontend bundle
         run: npm run build
 
+      - name: Commit prebuilt assets for the free Render relay service
+        run: |
+          rm -rf preview-dist
+          mkdir -p preview-dist
+          cp -R dist/. preview-dist/
+          git add -f preview-dist
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "build: refresh isolated preview assets [skip ci]"
+            git push origin HEAD:fix/r1-r2-contract-delta-auto-20261208
+          fi
 
-      - name: Verify the deployed preview and parse an actual NSE Contract Delta report
+      - name: Verify deployed preview and parse an actual NSE Contract Delta report
         env:
           PREVIEW_URL: https://kimi-sr-contract-delta-relay-20261208.onrender.com
         run: |
           set -euo pipefail
-          expected_bundle="$(grep -oE 'assets/index-[^"]+\\.js' preview-dist/index.html | head -1)"
+          expected_bundle="$(grep -oE 'assets/index-[^"]+[.]js' dist/index.html | head -1)"
           ready=0
-          for attempt in $(seq 1 24); do
+          for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --max-time 12 "$PREVIEW_URL/" -o /tmp/preview-index.html 2>/dev/null &&
               grep -Fq "$expected_bundle" /tmp/preview-index.html; then
               ready=1
@@ -63,16 +75,3 @@ jobs:
           if (!calls || !puts) throw new Error('Actual NSE Contract Delta file has no NIFTY CE/PE coverage');
           console.log(JSON.stringify({ date: parsed.tradeDate, niftyRows: nifty.length, ceRows: calls, peRows: puts }));
           NODE
-
-      - name: Commit prebuilt assets for the free Render relay service
-        run: |
-          rm -rf preview-dist
-          mkdir -p preview-dist
-          cp -R dist/. preview-dist/
-          git add -f preview-dist
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "build: refresh isolated preview assets [skip ci]"
-            git push origin HEAD:fix/r1-r2-contract-delta-auto-20261208
-          fi
