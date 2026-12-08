@@ -70,18 +70,26 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
   const requestedDate = parseDate(date);
   const expectedName = contractDeltaFileName(requestedDate);
   const metadataUrl = nseDailyReportsUrl('FO');
-  const metadataResponse = await fetchImpl(metadataUrl, {
-    method: 'GET',
-    redirect: 'follow',
-    cache: 'no-store',
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
-      'Accept': 'application/json, text/plain, */*',
-      'Accept-Language': 'en-US,en;q=0.9',
-      'Referer': 'https://www.nseindia.com/all-reports-derivatives',
-      'Origin': 'https://www.nseindia.com',
-    },
-  });
+  const metadataController = new AbortController();
+  const metadataTimeout = setTimeout(() => metadataController.abort(), 20000);
+  let metadataResponse;
+  try {
+    metadataResponse = await fetchImpl(metadataUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: metadataController.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer': 'https://www.nseindia.com/all-reports-derivatives',
+        'Origin': 'https://www.nseindia.com',
+      },
+    });
+  } finally {
+    clearTimeout(metadataTimeout);
+  }
   if (!metadataResponse.ok) {
     const error = new Error('NSE Daily Reports metadata returned HTTP ' + metadataResponse.status + '.');
     error.code = 'NSE_DELTA_METADATA_UNAVAILABLE';
@@ -170,6 +178,13 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
           'Origin': 'https://www.nseindia.com',
         },
       });
+      if (response.url) {
+        const finalUrl = new URL(response.url);
+        if (finalUrl.protocol !== 'https:' || !isOfficialNseHost(finalUrl.hostname)) {
+          failures.push('NSE file redirected outside the official NSE domain allow-list');
+          break;
+        }
+      }
       if (!response.ok) {
         failures.push(url.hostname + ' returned HTTP ' + response.status + ' (attempt ' + attempt + '/2)');
         relayLog('nse_delta_file_failure', { date: requestedDate, host: url.hostname, attempt, status: response.status });
