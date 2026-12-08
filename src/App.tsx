@@ -87,12 +87,13 @@ export default function App() {
     setStatusError(null);
     setOutcome(null);
     try {
-      const res = await fetchDay(requestedDate);
+      const res = await fetchDay(requestedDate, true);
       if (request !== loadRequestRef.current) return;
       setLoadedDay(res.day);
       setDataInfo(
         `NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
-        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`) + ` · ${res.day.ignoredNonDerivativeRows ?? 0} unrelated rows ignored`,
+        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`) + ` · ${res.day.ignoredNonDerivativeRows ?? 0} unrelated rows ignored` +
+        (res.deltaStatus ? ` · ${res.deltaStatus}` : ''),
       );
       setOutcome(null);
     } catch (e) {
