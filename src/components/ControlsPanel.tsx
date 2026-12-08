@@ -125,7 +125,7 @@ export function ControlsPanel(p: Props) {
         <CardContent className="space-y-3">
           <label className="block space-y-1.5">
             <span className="text-xs text-muted-foreground">
-              Nearest applicable expiry is loaded automatically — change it if you want another series.
+              The default is the nearest expiry strictly after your signal date, so the selected options remain active in the next session.
             </span>
             <select
               className={selectCls}
