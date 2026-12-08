@@ -53,6 +53,18 @@ export function foBhavcopyUrls(dateISO: string): string[] {
   return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
 }
 
+export function contractDeltaUrls(dateISO: string): string[] {
+  const d = new Date(dateISO + 'T00:00:00Z');
+  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== dateISO) throw new RangeError(`Invalid report date: ${dateISO}`);
+  const ddmmyyyy = dateISO.slice(8, 10) + dateISO.slice(5, 7) + dateISO.slice(0, 4);
+  const path = `/content/fo/Contract_Delta_${ddmmyyyy}.csv`;
+  return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
+}
+
+export function contractDeltaFileName(dateISO: string): string {
+  return `Contract_Delta_${dateISO.slice(8, 10)}${dateISO.slice(5, 7)}${dateISO.slice(0, 4)}.csv`;
+}
+
 export function reportFileName(dateISO: string, isZip = true): string {
   return `BhavCopy_NSE_FO_0_0_0_${dateISO.replaceAll('-', '')}_F_0000${isZip ? '.csv.zip' : '.CSV'}`;
 }
@@ -161,6 +173,56 @@ export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: 
       viaZip: false,
       error: 'NSE relay: ' + relayError + '. Official archive host fallbacks: ' + failures.join(' | '),
     };
+  }
+}
+
+export interface FetchTextOutcome {
+  ok: boolean;
+  text: string | null;
+  usedProxy: string;
+  error?: string;
+}
+
+/** Fetch and validate the official NSE Clearing EOD Contract Delta report. */
+export async function fetchOfficialContractDelta(
+  dateISO: string,
+  validate: (text: string) => void,
+): Promise<FetchTextOutcome> {
+  let relayError = 'relay did not respond';
+  try {
+    const relayUrl = NSE_RELAY_BASE + '/api/nse/contract-delta?date=' + encodeURIComponent(dateISO);
+    const { response, bytes } = await fetchResourceWithTimeout(relayUrl, RELAY_TIMEOUT_MS);
+    if (!response.ok) {
+      let detail = '';
+      try { detail = new TextDecoder().decode(bytes).slice(0, 300); } catch { /* diagnostics only */ }
+      throw new Error('HTTP ' + response.status + (detail ? ': ' + detail : ''));
+    }
+    const text = new TextDecoder('utf-8').decode(bytes);
+    if (text.length < 100 || /^\\s*</.test(text)) throw new Error('relay returned an empty or non-CSV response');
+    validate(text);
+    return { ok: true, text, usedProxy: 'NSE archive relay' };
+  } catch (error) {
+    relayError = error instanceof Error ? error.message : String(error);
+  }
+
+  const targets = contractDeltaUrls(dateISO).flatMap((officialUrl) =>
+    PROXY_BUILDERS.map((build) => ({ url: build(officialUrl), via: new URL(build(officialUrl)).host, official: new URL(officialUrl).host })),
+  );
+  const attempts = targets.map(async (target) => {
+    const { response, bytes } = await fetchResourceWithTimeout(target.url, PROXY_TIMEOUT_MS);
+    if (!response.ok) throw new Error(target.official + '/' + target.via + ': HTTP ' + response.status);
+    const text = new TextDecoder('utf-8').decode(bytes);
+    if (text.length < 100 || /^\\s*</.test(text)) throw new Error(target.official + '/' + target.via + ': invalid CSV response');
+    validate(text);
+    return { ok: true, text, usedProxy: target.via } satisfies FetchTextOutcome;
+  });
+  try {
+    return await Promise.any(attempts);
+  } catch (error) {
+    const failures = error instanceof AggregateError
+      ? error.errors.map((item) => item instanceof Error ? item.message : String(item))
+      : [error instanceof Error ? error.message : String(error)];
+    return { ok: false, text: null, usedProxy: '-', error: 'NSE relay: ' + relayError + '. Official archive fallbacks: ' + failures.join('; ') };
   }
 }
 
