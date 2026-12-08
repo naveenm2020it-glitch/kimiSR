@@ -3,7 +3,7 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, generateNearestOiCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
+import { buildEodReactionEvidence, buildSnapshot, generateNearestOiCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -156,14 +156,20 @@ export async function analyze(
   // The former weighted score remains visible below as a diagnostic, not a selector.
   const cands = generateNearestOiCandidates(snap);
   const selection = selectPublishedLevels(snap, cands);
-  const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
-    ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
-  }));
-  const selected = selection.nearest.map((candidate) => ({
-    ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
-  }));
+  const withEodEvidence = (candidate: ScoredLevel): ScoredLevel => {
+    const eodEvidence = buildEodReactionEvidence(candidate, snap);
+    return {
+      ...candidate,
+      eodEvidence,
+      reasons: [
+        ...reasonFor(candidate, candidate.score),
+        `EOD positioning proxy: ${eodEvidence.positioningSignal.toLowerCase().replaceAll('_', ' ')}`,
+        `Market context: ${eodEvidence.marketContext.toLowerCase().replaceAll('_', ' ')}`,
+      ],
+    };
+  };
+  const scored: ScoredLevel[] = selection.scored.map(withEodEvidence);
+  const selected = selection.nearest.map(withEodEvidence);
   console.debug('[S/R nearest-OI diagnostics]', {
     date: tradeDateISO, symbol, expiry: snap.expiry, close: snap.close,
     eligibleSupport: cands.filter((candidate) => candidate.side === 'S').length,
@@ -185,9 +191,9 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: 'Nearest same-side OI-positive selector (ML disabled; legacy score is diagnostic only)',
+    modelName: 'Nearest same-side OI-positive selector with EOD defence/unwind diagnostics (no calibrated probabilities)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. S1/S2 are the nearest distinct selected-expiry PE OI-positive strikes below the close; R1/R2 are the nearest distinct selected-expiry CE OI-positive strikes above the close. Candidates are restricted to 2% of the reference close and use observed strike-grid spacing. The former four-factor score is visible only as a diagnostic; it does not select or rank levels. Aggregate OI does not identify sellers or position initiators. Futures OHLC is range context only. The next-session open is unknown from EOD bhavcopy; an open beyond a level is a gap-through, not a hold. Diagnostic scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable; futures range context is incomplete.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at unexpired ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. S1/S2 are the nearest distinct selected-expiry PE OI-positive strikes below the close; R1/R2 are the nearest distinct selected-expiry CE OI-positive strikes above the close. The selected option expiry must be strictly after the signal date so it remains listed for the target session. Each level is shown as a one-strike-wide reaction zone centred on its strike. EOD OI-change plus option-premium-change signs are shown as possible writer-build/unwind or option-demand proxies; they cannot prove seller identity, forced exits or panic. The last completed session's index move is only directional context. Futures OHLC is range context only. The next-session open is unknown from EOD bhavcopy; an open beyond a level is a gap-through, not a hold. All scores and positioning tags are diagnostics, not calibrated probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable; futures range context is incomplete.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -252,6 +258,13 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   for (const s of report.levels.slice().sort((a, b) => b.level - a.level)) {
     lines.push(`  ${s.side}${s.rank} @ ${s.level.toFixed(2)}:`);
     for (const r of s.reasons) lines.push(`     - ${r}`);
+    if (s.eodEvidence) {
+      const e = s.eodEvidence;
+      const pct = (v: number | null) => v === null ? 'unavailable' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+      lines.push(`     - Reaction zone: ${e.zoneLow.toFixed(2)} to ${e.zoneHigh.toFixed(2)} (${e.strikeStep.toFixed(2)}-point strike grid)`);
+      lines.push(`     - Same-side OI change: ${pct(e.oiChangePct)}; option premium change: ${pct(e.premiumChangePct)}`);
+      lines.push(`     - Positioning pattern proxy: ${e.positioningSignal}; break-pressure context: ${e.breakPressure}; one-day market context: ${e.marketContext}`);
+    }
   }
   lines.push(
     '',
@@ -280,7 +293,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     '',
   );
   const csvRows = [
-    'level,side,rank,oi_share_of_side_max_pct_diagnostic,oi_concentration_pct_scored,positive_oi_addition_pct_scored,option_volume_pct_scored,proximity_pct_scored,ranking_score_0_100,picked,source',
+    'level,side,rank,zone_low,zone_high,oi_change_pct,premium_change_pct,positioning_signal_proxy,market_context,break_pressure,oi_share_of_side_max_pct_diagnostic,oi_concentration_pct_scored,positive_oi_addition_pct_scored,option_volume_pct_scored,proximity_pct_scored,ranking_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
@@ -288,7 +301,9 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
         const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
         const b = c.scoreBreakdown;
         const pct = (value?: number) => value === undefined ? '' : (value * 100).toFixed(1);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        const e = c.eodEvidence;
+        const eodPct = (value: number | null | undefined) => value === null || value === undefined ? '' : value.toFixed(2);
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${eodPct(e?.zoneLow)},${eodPct(e?.zoneHigh)},${eodPct(e?.oiChangePct)},${eodPct(e?.premiumChangePct)},${e?.positioningSignal ?? ''},${e?.marketContext ?? ''},${e?.breakPressure ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };
