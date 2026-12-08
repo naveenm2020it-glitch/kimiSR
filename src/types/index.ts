@@ -94,7 +94,7 @@ export type EodPositioningSignal =
   | 'POSSIBLE_POSITION_REDUCTION'
   | 'MIXED_OR_UNAVAILABLE';
 
-export type EodMarketContext = 'FAVOURS_DEFENCE' | 'PRESSURES_LEVEL' | 'NEUTRAL' | 'UNAVAILABLE';
+export type EodMarketContext = 'APPROACHING_ZONE' | 'MOVING_AWAY_FROM_ZONE' | 'FLAT' | 'UNAVAILABLE';
 export type EodBreakPressure = 'ELEVATED' | 'MIXED' | 'LOWER' | 'UNAVAILABLE';
 
 /** End-of-day positioning signs are proxies only; they are not proof of sellers or panic. */
