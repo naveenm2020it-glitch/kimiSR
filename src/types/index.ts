@@ -37,6 +37,8 @@ export interface StrikeData {
   peVol: number;
   ceClose: number | null;
   peClose: number | null;
+  cePrevClose?: number | null;
+  pePrevClose?: number | null;
 }
 
 export interface FutData {
@@ -85,11 +87,35 @@ export interface ScoreBreakdown {
   finalScore: number;
 }
 
+export type EodPositioningSignal =
+  | 'POSSIBLE_WRITER_BUILD'
+  | 'POSSIBLE_WRITER_UNWIND'
+  | 'POSSIBLE_OPTION_BUYING'
+  | 'POSSIBLE_POSITION_REDUCTION'
+  | 'MIXED_OR_UNAVAILABLE';
+
+export type EodMarketContext = 'FAVOURS_DEFENCE' | 'PRESSURES_LEVEL' | 'NEUTRAL' | 'UNAVAILABLE';
+export type EodBreakPressure = 'ELEVATED' | 'MIXED' | 'LOWER' | 'UNAVAILABLE';
+
+/** End-of-day positioning signs are proxies only; they are not proof of sellers or panic. */
+export interface EodReactionEvidence {
+  zoneLow: number;
+  zoneHigh: number;
+  strikeStep: number;
+  oiChangePct: number | null;
+  premiumChangePct: number | null;
+  positioningSignal: EodPositioningSignal;
+  marketMovePct: number | null;
+  marketContext: EodMarketContext;
+  breakPressure: EodBreakPressure;
+}
+
 export interface ScoredLevel extends Candidate {
   score: number; // relative model/heuristic ranking score (not a calibrated probability)
   rank: number;
   reasons: string[];
   scoreBreakdown?: ScoreBreakdown;
+  eodEvidence?: EodReactionEvidence;
 }
 
 export interface LevelReport {
