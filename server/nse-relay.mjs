@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, join, resolve } from 'node:path';
@@ -367,12 +367,24 @@ export function createNseRelayServer(options = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 10000);
   const dist = resolve(process.cwd(), 'dist');
-  if (!existsSync(join(dist, 'index.html'))) {
-    process.stdout.write('Building KimiSR preview assets before starting the combined app and relay service\\n');
-    execFileSync('npm', ['run', 'build'], { stdio: 'inherit' });
-  }
+  const indexPath = join(dist, 'index.html');
   const server = createNseRelayServer({ staticRoot: dist });
   server.listen(port, '0.0.0.0', () => {
-    process.stdout.write('KimiSR app and NSE archive relay listening on port ' + port + '\\n');
+    process.stdout.write('KimiSR app/relay service listening on port ' + port + '\\n');
   });
+
+  if (!existsSync(indexPath)) {
+    process.stdout.write('Building KimiSR preview assets in the background\\n');
+    const build = spawn('npm', ['run', 'build'], { stdio: 'inherit', env: process.env });
+    build.on('error', (error) => {
+      process.stderr.write('KimiSR preview build could not start: ' + error.message + '\\n');
+    });
+    build.on('close', (code) => {
+      if (code === 0 && existsSync(indexPath)) {
+        process.stdout.write('KimiSR preview assets are ready\\n');
+      } else {
+        process.stderr.write('KimiSR preview build failed with exit code ' + code + '; NSE relay remains available\\n');
+      }
+    });
+  }
 }
