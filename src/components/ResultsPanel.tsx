@@ -15,12 +15,32 @@ interface Props {
 function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; big: boolean }) {
   const isS = level.side === 'S';
   const away = Math.abs(level.level - close);
+  const e = level.eodEvidence;
+  const positioningLabel: Record<string, string> = {
+    POSSIBLE_WRITER_BUILD: 'Possible writer-build pattern',
+    POSSIBLE_WRITER_UNWIND: 'Possible writer-unwind / short-cover pattern',
+    POSSIBLE_OPTION_BUYING: 'Possible option-demand pattern',
+    POSSIBLE_POSITION_REDUCTION: 'Position reduction; direction unclear',
+    MIXED_OR_UNAVAILABLE: 'Mixed / unavailable',
+  };
+  const marketLabel: Record<string, string> = {
+    FAVOURS_DEFENCE: 'Last-day move favours defence',
+    PRESSURES_LEVEL: 'Last-day move pressures this level',
+    NEUTRAL: 'Last-day move broadly neutral',
+    UNAVAILABLE: 'Market context unavailable',
+  };
+  const pressureLabel: Record<string, string> = {
+    ELEVATED: 'Elevated break-pressure proxy',
+    MIXED: 'Mixed break-pressure evidence',
+    LOWER: 'Lower break-pressure proxy',
+    UNAVAILABLE: 'Break pressure unavailable',
+  };
+  const pct = (v: number | null | undefined) => v === null || v === undefined
+    ? 'n/a' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
   return (
-    <div
-      className={`rounded-md border p-3 space-y-1 ${
-        isS ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : 'border-red-500/30 bg-red-500/[0.06]'
-      }`}
-    >
+    <div className={`rounded-md border p-3 space-y-2 ${
+      isS ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : 'border-red-500/30 bg-red-500/[0.06]'
+    }`}>
       <div className="flex items-center justify-between">
         <span className={`text-[11px] font-semibold tracking-widest uppercase flex items-center gap-1 ${isS ? 'text-emerald-500' : 'text-red-400'}`}>
           {isS ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />}
@@ -29,15 +49,30 @@ function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; b
         <span className="text-[10px] text-muted-foreground tnum">{away.toFixed(1)} pts away</span>
       </div>
       <div className={`tnum font-semibold ${big ? 'text-2xl' : 'text-xl'}`}>{fmtNum(level.level)}</div>
-      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-        <div
-          className={`h-full rounded-full ${isS ? 'bg-emerald-500' : 'bg-red-500'}`}
-          style={{ width: `${Math.round(level.score * 100)}%` }}
-        />
-      </div>
-      <div className="text-[10px] text-muted-foreground">
-        Diagnostic evidence score <span className="tnum text-foreground">{(level.score * 100).toFixed(0)}/100</span> (not used for selection) · {level.source}
-      </div>
+      {e && (
+        <div className="rounded border border-border/70 bg-background/50 p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Reaction zone</span>
+            <span className="tnum text-xs font-semibold">{fmtNum(e.zoneLow)} – {fmtNum(e.zoneHigh)}</span>
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            {positioningLabel[e.positioningSignal]}
+          </div>
+          <div className="grid grid-cols-2 gap-2 text-[10px]">
+            <div>
+              <span className="text-muted-foreground">Same-side OI change</span>
+              <div className="tnum font-medium">{pct(e.oiChangePct)}</div>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Option premium change</span>
+              <div className="tnum font-medium">{pct(e.premiumChangePct)}</div>
+            </div>
+          </div>
+          <div className="text-[10px] text-muted-foreground">{marketLabel[e.marketContext]}</div>
+          <div className="text-[10px] font-medium">{pressureLabel[e.breakPressure]}</div>
+        </div>
+      )}
+      <div className="text-[10px] text-muted-foreground">{level.source}</div>
     </div>
   );
 }
@@ -114,8 +149,8 @@ function ReportView({ report }: { report: LevelReport }) {
         {s2 ? <LevelCard level={s2} close={report.close} big={false} /> : <MissingSecondaryCard rank="S2" side="Support" />}
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed">{report.snapshotNote}</p>
-      <p className="text-xs text-muted-foreground leading-relaxed">S1/S2 are the nearest distinct selected-expiry PE OI-positive strikes below the reference close. R1/R2 are the nearest distinct selected-expiry CE OI-positive strikes above it. The four-factor score shown on each card is diagnostic only; it does not select the level. Aggregate OI does not prove that a participant sold or wrote an option.</p>
-      <p className="text-xs text-amber-600 leading-relaxed">Opening-gap rule: if the next session opens below a support level or above a resistance level, treat that level as gap-through/invalidated. The EOD report cannot know tomorrow's opening price in advance.</p>
+      <p className="text-xs text-muted-foreground leading-relaxed">S1/S2 are the nearest distinct unexpired selected-expiry PE OI-positive strikes below the reference close. R1/R2 are the nearest distinct unexpired selected-expiry CE OI-positive strikes above it. The shaded price band is a one-strike-wide zone around each level. OI-change and option-premium combinations are possible writer-build/unwind proxies only; they do not prove who traded, forced exits or seller panic.</p>
+      <p className="text-xs text-amber-600 leading-relaxed">This is a next-session EOD assessment, not an intraday confirmation. An opening gap beyond the zone can invalidate the level before any reaction. Break-pressure tags are uncalibrated risk proxies, not reversal probabilities or trade instructions.</p>
       <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
         {levels.slice().sort((a, b) => b.level - a.level).map((l) => (
           <span key={`${l.side}${l.rank}`} className="rounded border border-border px-2 py-1">
