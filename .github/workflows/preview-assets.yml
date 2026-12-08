@@ -62,13 +62,13 @@ jobs:
           test "$ready" = "1"
           curl --fail --silent --show-error --max-time 45 "$PREVIEW_URL/healthz" -o /tmp/preview-health.json
           node -e 'const h=require("/tmp/preview-health.json");if(h.status!=="ok")process.exit(1);console.log("Render relay health:",h.status)'
-          curl --fail --silent --show-error --max-time 90 "$PREVIEW_URL/api/nse/contract-delta?date=2026-12-03" -o /tmp/contract-delta-real.csv
+          curl --fail --silent --show-error --max-time 90 "$PREVIEW_URL/api/nse/contract-delta?date=2026-12-07" -o /tmp/contract-delta-real.csv
           test -s /tmp/contract-delta-real.csv
           npx esbuild src/lib/contractDelta.ts --bundle --platform=node --format=esm --outfile=/tmp/contract-delta-parser.mjs
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import { parseContractDelta } from '/tmp/contract-delta-parser.mjs';
-          const parsed = parseContractDelta(fs.readFileSync('/tmp/contract-delta-real.csv', 'utf8'), 'Contract_Delta_03122026.csv', '2026-12-03');
+          const parsed = parseContractDelta(fs.readFileSync('/tmp/contract-delta-real.csv', 'utf8'), 'Contract_Delta_07122026.csv', '2026-12-07');
           const nifty = parsed.rows.filter((row) => row.symbol === 'NIFTY');
           const calls = nifty.filter((row) => row.optionType === 'CE').length;
           const puts = nifty.filter((row) => row.optionType === 'PE').length;
