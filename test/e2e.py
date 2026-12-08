@@ -91,7 +91,7 @@ def synth_contract_delta_csv(ymd: str) -> str:
     for strike in range(base - 500, base + 501, 50):
         factor = max(0.02, min(0.98, 0.98 - abs(strike - base) / 1100))
         rows.append(f"{trade_text},NIFTY,{expiry_text},{strike},CE,{factor:.4f}")
-    return "\\n".join(rows)
+    return "\n".join(rows)
 
 
 def main():
@@ -115,7 +115,7 @@ def main():
                 url = route.request.url
                 if "kimi-sr-nse-relay.onrender.com/api/nse/contract-delta" in url:
                     delta_requests.append(url)
-                    m = re.search(r"[?&]date=(\\d{4}-\\d{2}-\\d{2})", url)
+                    m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
                     if not m:
                         return route.fulfill(status=400, body="invalid date")
                     ymd = m.group(1).replace("-", "")
@@ -204,7 +204,7 @@ def main():
             cards = page.locator("text=pts away")
             assert cards.count() == 4, f"expected 4 level cards, got {cards.count()}"
             page.screenshot(path="/tmp/e2e_results.png", full_page=False)
-            assert "NSE Clearing EOD Contract Delta loaded" in page.locator("body").inner_text(), "the analysis did not report successful automatic Delta loading"
+            assert "NSE EOD Contract Delta downloaded and stored locally" in page.locator("body").inner_text(), "the analysis did not report successful automatic Delta loading"
             print("4 level cards rendered; NSE Contract Delta was automatically downloaded for R1/R2 scoring")
 
             # Changing the source date must clear the previous report instead of showing stale levels.
