@@ -6,7 +6,9 @@ const zip = new Uint8Array(1024);
 zip.set([0x50, 0x4b, 0x03, 0x04]);
 
 assert.match(nseArchiveUrl('2026-12-03'), /20261203_F_0000\.csv\.zip$/);
-assert.throws(() => nseArchiveUrl('2026-02-31'), /valid calendar date/);\nassert.match(nseContractDeltaUrl('2026-12-03'), /Contract_Delta_03122026\\.csv$/);\nassert.equal(contractDeltaFileName('2026-12-03'), 'Contract_Delta_03122026.csv');
+assert.throws(() => nseArchiveUrl('2026-02-31'), /valid calendar date/);
+assert.match(nseContractDeltaUrl('2026-12-03'), /Contract_Delta_03122026\.csv$/);
+assert.equal(contractDeltaFileName('2026-12-03'), 'Contract_Delta_03122026.csv');
 
 const hostCalls = [];
 const fakeFetch = async (url) => {
@@ -36,7 +38,7 @@ const deltaCsv = [
   '03-12-2026,NIFTY,31-12-2026,26000,PE,-0.49',
   '03-12-2026,NIFTY,31-12-2026,26100,CE,0.43',
   '03-12-2026,NIFTY,31-12-2026,26100,PE,-0.57',
-].join('\\n');
+].join('\n');
 const deltaCalls = [];
 const deltaReport = await fetchNseContractDelta('2026-12-03', async (url) => {
   deltaCalls.push(String(url));
@@ -46,13 +48,18 @@ const deltaReport = await fetchNseContractDelta('2026-12-03', async (url) => {
 assert.equal(deltaReport.bytes.byteLength, Buffer.byteLength(deltaCsv));
 assert.equal(deltaReport.source, 'https://nsearchives.nseindia.com');
 assert.equal(deltaCalls.length, 2);
-await assert.rejects(() => fetchNseContractDelta('2026-12-03', async () => new Response('<html>blocked</html>', { status: 200 })), /invalid Contract Delta CSV/);
+await assert.rejects(
+  () => fetchNseContractDelta('2026-12-03', async () => new Response('<html>blocked</html>', { status: 200 })),
+  /invalid Contract Delta CSV/,
+);
 
 const invalidFetch = async () => new Response('<html>blocked</html>', { status: 200 });
 await assert.rejects(() => fetchNseArchive('2026-12-03', invalidFetch), /non-ZIP/);
 
 const server = createNseRelayServer({
-  fetchImpl: async (url) => String(url).includes('Contract_Delta_')\n    ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })\n    : new Response(zip, { status: 200 }),
+  fetchImpl: async (url) => String(url).includes('Contract_Delta_')
+    ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
+    : new Response(zip, { status: 200 }),
   allowedOrigins: ['https://kimi-sr-analyst.onrender.com'],
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -85,7 +92,7 @@ try {
     headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },
   });
   assert.equal(deltaDownloaded.status, 200);
-  assert.match(deltaDownloaded.headers.get('content-type'), /text\\/csv/);
+  assert.match(deltaDownloaded.headers.get('content-type'), /text\/csv/);
   assert.equal(deltaDownloaded.headers.get('content-disposition'), 'attachment; filename="Contract_Delta_03122026.csv"');
   assert.equal(await deltaDownloaded.text(), deltaCsv);
 
