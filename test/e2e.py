@@ -258,17 +258,17 @@ def main():
             page.get_by_role("tab", name="NSE files").click()
             n_files = page.locator("ul li").count()
             assert n_files >= 1, "no downloaded files listed"
-            delta_row = page.locator("li").filter(has_text="Contract_Delta_")
-            bhavcopy_row = page.locator("li").filter(has_text="BhavCopy")
+            delta_row = page.locator("ul li").filter(has_text=re.compile(r"Contract_Delta_\\d+\\.csv"))
+            bhavcopy_row = page.locator("ul li").filter(has_text=re.compile(r"BhavCopy_NSE_FO_"))
             assert delta_row.count() >= 1, "automatically downloaded Contract Delta file is not listed"
             assert bhavcopy_row.count() >= 1, "automatically downloaded bhavcopy is not listed"
             with page.expect_download() as dl:
-                bhavcopy_row.locator("button[title='Save to device']").click()
+                bhavcopy_row.first.locator("button[title='Save to device']").click()
             download = dl.value
             assert "BhavCopy" in download.suggested_filename, download.suggested_filename
             print("save-to-device OK:", download.suggested_filename)
             n_before = page.locator("ul li").count()
-            bhavcopy_row.locator("button[title='Delete']").click()
+            bhavcopy_row.first.locator("button[title='Delete']").click()
             page.wait_for_timeout(500)
             n_after = page.locator("ul li").count()
             assert n_after == n_before - 1, f"delete failed: {n_before} -> {n_after}"
