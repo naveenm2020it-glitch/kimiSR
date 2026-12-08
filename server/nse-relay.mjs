@@ -131,20 +131,31 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
     error.code = 'NSE_DELTA_METADATA_INVALID';
     throw error;
   }
-  let metadataBase;
+  // NSE's own daily-report downloader builds the URL by concatenating
+  // filePath + fileActlName. A leading slash in fileActlName must not replace
+  // the official metadata host as URL(base, relative) would do.
+  const metadataFileUrl = String(report.filePath).trim() + String(report.fileActlName).trim();
+  let url;
   try {
-    metadataBase = new URL(report.filePath, 'https://www.nseindia.com/');
+    url = new URL(metadataFileUrl);
   } catch {
-    const error = new Error('NSE metadata returned an invalid filePath.');
+    const error = new Error('NSE metadata returned an invalid file URL: ' + metadataFileUrl);
     error.code = 'NSE_DELTA_METADATA_INVALID';
-    error.details = [String(report.filePath)];
+    error.details = [metadataFileUrl];
     throw error;
   }
-  const isOfficialNseHost = (hostname) =>
-    hostname === 'nseindia.com' || hostname.endsWith('.nseindia.com') ||
-    hostname === 'nseindia.in' || hostname.endsWith('.nseindia.in');
-  const basePath = metadataBase.href.endsWith('/') ? metadataBase.href : metadataBase.href + '/';
-  const url = new URL(report.fileActlName, basePath);
+  if (!['http:', 'https:'].includes(url.protocol) ||
+      !['nsearchives.nseindia.com', 'archives.nseindia.com'].includes(url.hostname)) {
+    const error = new Error('NSE metadata returned a file URL outside the official archive allow-list.');
+    error.code = 'NSE_DELTA_UNTRUSTED_URL';
+    error.details = [
+      'filePath=' + String(report.filePath),
+      'fileActlName=' + String(report.fileActlName),
+      'resolved=' + url.href,
+    ];
+    throw error;
+  }
+  url.protocol = 'https:';
   relayLog('nse_delta_metadata_selected', {
     date: requestedDate,
     displayName: String(report.displayName || ''),
@@ -153,12 +164,6 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
     hostname: url.hostname,
     pathname: url.pathname,
   });
-  if (url.protocol !== 'https:' || !isOfficialNseHost(url.hostname)) {
-    const error = new Error('NSE metadata returned a file URL outside the official NSE domain allow-list.');
-    error.code = 'NSE_DELTA_UNTRUSTED_URL';
-    error.details = [url.origin + url.pathname];
-    throw error;
-  }
 
   const failures = [];
   for (let attempt = 1; attempt <= 2; attempt++) {
