@@ -556,7 +556,7 @@ export function buildEodReactionEvidence(candidate: Candidate, snap: MarketSnaps
   const previousOi = oi !== null && oiChange !== null ? oi - oiChange : null;
   const oiChangePct = previousOi !== null && previousOi > 0 && oiChange !== null
     ? (oiChange / previousOi) * 100 : null;
-  const premiumChangePct = premiumClose !== null && premiumPrevClose !== null &&
+  const premiumChangePct = premiumClose !== null && premiumPrevClose !== null && premiumPrevClose !== undefined &&
     Number.isFinite(premiumClose) && Number.isFinite(premiumPrevClose) &&
     premiumClose > 0 && premiumPrevClose > 0
     ? ((premiumClose - premiumPrevClose) / premiumPrevClose) * 100 : null;
