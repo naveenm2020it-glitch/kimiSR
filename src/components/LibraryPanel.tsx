@@ -54,8 +54,8 @@ export function LibraryPanel(p: Props) {
         </div>
         {p.files.length === 0 && (
           <p className="text-xs text-muted-foreground leading-relaxed pt-4 text-center">
-            No NSE reports stored yet. Downloaded bhavcopies appear here — save them to your
-            device or delete them at any time.
+            Automatically downloaded NSE bhavcopies and Contract Delta reports appear here —
+            save them to your device or delete them at any time.
           </p>
         )}
         <ul className="space-y-1.5 max-h-[520px] overflow-y-auto pr-1">
