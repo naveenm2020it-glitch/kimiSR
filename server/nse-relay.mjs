@@ -145,7 +145,7 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
     throw error;
   }
   if (!['http:', 'https:'].includes(url.protocol) ||
-      !['nsearchives.nseindia.com', 'archives.nseindia.com'].includes(url.hostname)) {
+      !['nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'archives.nseindia.com'].includes(url.hostname)) {
     const error = new Error('NSE metadata returned a file URL outside the official archive allow-list.');
     error.code = 'NSE_DELTA_UNTRUSTED_URL';
     error.details = [
