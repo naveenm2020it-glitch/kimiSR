@@ -24,6 +24,13 @@
 - Changing futures OHLC cannot change option-chain candidate levels.
 - Existing selector, backtest, fallback, and strike-grid tests remain in the quality suite.
 
+## Additional correctness audit — 8 December 2026
+
+- Excluded option and futures contracts expiring on the signal date from next-session analysis.
+- Rejected an explicit same-day option expiry override.
+- Added an expiry-day regression fixture proving the next listed weekly option expiry and next unexpired futures contract are selected.
+- This is a date-boundary correctness fix; it is not an accuracy uplift claim.
+
 ## Verification limits
 
 A passing CI run verifies compilation and tests, not predictive accuracy. EOD NSE data cannot predict or prevent an opening gap and cannot establish actual intraday rejection or option-writer identity. The range cap is a conservative engineering filter using a basis-adjusted futures range proxy, not official spot ATR or a calibrated probability.
