@@ -375,7 +375,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
   if (!existsSync(indexPath)) {
     process.stdout.write('Building KimiSR preview assets in the background\\n');
-    const build = spawn('npm', ['run', 'build'], { stdio: 'inherit', env: process.env });
+    const buildEnv = { ...process.env, NODE_OPTIONS: '--max-old-space-size=320' };
+    const build = spawn('npm', ['run', 'build'], { stdio: 'inherit', env: buildEnv });
     build.on('error', (error) => {
       process.stderr.write('KimiSR preview build could not start: ' + error.message + '\\n');
     });
