@@ -170,7 +170,7 @@ def main():
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
             assert expiry_sel.input_value() != "", "expiry not auto-selected"
-            assert expiry_sel.input_value() > source_date, "same-day expiry was selected for a next-session forecast"
+            assert expiry_sel.input_value() > date_input.input_value(), "same-day expiry was selected for a next-session forecast"
             print("next-session valid expiry auto-selected:", expiry_sel.input_value())
 
             # Step 3: generate levels
