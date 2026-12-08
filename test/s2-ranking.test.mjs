@@ -49,7 +49,7 @@ const eodEvidenceSnapshot = {
 };
 const supportBuild = buildEodReactionEvidence({ level: 9900, side: 'S', source: 'test' }, eodEvidenceSnapshot);
 if (supportBuild.positioningSignal !== 'POSSIBLE_WRITER_BUILD' ||
-    supportBuild.marketContext !== 'FAVOURS_DEFENCE' || supportBuild.breakPressure !== 'LOWER' ||
+    supportBuild.marketContext !== 'MOVING_AWAY_FROM_ZONE' || supportBuild.breakPressure !== 'LOWER' ||
     supportBuild.zoneLow !== 9875 || supportBuild.zoneHigh !== 9925) {
   throw new Error('positive PE OI change plus falling PE premium was not labelled as a possible support-defence proxy: ' + JSON.stringify(supportBuild));
 }
@@ -59,7 +59,7 @@ const supportUnwind = buildEodReactionEvidence({ level: 9900, side: 'S', source:
   strikes: [{ ...eodEvidenceSnapshot.strikes[0], peOi: 80, peOiChg: -20, peClose: 12, pePrevClose: 10 }],
 });
 if (supportUnwind.positioningSignal !== 'POSSIBLE_WRITER_UNWIND' ||
-    supportUnwind.marketContext !== 'PRESSURES_LEVEL' || supportUnwind.breakPressure !== 'ELEVATED') {
+    supportUnwind.marketContext !== 'APPROACHING_ZONE' || supportUnwind.breakPressure !== 'ELEVATED') {
   throw new Error('falling PE OI plus rising PE premium was not labelled as a possible support-unwind risk: ' + JSON.stringify(supportUnwind));
 }
 const resistanceUnwind = buildEodReactionEvidence({ level: 10100, side: 'R', source: 'test' }, {
@@ -68,7 +68,7 @@ const resistanceUnwind = buildEodReactionEvidence({ level: 10100, side: 'R', sou
   strikes: [{ ...eodEvidenceSnapshot.strikes[0], strike: 10100, ceOi: 80, ceOiChg: -20, ceClose: 12, cePrevClose: 10 }],
 });
 if (resistanceUnwind.positioningSignal !== 'POSSIBLE_WRITER_UNWIND' ||
-    resistanceUnwind.marketContext !== 'FAVOURS_DEFENCE') {
+    resistanceUnwind.marketContext !== 'MOVING_AWAY_FROM_ZONE') {
   throw new Error('CE writer-unwind proxy or resistance market-context direction was wrong');
 }
 const missingPremium = buildEodReactionEvidence({ level: 9900, side: 'S', source: 'test' }, {
