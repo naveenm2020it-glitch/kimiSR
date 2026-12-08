@@ -10,6 +10,7 @@ zip.set([0x50, 0x4b, 0x03, 0x04]);
 
 assert.match(nseArchiveUrl('2026-12-03'), /20261203_F_0000\.csv\.zip$/);
 assert.throws(() => nseArchiveUrl('2026-02-31'), /valid calendar date/);
+assert.equal(nseDailyReportsUrl('FO'), 'https://www.nseindia.com/api/daily-reports?key=FO');
 assert.equal(contractDeltaFileName('2026-12-03'), 'Contract_Delta_03122026.csv');
 
 const hostCalls = [];
