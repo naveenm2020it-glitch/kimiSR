@@ -26,7 +26,7 @@ function mergeFut(rows: ContractRow[]): FutData | null {
 
 function nearestFutureExpiry(day: DayData, symbol: string): string | null {
   const expiries = [...new Set(day.contracts
-    .filter((c) => c.symbol === symbol && c.type === 'FUT' && c.expiry >= day.tradeDate)
+    .filter((c) => c.symbol === symbol && c.type === 'FUT' && c.expiry > day.tradeDate)
     .map((c) => c.expiry))].sort();
   return expiries[0] ?? null;
 }
@@ -76,10 +76,11 @@ function alignFutureToUnderlying(fut: FutData | null, underlying: number | null)
   return aligned;
 }
 
-export function allExpiries(day: DayData, symbol: string, onOrAfter: string): string[] {
+/** Option expiries that remain valid for the next trading session; same-day expiry is excluded. */
+export function allExpiries(day: DayData, symbol: string, afterDate: string): string[] {
   const set = new Set<string>();
   for (const c of day.contracts) {
-    if (c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && c.expiry >= onOrAfter) set.add(c.expiry);
+    if (c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && c.expiry > afterDate) set.add(c.expiry);
   }
   return [...set].sort();
 }
@@ -94,7 +95,7 @@ export function buildSnapshot(
 ): MarketSnapshot | null {
   const expiries = allExpiries(day, symbol, day.tradeDate);
   const selectedExpiry = expiry ?? expiries[0];
-  if (!selectedExpiry || !expiries.includes(selectedExpiry)) return null;
+  if (!selectedExpiry || selectedExpiry <= day.tradeDate || !expiries.includes(selectedExpiry)) return null;
 
   const futureExpiry = nearestFutureExpiry(day, symbol);
   if (!futureExpiry) return null;
