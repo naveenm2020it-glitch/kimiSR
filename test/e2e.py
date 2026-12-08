@@ -15,7 +15,8 @@ BASE = f"http://localhost:{PORT}"
 
 
 def next_tuesday(day: date) -> date:
-    return day + timedelta(days=(1 - day.weekday()) % 7)
+    days = (1 - day.weekday()) % 7
+    return day + timedelta(days=days or 7)
 
 
 def last_tuesday(year: int, month: int) -> date:
@@ -25,7 +26,7 @@ def last_tuesday(year: int, month: int) -> date:
 
 def next_monthly_expiry(day: date) -> date:
     expiry = last_tuesday(day.year, day.month)
-    if expiry >= day:
+    if expiry > day:
         return expiry
     year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
     return last_tuesday(year, month)
@@ -169,7 +170,8 @@ def main():
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
             assert expiry_sel.input_value() != "", "expiry not auto-selected"
-            print("expiry auto-selected:", expiry_sel.input_value())
+            assert expiry_sel.input_value() > source_date, "same-day expiry was selected for a next-session forecast"
+            print("next-session valid expiry auto-selected:", expiry_sel.input_value())
 
             # Step 3: generate levels
             page.get_by_role("button", name="Generate S/R levels").click()
