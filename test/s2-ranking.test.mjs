@@ -1,4 +1,4 @@
-import { classifyCandidateOutcome, generateCandidates, generateLocalOiClusterCandidates, MAX_CANDIDATE_DISTANCE_PCT, MAX_PUBLISH_DISTANCE_RANGE_MULTIPLIER, MIN_SECONDARY_SCORE_RATIO, maximumPublishedLevelDistance, minimumLevelSeparation, scoreCandidateEvidence, selectCandidatesWithFallback, selectPublishedLevels } from '../src/lib/levels';
+import { buildEodReactionEvidence, classifyCandidateOutcome, generateCandidates, generateLocalOiClusterCandidates, MAX_CANDIDATE_DISTANCE_PCT, MAX_PUBLISH_DISTANCE_RANGE_MULTIPLIER, MIN_SECONDARY_SCORE_RATIO, maximumPublishedLevelDistance, minimumLevelSeparation, scoreCandidateEvidence, selectCandidatesWithFallback, selectPublishedLevels } from '../src/lib/levels';
 
 const closeTo = (actual, expected, message) => {
   if (!Number.isFinite(actual) || Math.abs(actual - expected) > 1e-12) {
@@ -34,6 +34,49 @@ for (const bad of [
   let rejected = false;
   try { scoreCandidateEvidence(bad); } catch (error) { rejected = error instanceof RangeError; }
   if (!rejected) throw new Error('invalid feature vector was not rejected');
+}
+
+// End-of-day option OI/premium patterns are clearly labelled as proxies, never probabilities.
+const eodEvidenceSnapshot = {
+  symbol: 'NIFTY',
+  close: 10010,
+  prevClose: 10000,
+  strikes: [{
+    strike: 9900, peOi: 120, peOiChg: 20, peClose: 8, pePrevClose: 10,
+    ceOi: 80, ceOiChg: -20, ceClose: 12, cePrevClose: 10,
+    peVol: 10, ceVol: 10,
+  }],
+};
+const supportBuild = buildEodReactionEvidence({ level: 9900, side: 'S', source: 'test' }, eodEvidenceSnapshot);
+if (supportBuild.positioningSignal !== 'POSSIBLE_WRITER_BUILD' ||
+    supportBuild.marketContext !== 'FAVOURS_DEFENCE' || supportBuild.breakPressure !== 'LOWER' ||
+    supportBuild.zoneLow !== 9875 || supportBuild.zoneHigh !== 9925) {
+  throw new Error('positive PE OI change plus falling PE premium was not labelled as a possible support-defence proxy: ' + JSON.stringify(supportBuild));
+}
+const supportUnwind = buildEodReactionEvidence({ level: 9900, side: 'S', source: 'test' }, {
+  ...eodEvidenceSnapshot,
+  close: 9950,
+  strikes: [{ ...eodEvidenceSnapshot.strikes[0], peOi: 80, peOiChg: -20, peClose: 12, pePrevClose: 10 }],
+});
+if (supportUnwind.positioningSignal !== 'POSSIBLE_WRITER_UNWIND' ||
+    supportUnwind.marketContext !== 'PRESSURES_LEVEL' || supportUnwind.breakPressure !== 'ELEVATED') {
+  throw new Error('falling PE OI plus rising PE premium was not labelled as a possible support-unwind risk: ' + JSON.stringify(supportUnwind));
+}
+const resistanceUnwind = buildEodReactionEvidence({ level: 10100, side: 'R', source: 'test' }, {
+  ...eodEvidenceSnapshot,
+  close: 9900,
+  strikes: [{ ...eodEvidenceSnapshot.strikes[0], strike: 10100, ceOi: 80, ceOiChg: -20, ceClose: 12, cePrevClose: 10 }],
+});
+if (resistanceUnwind.positioningSignal !== 'POSSIBLE_WRITER_UNWIND' ||
+    resistanceUnwind.marketContext !== 'FAVOURS_DEFENCE') {
+  throw new Error('CE writer-unwind proxy or resistance market-context direction was wrong');
+}
+const missingPremium = buildEodReactionEvidence({ level: 9900, side: 'S', source: 'test' }, {
+  ...eodEvidenceSnapshot,
+  strikes: [{ ...eodEvidenceSnapshot.strikes[0], peClose: null, pePrevClose: null }],
+});
+if (missingPremium.positioningSignal !== 'MIXED_OR_UNAVAILABLE' || missingPremium.premiumChangePct !== null) {
+  throw new Error('missing option premium inputs were converted into a false positioning signal');
 }
 
 console.log('ALL S2 SCORE BREAKDOWN TESTS PASSED');
