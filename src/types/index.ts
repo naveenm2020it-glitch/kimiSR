@@ -20,7 +20,7 @@ export interface ContractRow {
 }
 
 /** One trading day of F&O bhavcopy data */
-export interface DayData {
+export interface ContractDeltaRow {\n  date: string;\n  symbol: string;\n  expiry: string;\n  strike: number;\n  optionType: 'CE' | 'PE';\n  deltaFactor: number;\n}\n\nexport interface DayData {
   tradeDate: string; // ISO yyyy-mm-dd (verified from inside the file)
   sourceName: string; // file name it was parsed from
   contracts: ContractRow[];
@@ -178,7 +178,7 @@ export interface StoredFile {
   id: string;
   name: string;
   dateISO: string;
-  kind: 'bhavcopy';
+  kind: 'bhavcopy' | 'contract-delta';
   size: number;
   savedAt: number;
   url: string;
