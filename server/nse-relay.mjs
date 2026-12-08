@@ -260,7 +260,7 @@ export function createNseRelayServer(options = {}) {
     if (request.method === 'GET' && staticRoot && !pathname.startsWith('/api/')) {
       let decodedPath = pathname;
       try { decodedPath = decodeURIComponent(pathname); } catch { /* invalid escapes fall back to the app shell */ }
-      const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\\/+/, '');
+      const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.startsWith('/') ? decodedPath.slice(1) : decodedPath;
       const requestedPath = resolve(staticRoot, relativePath);
       const insideRoot = requestedPath === staticRoot || requestedPath.startsWith(staticRoot + '/');
       const hasAssetExtension = Boolean(extname(decodedPath));
