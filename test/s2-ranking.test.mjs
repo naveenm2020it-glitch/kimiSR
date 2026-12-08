@@ -39,7 +39,7 @@ for (const bad of [
 // End-of-day option OI/premium patterns are clearly labelled as proxies, never probabilities.
 const eodEvidenceSnapshot = {
   symbol: 'NIFTY',
-  close: 10010,
+  close: 10030,
   prevClose: 10000,
   strikes: [{
     strike: 9900, peOi: 120, peOiChg: 20, peClose: 8, pePrevClose: 10,
