@@ -573,22 +573,23 @@ export function buildEodReactionEvidence(candidate: Candidate, snap: MarketSnaps
     ? ((snap.close - snap.prevClose) / snap.prevClose) * 100 : null;
   let marketContext: EodReactionEvidence['marketContext'] = 'UNAVAILABLE';
   if (marketMovePct !== null) {
-    // A small deadband avoids treating routine one-day noise as a directional tailwind.
-    if (Math.abs(marketMovePct) < 0.15) marketContext = 'NEUTRAL';
-    else if ((isSupport && marketMovePct > 0) || (!isSupport && marketMovePct < 0)) {
-      marketContext = 'FAVOURS_DEFENCE';
-    } else marketContext = 'PRESSURES_LEVEL';
+    // The previous close-to-close move says whether price was moving toward this side's zone.
+    // It is an approach cue, not a verdict that the level will hold or break.
+    if (Math.abs(marketMovePct) < 0.15) marketContext = 'FLAT';
+    else if ((isSupport && marketMovePct < 0) || (!isSupport && marketMovePct > 0)) {
+      marketContext = 'APPROACHING_ZONE';
+    } else marketContext = 'MOVING_AWAY_FROM_ZONE';
   }
 
   let breakPressure: EodReactionEvidence['breakPressure'] = 'UNAVAILABLE';
   if (positioningSignal !== 'MIXED_OR_UNAVAILABLE' || marketContext !== 'UNAVAILABLE') {
     const positioningWarnsOfBreak = positioningSignal === 'POSSIBLE_WRITER_UNWIND' ||
       positioningSignal === 'POSSIBLE_OPTION_BUYING';
-    if (positioningWarnsOfBreak && marketContext === 'PRESSURES_LEVEL') breakPressure = 'ELEVATED';
-    else if (positioningWarnsOfBreak || marketContext === 'PRESSURES_LEVEL' ||
-      (positioningSignal === 'POSSIBLE_WRITER_BUILD' && marketContext !== 'FAVOURS_DEFENCE')) {
+    if (positioningWarnsOfBreak && marketContext === 'APPROACHING_ZONE') breakPressure = 'ELEVATED';
+    else if (positioningWarnsOfBreak || marketContext === 'APPROACHING_ZONE' ||
+      (positioningSignal === 'POSSIBLE_WRITER_BUILD' && marketContext !== 'MOVING_AWAY_FROM_ZONE')) {
       breakPressure = 'MIXED';
-    } else if (positioningSignal === 'POSSIBLE_WRITER_BUILD' && marketContext === 'FAVOURS_DEFENCE') {
+    } else if (positioningSignal === 'POSSIBLE_WRITER_BUILD' && marketContext === 'MOVING_AWAY_FROM_ZONE') {
       breakPressure = 'LOWER';
     } else {
       breakPressure = 'MIXED';
