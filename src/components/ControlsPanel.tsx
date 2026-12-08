@@ -149,9 +149,9 @@ export function ControlsPanel(p: Props) {
             )}
           </Button>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            The app first uses its NSE download relay, then tries short-timeout public fallbacks.
-            If NSE does not publish or serve the file, download the official ZIP above and import it.
-            Your saved files, reports and analysis stay in this browser.
+            The app automatically retrieves the official UDiFF bhavcopy and NSE Clearing EOD Contract Delta.
+            Contract Delta is used only for R1/R2 when at least 95% of active call strikes match; otherwise
+            the original resistance ranking is retained. Your downloaded reports stay in this browser.
           </p>
         </CardContent>
       </Card>
