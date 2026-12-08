@@ -1,10 +1,11 @@
 // High-level orchestration: fetch (cache-first) -> parse -> snapshot ->
 // candidates -> model scoring -> final levels -> persisted report.
 
-import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
+import type { Candidate, ContractDeltaRow, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
+import { parseContractDelta } from './contractDelta';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
-import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { contractDeltaFileName, contractDeltaUrls, fetchOfficialBhavcopy, fetchOfficialContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -14,19 +15,60 @@ export interface FetchDayResult {
   day: DayData;
   fromCache: boolean;
   proxy: string;
+  deltaAvailable?: boolean;
+  deltaStatus?: string;
+}
+
+/** Cache-first NSE Clearing delta loader. A missing report safely leaves the old resistance score active. */
+async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDeltaRow[] | null; status: string }> {
+  const cached = await findFileByDate(dateISO, 'contract-delta');
+  if (cached) {
+    const blob = await getFileBlob(cached.id);
+    if (blob) {
+      try {
+        const parsed = parseContractDelta(await blob.text(), cached.name, dateISO);
+        return { rows: parsed.rows, status: 'NSE EOD Contract Delta loaded from local storage' };
+      } catch {
+        try { await deleteDownloadedFile(cached.id); } catch { /* a fresh archive can still be downloaded */ }
+      }
+    }
+  }
+
+  const fileName = contractDeltaFileName(dateISO);
+  const attempt = await fetchOfficialContractDelta(dateISO, (text) => {
+    parseContractDelta(text, fileName, dateISO);
+  });
+  if (!attempt.ok || !attempt.text) {
+    return { rows: null, status: 'Contract Delta unavailable; original R1/R2 scoring used. ' + (attempt.error || 'No valid NSE CSV received.') };
+  }
+  const parsed = parseContractDelta(attempt.text, fileName, dateISO);
+  const bytes = new TextEncoder().encode(attempt.text);
+  const meta: StoredFile = {
+    id: `delta-${dateISO}`,
+    name: fileName,
+    dateISO,
+    kind: 'contract-delta',
+    size: bytes.byteLength,
+    savedAt: Date.now(),
+    url: contractDeltaUrls(dateISO)[0],
+  };
+  await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
+  return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and stored locally via ' + attempt.usedProxy };
 }
 
 /** Cache-first day fetcher: local store -> NSE relay -> bounded browser fallbacks. */
-export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
+export async function fetchDay(dateISO: string, includeContractDelta = false): Promise<FetchDayResult> {
   if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet. Update the calendar before downloading or analysing this date.`);
   if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
-  const cached = await findFileByDate(dateISO);
+  const cached = await findFileByDate(dateISO, 'bhavcopy');
   if (cached) {
     const blob = await getFileBlob(cached.id);
     if (blob) {
       try {
         const { day } = await parseBhavcopy(await blob.arrayBuffer(), cached.name, dateISO);
-        return { day, fromCache: true, proxy: 'local storage' };
+        if (!includeContractDelta) return { day, fromCache: true, proxy: 'local storage' };
+        const delta = await loadContractDelta(dateISO);
+        return { day: delta.rows ? { ...day, contractDeltas: delta.rows } : day, fromCache: true, proxy: 'local storage', deltaAvailable: delta.rows !== null, deltaStatus: delta.status };
       } catch {
         // A corrupt or obsolete local copy must not block a fresh NSE download.
         try { await deleteDownloadedFile(cached.id); } catch { /* the fresh write below can still replace it */ }
@@ -60,7 +102,9 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
     url: sourceUrl,
   };
   await saveDownloadedFile(meta, new Blob([outcome.bytes]));
-  return { day, fromCache: false, proxy: outcome.usedProxy };
+  if (!includeContractDelta) return { day, fromCache: false, proxy: outcome.usedProxy };
+  const delta = await loadContractDelta(dateISO);
+  return { day: delta.rows ? { ...day, contractDeltas: delta.rows } : day, fromCache: false, proxy: outcome.usedProxy, deltaAvailable: delta.rows !== null, deltaStatus: delta.status };
 }
 
 /** Import a user-downloaded NSE-format bhavcopy without relying on public CORS proxies. */
@@ -132,7 +176,7 @@ export async function analyze(
   expiryOverride: string | null,
   isCurrent: () => boolean = () => true,
 ): Promise<AnalysisOutcome> {
-  const main = await fetchDay(tradeDateISO);
+  const main = await fetchDay(tradeDateISO, true);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
   if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
   const mainCoverage = underlyingPriceCoverage(main.day, symbol);
