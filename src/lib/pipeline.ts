@@ -51,8 +51,12 @@ async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDelta
     savedAt: Date.now(),
     url: contractDeltaUrls(dateISO)[0],
   };
-  await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
-  return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and stored locally via ' + attempt.usedProxy };
+  try {
+    await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
+    return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and stored locally via ' + attempt.usedProxy };
+  } catch (error) {
+    return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and used; local browser storage failed (' + (error instanceof Error ? error.message : String(error)) + ')' };
+  }
 }
 
 /** Cache-first day fetcher: local store -> NSE relay -> bounded browser fallbacks. */
