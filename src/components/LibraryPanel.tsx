@@ -63,7 +63,7 @@ export function LibraryPanel(p: Props) {
             <li key={f.id} className="rounded-md border border-border px-2.5 py-2 flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-medium tnum">{fmtDate(f.dateISO)}</div>
-                <div className="text-[10px] text-muted-foreground truncate">{f.name} · {MB(f.size)}</div>
+                <div className="text-[10px] text-muted-foreground truncate">{f.kind === 'contract-delta' ? 'NSE Clearing Contract Delta' : 'NSE UDiFF bhavcopy'} · {f.name} · {MB(f.size)}</div>
               </div>
               <button
                 title="Save to device"
