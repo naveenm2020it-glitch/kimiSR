@@ -2,7 +2,7 @@
 // expiry-specific open interest, traded extremes and side-specific option volume.
 
 import type {
-  Candidate, ContractRow, DayData, FutData, MarketSnapshot, ScoredLevel, Side, StrikeData,
+  Candidate, ContractRow, DayData, EodReactionEvidence, FutData, MarketSnapshot, ScoredLevel, Side, StrikeData,
 } from '@/types';
 
 function mergeFut(rows: ContractRow[]): FutData | null {
@@ -26,7 +26,7 @@ function mergeFut(rows: ContractRow[]): FutData | null {
 
 function nearestFutureExpiry(day: DayData, symbol: string): string | null {
   const expiries = [...new Set(day.contracts
-    .filter((c) => c.symbol === symbol && c.type === 'FUT' && c.expiry >= day.tradeDate)
+    .filter((c) => c.symbol === symbol && c.type === 'FUT' && c.expiry > day.tradeDate)
     .map((c) => c.expiry))].sort();
   return expiries[0] ?? null;
 }
@@ -76,10 +76,11 @@ function alignFutureToUnderlying(fut: FutData | null, underlying: number | null)
   return aligned;
 }
 
-export function allExpiries(day: DayData, symbol: string, onOrAfter: string): string[] {
+/** Option expiries that remain valid for the next trading session; same-day expiry is excluded. */
+export function allExpiries(day: DayData, symbol: string, afterDate: string): string[] {
   const set = new Set<string>();
   for (const c of day.contracts) {
-    if (c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && c.expiry >= onOrAfter) set.add(c.expiry);
+    if (c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && c.expiry > afterDate) set.add(c.expiry);
   }
   return [...set].sort();
 }
@@ -94,7 +95,7 @@ export function buildSnapshot(
 ): MarketSnapshot | null {
   const expiries = allExpiries(day, symbol, day.tradeDate);
   const selectedExpiry = expiry ?? expiries[0];
-  if (!selectedExpiry || !expiries.includes(selectedExpiry)) return null;
+  if (!selectedExpiry || selectedExpiry <= day.tradeDate || !expiries.includes(selectedExpiry)) return null;
 
   const futureExpiry = nearestFutureExpiry(day, symbol);
   if (!futureExpiry) return null;
@@ -112,13 +113,13 @@ export function buildSnapshot(
     if (c.strike <= 0) continue;
     let s = byStrike.get(c.strike);
     if (!s) {
-      s = { strike: c.strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0, ceClose: null, peClose: null };
+      s = { strike: c.strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0, ceClose: null, peClose: null, cePrevClose: null, pePrevClose: null };
       byStrike.set(c.strike, s);
     }
     if (c.type === 'CE') {
-      s.ceOi += c.oi; s.ceOiChg += c.oiChg; s.ceVol += c.volume; if (Number.isFinite(c.close)) s.ceClose = c.close;
+      s.ceOi += c.oi; s.ceOiChg += c.oiChg; s.ceVol += c.volume; if (Number.isFinite(c.close)) s.ceClose = c.close; if (Number.isFinite(c.prevClose)) s.cePrevClose = c.prevClose;
     } else {
-      s.peOi += c.oi; s.peOiChg += c.oiChg; s.peVol += c.volume; if (Number.isFinite(c.close)) s.peClose = c.close;
+      s.peOi += c.oi; s.peOiChg += c.oiChg; s.peVol += c.volume; if (Number.isFinite(c.close)) s.peClose = c.close; if (Number.isFinite(c.prevClose)) s.pePrevClose = c.prevClose;
     }
   }
   const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
@@ -539,6 +540,74 @@ function strikeGridInterval(snap: MarketSnapshot): number {
   }
   if (intervalHundredths > 0) return intervalHundredths / 100;
   return snap.symbol === 'BANKNIFTY' ? 100 : snap.symbol === 'MIDCPNIFTY' ? 25 : 50;
+}
+
+/**
+ * Explain the selected strike using EOD option OI/premium sign patterns.
+ * These are positioning proxies only: the bhavcopy cannot identify who initiated a trade.
+ */
+export function buildEodReactionEvidence(candidate: Candidate, snap: MarketSnapshot): EodReactionEvidence {
+  const row = snap.strikes.find((strike) => strike.strike === candidate.level);
+  const isSupport = candidate.side === 'S';
+  const oi = row ? (isSupport ? row.peOi : row.ceOi) : null;
+  const oiChange = row ? (isSupport ? row.peOiChg : row.ceOiChg) : null;
+  const premiumClose = row ? (isSupport ? row.peClose : row.ceClose) : null;
+  const premiumPrevClose = row ? (isSupport ? row.pePrevClose : row.cePrevClose) : null;
+  const previousOi = oi !== null && oiChange !== null ? oi - oiChange : null;
+  const oiChangePct = previousOi !== null && previousOi > 0 && oiChange !== null
+    ? (oiChange / previousOi) * 100 : null;
+  const premiumChangePct = premiumClose !== null && premiumPrevClose !== null &&
+    Number.isFinite(premiumClose) && Number.isFinite(premiumPrevClose) &&
+    premiumClose > 0 && premiumPrevClose > 0
+    ? ((premiumClose - premiumPrevClose) / premiumPrevClose) * 100 : null;
+
+  let positioningSignal: EodReactionEvidence['positioningSignal'] = 'MIXED_OR_UNAVAILABLE';
+  if (oiChangePct !== null && premiumChangePct !== null) {
+    if (oiChangePct > 0 && premiumChangePct < 0) positioningSignal = 'POSSIBLE_WRITER_BUILD';
+    else if (oiChangePct < 0 && premiumChangePct > 0) positioningSignal = 'POSSIBLE_WRITER_UNWIND';
+    else if (oiChangePct > 0 && premiumChangePct > 0) positioningSignal = 'POSSIBLE_OPTION_BUYING';
+    else if (oiChangePct < 0 && premiumChangePct < 0) positioningSignal = 'POSSIBLE_POSITION_REDUCTION';
+  }
+
+  const marketMovePct = snap.prevClose > 0 && Number.isFinite(snap.prevClose) && snap.close > 0
+    ? ((snap.close - snap.prevClose) / snap.prevClose) * 100 : null;
+  let marketContext: EodReactionEvidence['marketContext'] = 'UNAVAILABLE';
+  if (marketMovePct !== null) {
+    // A small deadband avoids treating routine one-day noise as a directional tailwind.
+    if (Math.abs(marketMovePct) < 0.15) marketContext = 'NEUTRAL';
+    else if ((isSupport && marketMovePct > 0) || (!isSupport && marketMovePct < 0)) {
+      marketContext = 'FAVOURS_DEFENCE';
+    } else marketContext = 'PRESSURES_LEVEL';
+  }
+
+  let breakPressure: EodReactionEvidence['breakPressure'] = 'UNAVAILABLE';
+  if (positioningSignal !== 'MIXED_OR_UNAVAILABLE' || marketContext !== 'UNAVAILABLE') {
+    const positioningWarnsOfBreak = positioningSignal === 'POSSIBLE_WRITER_UNWIND' ||
+      positioningSignal === 'POSSIBLE_OPTION_BUYING';
+    if (positioningWarnsOfBreak && marketContext === 'PRESSURES_LEVEL') breakPressure = 'ELEVATED';
+    else if (positioningWarnsOfBreak || marketContext === 'PRESSURES_LEVEL' ||
+      (positioningSignal === 'POSSIBLE_WRITER_BUILD' && marketContext !== 'FAVOURS_DEFENCE')) {
+      breakPressure = 'MIXED';
+    } else if (positioningSignal === 'POSSIBLE_WRITER_BUILD' && marketContext === 'FAVOURS_DEFENCE') {
+      breakPressure = 'LOWER';
+    } else {
+      breakPressure = 'MIXED';
+    }
+  }
+
+  const strikeStep = strikeGridInterval(snap);
+  const halfStep = strikeStep / 2;
+  return {
+    zoneLow: round2(candidate.level - halfStep),
+    zoneHigh: round2(candidate.level + halfStep),
+    strikeStep,
+    oiChangePct,
+    premiumChangePct,
+    positioningSignal,
+    marketMovePct,
+    marketContext,
+    breakPressure,
+  };
 }
 
 /** Respect the observed strike grid while retaining the percentage separation cap. */
