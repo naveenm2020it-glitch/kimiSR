@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { buildSnapshot, generateCandidates, generateNearestOiCandidates, MIN_SECONDARY_SCORE_RATIO, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
+import { allExpiries, buildSnapshot, generateCandidates, generateNearestOiCandidates, MIN_SECONDARY_SCORE_RATIO, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -255,6 +255,31 @@ async function main() {
   const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
   if (!expirySnap || expirySnap.strikes.some((s) => s.strike === 28000)) throw new Error('default snapshot mixed option expiries');
   if (Math.abs(expirySnap.close - snap.close) > 0.01) throw new Error('snapshot mixed futures expiries');
+
+  // An expiry-day signal must roll to the next listed option series for the forecast session.
+  const nextWeeklyOptions = d2.day.contracts
+    .filter((c) => c.symbol === 'NIFTY' && (c.type === 'CE' || c.type === 'PE'))
+    .map((c) => ({ ...c, expiry: '2026-12-08' }));
+  const sameDayExpiryFuture = { ...futRow, expiry: '2026-12-01', open: 30000, high: 30100, low: 29900, close: 30050, prevClose: 30000, volume: 999999999 };
+  const expiryDayData = {
+    ...d2.day,
+    tradeDate: '2026-12-01',
+    contracts: [...d2.day.contracts, sameDayExpiryFuture, ...nextWeeklyOptions],
+  };
+  const nextSessionExpiries = allExpiries(expiryDayData, 'NIFTY', expiryDayData.tradeDate);
+  if (nextSessionExpiries.includes('2026-12-01') || nextSessionExpiries[0] !== '2026-12-08') {
+    throw new Error('same-day option expiry was not excluded from next-session expiry choices: ' + nextSessionExpiries);
+  }
+  const expiryDaySnapshot = buildSnapshot(expiryDayData, d2.day, null, 'NIFTY', null);
+  if (!expiryDaySnapshot || expiryDaySnapshot.expiry !== '2026-12-08' || expiryDaySnapshot.daysToExpiry !== 7) {
+    throw new Error('expiry-day analysis did not roll to the next unexpired option series');
+  }
+  if (Math.abs(expiryDaySnapshot.fut.close - snap.close) > 0.01) {
+    throw new Error('expiry-day analysis used the same-day expiring futures contract instead of the next unexpired future');
+  }
+  if (buildSnapshot(expiryDayData, d2.day, null, 'NIFTY', '2026-12-01') !== null) {
+    throw new Error('explicit same-day option expiry override was accepted for a next-session forecast');
+  }
 
   const painStrikes = [26000, 26100, 26200];
   const painContracts = [
