@@ -81,6 +81,19 @@ def synth_zip(ymd: str) -> bytes:
     return buffer.getvalue()
 
 
+def synth_contract_delta_csv(ymd: str) -> str:
+    trade_day = date.fromisoformat(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}")
+    base = 26000 + ((trade_day.year * 372 + trade_day.month * 31 + trade_day.day) % 12) * 50
+    expiry = next_tuesday(trade_day)
+    trade_text = trade_day.strftime("%d-%m-%Y")
+    expiry_text = expiry.strftime("%d-%m-%Y")
+    rows = ["Date,Symbol,Expiry Day,Strike Price,Option Type,Delta Factor"]
+    for strike in range(base - 500, base + 501, 50):
+        factor = max(0.02, min(0.98, 0.98 - abs(strike - base) / 1100))
+        rows.append(f"{trade_text},NIFTY,{expiry_text},{strike},CE,{factor:.4f}")
+    return "\\n".join(rows)
+
+
 def main():
     server = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(PORT), "--directory", "dist"],
@@ -88,6 +101,7 @@ def main():
     )
     errors = []
     relay_requests = []
+    delta_requests = []
     proxy_requests = []
     proxy_matches = []
     try:
@@ -99,6 +113,18 @@ def main():
 
             def handle_route(route):
                 url = route.request.url
+                if "kimi-sr-nse-relay.onrender.com/api/nse/contract-delta" in url:
+                    delta_requests.append(url)
+                    m = re.search(r"[?&]date=(\\d{4}-\\d{2}-\\d{2})", url)
+                    if not m:
+                        return route.fulfill(status=400, body="invalid date")
+                    ymd = m.group(1).replace("-", "")
+                    return route.fulfill(
+                        status=200,
+                        content_type="text/csv",
+                        headers={"Access-Control-Allow-Origin": "*"},
+                        body=synth_contract_delta_csv(ymd),
+                    )
                 if "kimi-sr-nse-relay.onrender.com/api/nse/bhavcopy" in url:
                     relay_requests.append(url)
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
@@ -162,6 +188,7 @@ def main():
                 raise
 
             assert relay_requests, "the NSE relay was not attempted"
+            assert delta_requests, "the NSE Clearing Contract Delta report was not downloaded automatically"
             assert proxy_requests, "proxy fallback was not exercised after the invalid relay response"
             assert len(proxy_matches) >= 1, f"proxy fallback did not request a dated NSE ZIP: {proxy_requests}"
             print("invalid relay ZIP was rejected; concurrent public fallback retrieved and validated the NSE ZIP")
@@ -177,7 +204,8 @@ def main():
             cards = page.locator("text=pts away")
             assert cards.count() == 4, f"expected 4 level cards, got {cards.count()}"
             page.screenshot(path="/tmp/e2e_results.png", full_page=False)
-            print("4 level cards rendered")
+            assert "NSE Clearing EOD Contract Delta loaded" in page.locator("body").inner_text(), "the analysis did not report successful automatic Delta loading"
+            print("4 level cards rendered; NSE Contract Delta was automatically downloaded for R1/R2 scoring")
 
             # Changing the source date must clear the previous report instead of showing stale levels.
             source_date = date_input.input_value()
@@ -230,13 +258,17 @@ def main():
             page.get_by_role("tab", name="NSE files").click()
             n_files = page.locator("ul li").count()
             assert n_files >= 1, "no downloaded files listed"
+            delta_row = page.locator("li").filter(has_text="Contract_Delta_")
+            bhavcopy_row = page.locator("li").filter(has_text="BhavCopy")
+            assert delta_row.count() >= 1, "automatically downloaded Contract Delta file is not listed"
+            assert bhavcopy_row.count() >= 1, "automatically downloaded bhavcopy is not listed"
             with page.expect_download() as dl:
-                page.locator("button[title='Save to device']").first.click()
+                bhavcopy_row.locator("button[title='Save to device']").click()
             download = dl.value
             assert "BhavCopy" in download.suggested_filename, download.suggested_filename
             print("save-to-device OK:", download.suggested_filename)
             n_before = page.locator("ul li").count()
-            page.locator("button[title='Delete']").first.click()
+            bhavcopy_row.locator("button[title='Delete']").click()
             page.wait_for_timeout(500)
             n_after = page.locator("ul li").count()
             assert n_after == n_before - 1, f"delete failed: {n_before} -> {n_after}"
