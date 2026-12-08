@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 
 const ARCHIVE_HOSTS = ['https://archives.nseindia.com', 'https://nsearchives.nseindia.com'];
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
@@ -190,6 +192,7 @@ export function createNseRelayServer(options = {}) {
   const allowedOrigins = new Set(options.allowedOrigins || (
     process.env.ALLOWED_ORIGINS || DEFAULT_ORIGINS.join(',')
   ).split(',').map((origin) => origin.trim()).filter(Boolean));
+  const staticRoot = options.staticRoot ? resolve(options.staticRoot) : null;
   const cache = new Map();
   const inFlight = new Map();
   let cacheBytes = 0;
@@ -251,6 +254,43 @@ export function createNseRelayServer(options = {}) {
         }));
       }
       return;
+    }
+
+
+    if (request.method === 'GET' && staticRoot && !pathname.startsWith('/api/')) {
+      let decodedPath = pathname;
+      try { decodedPath = decodeURIComponent(pathname); } catch { /* invalid escapes fall back to the app shell */ }
+      const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\\/+/, '');
+      const requestedPath = resolve(staticRoot, relativePath);
+      const insideRoot = requestedPath === staticRoot || requestedPath.startsWith(staticRoot + '/');
+      const hasAssetExtension = Boolean(extname(decodedPath));
+      const filePath = insideRoot && existsSync(requestedPath)
+        ? requestedPath
+        : !hasAssetExtension ? join(staticRoot, 'index.html') : null;
+      if (filePath && existsSync(filePath)) {
+        const extension = extname(filePath).toLowerCase();
+        const contentType = ({
+          '.html': 'text/html; charset=utf-8',
+          '.js': 'application/javascript; charset=utf-8',
+          '.mjs': 'application/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8',
+          '.json': 'application/json; charset=utf-8',
+          '.webmanifest': 'application/manifest+json; charset=utf-8',
+          '.svg': 'image/svg+xml',
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.ico': 'image/x-icon',
+          '.woff': 'font/woff',
+          '.woff2': 'font/woff2',
+        })[extension] || 'application/octet-stream';
+        response.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': extension === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+        });
+        response.end(readFileSync(filePath));
+        return;
+      }
     }
 
     if (request.method !== 'GET' || pathname !== '/api/nse/bhavcopy') {
@@ -326,8 +366,13 @@ export function createNseRelayServer(options = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 10000);
-  const server = createNseRelayServer();
+  const dist = resolve(process.cwd(), 'dist');
+  if (!existsSync(join(dist, 'index.html'))) {
+    process.stdout.write('Building KimiSR preview assets before starting the combined app and relay service\\n');
+    execFileSync('npm', ['run', 'build'], { stdio: 'inherit' });
+  }
+  const server = createNseRelayServer({ staticRoot: dist });
   server.listen(port, '0.0.0.0', () => {
-    process.stdout.write('NSE archive relay listening on port ' + port + '\n');
+    process.stdout.write('KimiSR app and NSE archive relay listening on port ' + port + '\\n');
   });
 }
