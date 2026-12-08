@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, nseArchiveUrl, nseContractDeltaUrl, contractDeltaFileName } from '../server/nse-relay.mjs';
+import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, nseArchiveUrl, nseDailyReportsUrl, contractDeltaFileName } from '../server/nse-relay.mjs';
 
 const zip = new Uint8Array(1024);
 zip.set([0x50, 0x4b, 0x03, 0x04]);
@@ -42,17 +42,43 @@ const deltaCsv = [
   '03-12-2026,NIFTY,31-12-2026,26100,CE,0.43',
   '03-12-2026,NIFTY,31-12-2026,26100,PE,-0.57',
 ].join('\n');
+const deltaMetadata = {
+  CurrentDay: [],
+  PreviousDay: [{
+    displayName: 'F&O-NCL Contract Delta (csv)',
+    fileActlName: 'Contract_Delta_03122026.csv',
+    filePath: 'https://nsearchives.nseindia.com//content/fo/',
+    tradingDate: '03-Dec-2026',
+  }],
+  FutureDay: [],
+};
 const deltaCalls = [];
 const deltaReport = await fetchNseContractDelta('2026-12-03', async (url) => {
   deltaCalls.push(String(url));
-  if (String(url).startsWith('https://archives.nseindia.com')) return new Response('missing', { status: 404 });
-  return new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+  if (String(url) === nseDailyReportsUrl('FO')) return new Response(JSON.stringify(deltaMetadata), { status: 200 });
+  if (String(url) === 'https://nsearchives.nseindia.com//content/fo/Contract_Delta_03122026.csv') {
+    return new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+  }
+  return new Response('not found', { status: 404 });
 });
 assert.equal(deltaReport.bytes.byteLength, Buffer.byteLength(deltaCsv));
-assert.equal(deltaReport.source, 'https://nsearchives.nseindia.com');
-assert.equal(deltaCalls.length, 2);
+assert.equal(deltaReport.source, 'nsearchives.nseindia.com');
+assert.deepEqual(deltaCalls, [
+  nseDailyReportsUrl('FO'),
+  'https://nsearchives.nseindia.com//content/fo/Contract_Delta_03122026.csv',
+]);
 await assert.rejects(
-  () => fetchNseContractDelta('2026-12-03', async () => new Response('<html>blocked</html>', { status: 200 })),
+  () => fetchNseContractDelta('2026-12-03', async (url) =>
+    String(url) === nseDailyReportsUrl('FO')
+      ? new Response(JSON.stringify({ CurrentDay: [], PreviousDay: [] }), { status: 200 })
+      : new Response('<html>blocked</html>', { status: 200 })),
+  /does not currently list/,
+);
+await assert.rejects(
+  () => fetchNseContractDelta('2026-12-03', async (url) =>
+    String(url) === nseDailyReportsUrl('FO')
+      ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
+      : new Response('<html>blocked</html>', { status: 200 })),
   /invalid Contract Delta CSV/,
 );
 
@@ -63,9 +89,11 @@ const staticRoot = await mkdtemp(join(tmpdir(), 'kimi-sr-preview-'));
 await writeFile(join(staticRoot, 'index.html'), '<!doctype html><title>KimiSR preview</title>');
 await writeFile(join(staticRoot, 'app.js'), 'window.kimiSRPreview = true;');
 const server = createNseRelayServer({
-  fetchImpl: async (url) => String(url).includes('Contract_Delta_')
-    ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
-    : new Response(zip, { status: 200 }),
+  fetchImpl: async (url) => String(url) === nseDailyReportsUrl('FO')
+    ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
+    : String(url).includes('Contract_Delta_')
+      ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
+      : new Response(zip, { status: 200 }),
   allowedOrigins: ['https://kimi-sr-analyst.onrender.com'],
   staticRoot,
 });
