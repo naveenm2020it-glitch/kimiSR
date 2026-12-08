@@ -28,7 +28,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build the production frontend bundle
+      - name: Build the isolated preview frontend bundle
+        env:
+          VITE_NSE_RELAY_URL: https://kimi-sr-contract-delta-relay-20261208.onrender.com
         run: npm run build
 
       - name: Commit prebuilt assets for the free Render relay service
