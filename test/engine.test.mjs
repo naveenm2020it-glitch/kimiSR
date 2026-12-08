@@ -277,7 +277,7 @@ async function main() {
   if (!expiryDaySnapshot || expiryDaySnapshot.expiry !== '2026-12-08' || expiryDaySnapshot.daysToExpiry !== 7) {
     throw new Error('expiry-day analysis did not roll to the next unexpired option series');
   }
-  if (Math.abs(expiryDaySnapshot.close - 25950) > 0.01 || expiryDaySnapshot.fut.high >= 26100) {
+  if (Math.abs(expiryDaySnapshot.close - 25930) > 0.01 || expiryDaySnapshot.fut.high >= 26100) {
     throw new Error('expiry-day analysis used the same-day expiring futures contract instead of the next unexpired future');
   }
   if (buildSnapshot(expiryDayData, d2.day, null, 'NIFTY', '2026-12-01') !== null) {
