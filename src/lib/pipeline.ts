@@ -49,7 +49,7 @@ async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDelta
     kind: 'contract-delta',
     size: bytes.byteLength,
     savedAt: Date.now(),
-    url: contractDeltaUrls(dateISO)[0],
+    url: 'https://www.nseindia.com/all-reports-derivatives',
   };
   try {
     await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
