@@ -24,22 +24,25 @@ function splitCsv(line: string, delimiter: string): string[] {
 
 function dateISO(value: string): string | null {
   const raw = value.trim();
-  let match = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+  let match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (match) {
     const iso = raw;
-    return new Date(iso + 'T00:00:00Z').toISOString().slice(0, 10) === iso ? iso : null;
+    const date = new Date(iso + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
   }
-  match = raw.match(/^(\\d{2})[/-](\\d{2})[/-](\\d{4})$/);
+  match = raw.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
   if (match) {
-    const iso = `${match[3]}-${match[2]}-${match[1]}`;
-    return new Date(iso + 'T00:00:00Z').toISOString().slice(0, 10) === iso ? iso : null;
+    const iso = match[3] + '-' + match[2] + '-' + match[1];
+    const date = new Date(iso + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
   }
-  match = raw.match(/^(\\d{1,2})-([A-Za-z]{3})-(\\d{4})$/);
+  match = raw.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
   if (match) {
     const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(match[2].toUpperCase()) / 3 + 1;
     if (!Number.isInteger(month)) return null;
-    const iso = `${match[3]}-${String(month).padStart(2, '0')}-${match[1].padStart(2, '0')}`;
-    return new Date(iso + 'T00:00:00Z').toISOString().slice(0, 10) === iso ? iso : null;
+    const iso = match[3] + '-' + String(month).padStart(2, '0') + '-' + match[1].padStart(2, '0');
+    const date = new Date(iso + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
   }
   return null;
 }
@@ -60,16 +63,15 @@ export interface ContractDeltaParseResult {
 
 /** Parse the official NSE Clearing EOD Contract_Delta_DDMMYYYY.csv report. */
 export function parseContractDelta(text: string, fileName: string, requestedDateISO: string): ContractDeltaParseResult {
-  const lines = text.replace(/^\\uFEFF/, '').split(/\\r?\\n/).filter((line) => line.trim() !== '');
-  if (lines.length < 2) throw new Error(`${fileName} is empty or incomplete.`);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length < 2) throw new Error(fileName + ' is empty or incomplete.');
 
   let delimiter = ',';
-  const candidates = [',', '|', ';'];
   let headerIndex = -1;
   let columns: Record<string, number> = {};
   for (let i = 0; i < Math.min(lines.length, 10); i++) {
     const line = lines[i];
-    const selected = candidates.slice().sort((a, b) => line.split(b).length - line.split(a).length)[0];
+    const selected = [',', '|', ';'].sort((a, b) => line.split(b).length - line.split(a).length)[0];
     const headers = splitCsv(line, selected).map(normalise);
     const mapped: Record<string, number> = {};
     for (const [field, aliases] of Object.entries(ALIASES)) {
@@ -83,7 +85,7 @@ export function parseContractDelta(text: string, fileName: string, requestedDate
       break;
     }
   }
-  if (headerIndex < 0) throw new Error(`${fileName} has an unrecognised NSE Contract Delta header.`);
+  if (headerIndex < 0) throw new Error(fileName + ' has an unrecognised NSE Contract Delta header.');
 
   const rows: ContractDeltaRow[] = [];
   const seen = new Set<string>();
@@ -99,25 +101,25 @@ export function parseContractDelta(text: string, fileName: string, requestedDate
     const rawDelta = get('deltaFactor').replace(/,/g, '').trim();
     const deltaFactor = Number(rawDelta);
     if (!rowDate || !symbol || !expiry || !Number.isFinite(strike)) {
-      throw new Error(`${fileName} contains an invalid contract identity on row ${i + 1}.`);
+      throw new Error(fileName + ' contains an invalid contract identity on row ' + (i + 1) + '.');
     }
     fileDate = fileDate ?? rowDate;
-    if (rowDate !== fileDate) throw new Error(`${fileName} contains multiple trade dates.`);
+    if (rowDate !== fileDate) throw new Error(fileName + ' contains multiple trade dates.');
     if (optionType === 'FF') continue;
     if (optionType !== 'CE' && optionType !== 'PE') {
-      throw new Error(`${fileName} contains an unsupported option type "${optionType}" on row ${i + 1}.`);
+      throw new Error(fileName + ' contains an unsupported option type "' + optionType + '" on row ' + (i + 1) + '.');
     }
     if (strike <= 0 || !Number.isFinite(deltaFactor) || Math.abs(deltaFactor) > 1.001) {
-      throw new Error(`${fileName} contains an invalid strike or delta factor on row ${i + 1}.`);
+      throw new Error(fileName + ' contains an invalid strike or delta factor on row ' + (i + 1) + '.');
     }
-    const key = `${symbol}|${expiry}|${strike}|${optionType}`;
-    if (seen.has(key)) throw new Error(`${fileName} contains a duplicate contract: ${key}.`);
+    const key = symbol + '|' + expiry + '|' + strike + '|' + optionType;
+    if (seen.has(key)) throw new Error(fileName + ' contains a duplicate contract: ' + key + '.');
     seen.add(key);
     rows.push({ date: rowDate, symbol, expiry, strike, optionType, deltaFactor });
   }
   if (fileDate !== requestedDateISO) {
-    throw new Error(`${fileName} trade date is ${fileDate ?? 'unknown'}, not requested ${requestedDateISO}.`);
+    throw new Error(fileName + ' trade date is ' + (fileDate ?? 'unknown') + ', not requested ' + requestedDateISO + '.');
   }
-  if (rows.length === 0) throw new Error(`${fileName} contains no usable CE/PE delta rows.`);
+  if (rows.length === 0) throw new Error(fileName + ' contains no usable CE/PE delta rows.');
   return { tradeDate: fileDate, rows };
 }
