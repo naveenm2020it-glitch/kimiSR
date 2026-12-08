@@ -33,6 +33,10 @@ jobs:
           VITE_NSE_RELAY_URL: https://kimi-sr-contract-delta-relay-20261208.onrender.com
         run: npm run build
 
+      - name: Verify the preview bundle targets its isolated NSE relay
+        run: |
+          grep -RFl --include='*.js' 'https://kimi-sr-contract-delta-relay-20261208.onrender.com' dist/assets >/dev/null
+
       - name: Commit prebuilt assets for the free Render relay service
         run: |
           rm -rf preview-dist
