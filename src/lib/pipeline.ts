@@ -6,7 +6,6 @@ import { parseBhavcopy } from './bhavcopy';
 import { parseContractDelta } from './contractDelta';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { contractDeltaFileName, contractDeltaUrls, fetchOfficialBhavcopy, fetchOfficialContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
-import { loadStoredModel } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
@@ -208,7 +207,6 @@ export async function analyze(
   ));
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  const storedModel = loadStoredModel(symbol, tradeDateISO);
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
   // Keep ML out of production scoring until selected-rank validation is implemented and passes.
   const selection = selectPublishedLevels(snap, cands);
@@ -218,7 +216,7 @@ export async function analyze(
   }));
   const selected = selection.selected.map((candidate) => ({
     ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
+    reasons: reasonFor(candidate, candidate.score, snap),
   }));
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
