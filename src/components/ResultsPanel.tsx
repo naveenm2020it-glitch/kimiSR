@@ -24,9 +24,9 @@ function LevelCard({ level, close, big }: { level: ScoredLevel; close: number; b
     MIXED_OR_UNAVAILABLE: 'Mixed / unavailable',
   };
   const marketLabel: Record<string, string> = {
-    FAVOURS_DEFENCE: 'Last-day move favours defence',
-    PRESSURES_LEVEL: 'Last-day move pressures this level',
-    NEUTRAL: 'Last-day move broadly neutral',
+    APPROACHING_ZONE: 'Last-day move was toward this zone',
+    MOVING_AWAY_FROM_ZONE: 'Last-day move was away from this zone',
+    FLAT: 'Last-day move was broadly flat',
     UNAVAILABLE: 'Market context unavailable',
   };
   const pressureLabel: Record<string, string> = {
