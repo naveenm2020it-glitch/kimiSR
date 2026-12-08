@@ -149,7 +149,7 @@ async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promi
   return null;
 }
 
-function reasonFor(cand: Candidate, score: number): string[] {
+function reasonFor(cand: Candidate, score: number, snap?: ReturnType<typeof buildSnapshot>): string[] {
   const reasons: string[] = [`Source pattern: ${cand.source}`];
   if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
   else if (score >= 0.5) reasons.push('Mid-range relative ranking score; this is not a calibrated probability');
@@ -158,6 +158,12 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
+  if (cand.side === 'R' && snap?.deltaCoverage?.complete) {
+    const row = snap.strikes.find((strike) => strike.strike === cand.level);
+    if (row && typeof row.ceDeltaFactor === 'number' && typeof row.ceDeltaOi === 'number') {
+      reasons.push(`NSE Clearing EOD Contract Delta: CE delta factor ${row.ceDeltaFactor.toFixed(4)}; futures-equivalent OI ${Math.round(row.ceDeltaOi).toLocaleString('en-IN')} (15% secondary resistance-ranking blend)`);
+    }
+  }
   return reasons;
 }
 
@@ -208,7 +214,7 @@ export async function analyze(
   const selection = selectPublishedLevels(snap, cands);
   const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
     ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
+    reasons: reasonFor(candidate, candidate.score, snap),
   }));
   const selected = selection.selected.map((candidate) => ({
     ...candidate,
@@ -229,9 +235,11 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
+    modelName: snap.deltaCoverage?.complete
+      ? 'Heuristic ranking (NSE EOD Contract Delta blended into R1/R2 only; S1/S2 unchanged; ML disabled)'
+      : 'Heuristic ranking (NSE Contract Delta unavailable/incomplete; original R1/R2 fallback; ML disabled)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. ${snap.deltaCoverage?.complete ? `NSE Clearing EOD Contract Delta loaded (${snap.deltaCoverage.matched}/${snap.deltaCoverage.eligible} active CE strikes matched); a 15% delta-equivalent OI component affects R1/R2 ranking only. S1/S2 remain unchanged.` : 'NSE Clearing EOD Contract Delta was unavailable or below 95% strike coverage; original R1/R2 scoring was retained.'} Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -307,8 +315,10 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       ),
     '',
     bar,
-    '  Method: selected-expiry OI walls/additions, side-specific option volume,',
-    '  and futures OHLC shifted to the underlying scale using closing basis.',
+    '  Method: selected-expiry OI walls/additions and side-specific option volume.',
+    '  R1/R2 optionally use a 15% NSE EOD Contract Delta-equivalent OI blend',
+    '  when at least 95% of active CE strikes match; S1/S2 use unchanged PE logic.',
+    '  Futures OHLC is shifted to the underlying scale using closing basis.',
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
     '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
