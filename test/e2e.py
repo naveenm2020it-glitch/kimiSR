@@ -35,7 +35,7 @@ def next_monthly_expiry(day: date) -> date:
 def synth_csv(ymd: str) -> str:
     trade_day = date.fromisoformat(f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}")
     iso = trade_day.isoformat()
-    base = 26000 + ((trade_day.year * 372 + trade_day.month * 31 + trade_day.day) % 12) * 50
+    base = 26000
     prev = base - 60
     # Keep one future listed expiry across the full ten-session replay window.
     option_expiry = next_monthly_expiry(trade_day).isoformat()
@@ -51,7 +51,7 @@ def synth_csv(ymd: str) -> str:
     # Futures close is 20 points above the underlying; all OHLC values are valid.
     rows.append("|".join(map(str, [
         iso, "FO", "NSE", "IDF", 1, "", "NIFTY", future_expiry, future_expiry,
-        "", "", "NIFTY FUT", base + 10, base + 60, base - 30, base + 20,
+        "", "", "NIFTY FUT", base + 10, base + 100, base - 100, base + 20,
         base + 20, prev, base, base + 20, 120000, 6000, 220000, 1100000,
         1000, "1", 25, "", "", "", "", "",
     ])))
