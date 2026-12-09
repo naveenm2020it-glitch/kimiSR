@@ -34,6 +34,7 @@ export default defineConfig({
         skipWaiting: true,
         cleanupOutdatedCaches: true,
         globIgnores: ['**/index.html'],
+        navigateFallback: null as unknown as string,
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.mode === 'navigate',
