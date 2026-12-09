@@ -175,7 +175,12 @@ def main():
 
             # Step 3: generate levels
             page.get_by_role("button", name="Generate S/R levels").click()
-            page.wait_for_selector("text=pts away", timeout=20000)
+            try:
+                page.wait_for_selector("text=pts away", timeout=20000)
+            except Exception:
+                print("E2E level-generation diagnostic body:", page.locator("body").inner_text()[:5000])
+                print("E2E level-generation browser errors:", errors[:30])
+                raise
             cards = page.locator("text=pts away")
             assert cards.count() == 4, f"expected 4 level cards, got {cards.count()}"
             page.screenshot(path="/tmp/e2e_results.png", full_page=False)
