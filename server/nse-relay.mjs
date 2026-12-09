@@ -106,7 +106,7 @@ export async function fetchNseHistoricalContractDelta(date, fetchImpl = fetch) {
     for (const hostname of hosts) {
       const url = 'https://' + hostname + '/' + folder + fileName;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12000);
+      const timeout = setTimeout(() => controller.abort(), 8000);
       try {
         const response = await fetchImpl(url, {
           method: 'GET',
@@ -273,7 +273,9 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch, latestAvail
           (archiveError instanceof Error ? archiveError.message : String(archiveError)),
         );
         error.code = archiveError?.code || 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
-        error.details = [...available, ...(Array.isArray(archiveError?.details) ? archiveError.details : [])];
+        error.details = archiveError?.code === 'NSE_DELTA_NOT_LISTED'
+          ? available
+          : [...available, ...(Array.isArray(archiveError?.details) ? archiveError.details : [])];
         throw error;
       }
     }
