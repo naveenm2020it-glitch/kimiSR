@@ -38,7 +38,7 @@ function evidenceForLevel(side: Side, level: number, snapshots: MarketSnapshot[]
       const optionClose = closeAt(row), optionPrevClose = previousCloseAt(row);
       const underlyingChange = snapshot.prevClose > 0 ? (snapshot.close - snapshot.prevClose) / snapshot.prevClose : 0;
       const favorableUnderlyingMove = side === 'S' ? underlyingChange > 0 : underlyingChange < 0;
-      if (optionClose !== null && optionPrevClose !== null && Number.isFinite(optionClose) &&
+      if (optionClose !== null && typeof optionPrevClose === 'number' && Number.isFinite(optionClose) &&
         Number.isFinite(optionPrevClose) && optionClose > 0 && optionPrevClose > 0) {
         premiumObservations++;
         if (oiChangeAt(row) > 0 && optionClose < optionPrevClose && favorableUnderlyingMove) writerCompatibleSessions++;
