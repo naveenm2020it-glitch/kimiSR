@@ -1,7 +1,7 @@
 // Backtest orchestration test: synthetic day provider -> runBacktest -> selection.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import { runBacktest, loadStoredModel, createChronologicalSessionSplit, buildDataset, majorityClassBaseline } from '../src/lib/backtest';
-import { classifyCandidateOutcome, labelCandidate } from '../src/lib/levels';
+import { classifyCandidateOutcome, labelCandidate, FEATURE_NAMES } from '../src/lib/levels';
 
 const supportProbe = { level: 100, side: 'S', source: 'outcome classifier test' };
 const resistanceProbe = { level: 100, side: 'R', source: 'outcome classifier test' };
@@ -157,7 +157,7 @@ try {
 if (!holidayEndDateRejected || holidayEndDateCalls !== 0) throw new Error('backtest silently moved its end date off a non-trading day');
 
 const res = await runBacktest('NIFTY', '2026-11-30', 30, provider, () => {});
-console.log('days:', res.nDays, 'samples:', res.nSamples, 'validation baseline:', res.validationBaseline.toFixed(2), 'holdout baseline:', res.testBaseline.toFixed(2));
+console.log('days:', res.nDays, 'samples:', res.nSamples, 'ML note:', res.modelEvaluationNote);
 for (const r of res.rows) {
   console.log(`${r.chosen ? '*' : ' '} ${r.name}: train ${(r.trainAcc * 100).toFixed(1)} val ${(r.valAcc * 100).toFixed(1)} test ${(r.testAcc * 100).toFixed(1)} score ${r.score.toFixed(3)}`);
 }
@@ -170,30 +170,30 @@ if (res.rankStats.some((metric) => metric.touched !== metric.holdProxy + metric.
 if (res.rankStats.some((metric) => metric.pairedTouched > Math.min(metric.touched, metric.nearestTouched) || metric.pairedSelectedHoldProxy > metric.pairedTouched || metric.pairedNearestHoldProxy > metric.pairedTouched)) throw new Error('paired comparison includes dates where one of the two levels was not touched');
 if (res.rankStats.some((metric) => metric.pairedDeltaTouchHoldRate !== null && Math.abs(metric.pairedDeltaTouchHoldRate - ((metric.pairedSelectedHoldProxy - metric.pairedNearestHoldProxy) / metric.pairedTouched)) > 1e-12)) throw new Error('paired rank difference was not calculated on the same touched sessions');
 if (res.hasEdge) throw new Error('candidate-level model metrics must never activate ML before selected-rank validation');
-if (!res.modelEvaluationNote?.includes('Candidate-level model metrics are informational only')) throw new Error('backtest did not disclose that candidate-level model scores cannot activate ML');
+if (!res.modelEvaluationNote?.includes('ML model evaluation skipped') || res.rows.length || res.validationBaseline !== null || res.testBaseline !== null || res.chosenModel !== null) throw new Error('backtest did not safely skip ML when strict intraday labels left too few samples');
 
-const stored = loadStoredModel('NIFTY');
+const modelStorageKey = 'nsr.chosenModel.v12.NIFTY';
+if (store.has(modelStorageKey)) throw new Error('rank-only backtest persisted an unvalidated model');
 if (loadStoredModel('BANKNIFTY') !== null) throw new Error('NIFTY model leaked into BANKNIFTY');
-if (!stored) throw new Error('model not persisted');
+const stored = {
+  version: 12, symbol: 'NIFTY', name: 'Logistic regression',
+  params: { w: new Array(FEATURE_NAMES.length).fill(0), b: 0 },
+  scaler: { mean: new Array(FEATURE_NAMES.length).fill(0), std: new Array(FEATURE_NAMES.length).fill(1) },
+  featureNames: [...FEATURE_NAMES], trainAcc: 0.5, testAcc: 0.5,
+  validationBaseline: 0.5, testBaseline: 0.5, validationAcc: 0.5,
+  validationSamples: 5, validationSessions: 3, testSamples: 5, testSessions: 3,
+  hasEdge: false, nSamples: 50, trainedAt: Date.now(), trainedThrough: '2026-11-30',
+};
+store.set(modelStorageKey, JSON.stringify(stored));
+if (!loadStoredModel('NIFTY')) throw new Error('valid stored model was rejected');
 if (!loadStoredModel('NIFTY', '2026-11-30')) throw new Error('model should be available for its training-through date');
-if (!loadStoredModel('NIFTY', '2026-11-30')) throw new Error('recent model should remain usable on the next calendar day');
+if (!loadStoredModel('NIFTY', '2026-12-01')) throw new Error('recent model should remain usable within seven calendar days');
 if (loadStoredModel('NIFTY', '2026-11-26') !== null) throw new Error('model trained on future data was accepted');
 if (loadStoredModel('NIFTY', '2026-12-08') !== null) throw new Error('model older than seven calendar days was accepted');
-if (stored.name !== res.chosenModel) throw new Error('persisted model mismatch');
-if (stored.nSamples <= res.nSamples) throw new Error('final deployed model was not refit on the full labelled history after holdout evaluation');
-if (!Number.isFinite(stored.trainAcc) || stored.trainAcc < 0 || stored.trainAcc > 1) throw new Error('final model fit accuracy metadata is invalid');
-if (res.hasEdge) throw new Error('30-session fixture must not activate ML without the minimum independent validation sample');
-if (stored.version !== 12 || stored.symbol !== 'NIFTY' || stored.hasEdge !== res.hasEdge || stored.validationBaseline !== res.validationBaseline || stored.testBaseline !== res.testBaseline || stored.validationAcc !== res.rows.find((r) => r.chosen).valAcc || stored.validationSamples < 0 || stored.validationSessions < 0 || stored.testSamples < 0 || stored.testSessions < 0 || stored.trainedThrough !== '2026-11-30') throw new Error('persisted model validation metadata mismatch');
-if (res.rows.filter((r) => r.chosen).length !== 1) throw new Error('expected exactly one validation-selected model');
-if (res.rows.find((r) => r.chosen).score < Math.max(...res.rows.map((r) => r.score))) throw new Error('model selection did not use the highest validation score');
-const modelStorageKey = 'nsr.chosenModel.v12.NIFTY';
 const originalStoredModel = store.get(modelStorageKey);
 store.set(modelStorageKey, JSON.stringify({ ...stored, params: null }));
 if (loadStoredModel('NIFTY') !== null) throw new Error('null model parameters should be rejected');
-const malformedParams = stored.name === 'Logistic regression' ? { w: [], b: 0 }
-  : stored.name === 'Ridge regression' ? { w: [], b: 0, t: 0.5 }
-  : stored.name === 'k-NN (k=7)' ? { X: [], y: [] }
-  : { W1: [], b1: [], W2: [], b2: 0 };
+const malformedParams = { w: [], b: 0 };
 store.set(modelStorageKey, JSON.stringify({ ...stored, params: malformedParams }));
 if (loadStoredModel('NIFTY') !== null) throw new Error('model with malformed parameter dimensions should be rejected');
 store.set(modelStorageKey, JSON.stringify({ ...stored, featureNames: ['wrong-feature', ...stored.featureNames.slice(1)] }));
@@ -221,5 +221,5 @@ try {
 if (cancelledFetches !== 1 || loadStoredModel('BANKNIFTY') !== null) {
   throw new Error('cancelled backtest continued or persisted a partial model');
 }
-console.log('persisted model OK:', stored.name, 'samples', stored.nSamples);
+console.log('stored-model validation OK; rank-only replay correctly skipped ML training');
 console.log('ALL BACKTEST TESTS PASSED');
