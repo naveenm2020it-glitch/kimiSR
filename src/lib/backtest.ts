@@ -32,7 +32,7 @@ function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof
   else if (outcome === 'TOUCH_CLOSE_BREAK_PROXY') { counts.touched++; counts.breakProxy++; }
   else if (outcome === 'NO_TOUCH') counts.noTouch++;
   else if (outcome === 'GAP_THROUGH') counts.gapThrough++;
-  else if (outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL') counts.ambiguous++;
+  else if (outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL' || outcome === 'INTRADAY_BREACH_CLOSE_BACK') counts.ambiguous++;
   else counts.invalid++;
 }
 function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
@@ -224,7 +224,7 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       const outcome = classifyCandidateOutcome(c, snap.nextFut);
       if (outcome === 'NO_TOUCH') { outcomeCounts.noTouch++; continue; }
       if (outcome === 'GAP_THROUGH') { outcomeCounts.gapThrough++; continue; }
-      if (outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL') { outcomeCounts.ambiguous++; continue; }
+      if (outcome === 'AMBIGUOUS_CLOSE_AT_LEVEL' || outcome === 'INTRADAY_BREACH_CLOSE_BACK') { outcomeCounts.ambiguous++; continue; }
       if (outcome === 'INVALID_DATA') { outcomeCounts.invalid++; continue; }
       const features = extractFeatures(c, snap, cands);
       if (features.some((v) => !Number.isFinite(v))) {
