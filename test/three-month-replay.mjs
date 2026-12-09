@@ -56,11 +56,11 @@ async function main() {
   const ranks = result.rankStats;
   const orderedDays = expectedDates.map((date) => cache.get(date));
   const analysisIndex = expectedDates.indexOf('2026-12-07');
-  if (analysisIndex < 9 || !orderedDays[analysisIndex + 1]) throw new Error('Could not assemble the 10-session forecast window and 2026-12-08 outcome.');
+  if (analysisIndex < 1 || analysisIndex + 9 >= orderedDays.length) throw new Error('Could not assemble the 10-session forecast window and 2026-12-08 outcome.');
   const analysisDay = orderedDays[analysisIndex];
-  const analysisPrevDay = orderedDays[analysisIndex - 1];
-  const outcomeDay = orderedDays[analysisIndex + 1];
-  const historyDays = orderedDays.slice(analysisIndex - 9, analysisIndex + 1);
+  const analysisPrevDay = orderedDays[analysisIndex + 1];
+  const outcomeDay = orderedDays[analysisIndex - 1];
+  const historyDays = orderedDays.slice(analysisIndex, analysisIndex + 10).sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
   const forecastSnapshot = buildSnapshot(analysisDay, analysisPrevDay, outcomeDay, 'NIFTY', null);
   if (!forecastSnapshot?.nextFut) throw new Error('Could not build the 2026-12-08 NIFTY forecast snapshot.');
   const forecastCandidates = buildPersistentCandidates(historyDays, forecastSnapshot);
