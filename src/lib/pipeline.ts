@@ -5,7 +5,7 @@ import type { Candidate, ContractDeltaRow, DayData, LevelReport, ScoredLevel, St
 import { parseBhavcopy } from './bhavcopy';
 import { parseContractDelta } from './contractDelta';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
-import { contractDeltaFileName, fetchOfficialBhavcopy, fetchOfficialContractDelta, fetchOfficialLatestContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { contractDeltaFileName, fetchOfficialBhavcopy, fetchOfficialContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, listDownloadedFiles, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
@@ -59,37 +59,44 @@ async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDelta
   }
 }
 
-/** Use the newest valid locally saved official Delta first; only call the relay when none is available. */
-export async function fetchLatestSellerContractDelta(notAfterISO: string): Promise<{ tradeDate: string; rows: ContractDeltaRow[]; status: string }> {
+/** Load only the official Contract Delta report that matches the user's selected trading date. */
+export async function fetchSellerContractDelta(dateISO: string): Promise<{ tradeDate: string; rows: ContractDeltaRow[]; status: string }> {
   const localFiles = (await listDownloadedFiles())
-    .filter((file) => file.kind === 'contract-delta' && file.dateISO === notAfterISO)
-    .sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+    .filter((file) => file.kind === 'contract-delta' && file.dateISO === dateISO)
+    .sort((a, b) => b.savedAt - a.savedAt);
   for (const file of localFiles) {
     const blob = await getFileBlob(file.id);
     if (!blob) continue;
     try {
-      const parsed = parseContractDelta(await blob.text(), file.name, file.dateISO);
+      const parsed = parseContractDelta(await blob.text(), file.name, dateISO);
       return {
-        tradeDate: file.dateISO,
+        tradeDate: dateISO,
         rows: parsed.rows,
-        status: 'Mandatory NSE Contract Delta loaded from local storage: ' + file.name + ' (' + file.dateISO + ')',
+        status: 'Date-matched NSE Contract Delta loaded from local storage: ' + file.name,
       };
     } catch {
-      // Ignore invalid local copies and continue to the next eligible official report.
+      // Ignore invalid local copies and fetch a clean official copy for this exact date.
     }
   }
-  const attempt = await fetchOfficialLatestContractDelta(notAfterISO, (text, tradeDate) => {
-    parseContractDelta(text, contractDeltaFileName(tradeDate), tradeDate);
+
+  const fileName = contractDeltaFileName(dateISO);
+  const attempt = await fetchOfficialContractDelta(dateISO, (text) => {
+    parseContractDelta(text, fileName, dateISO);
   });
-  if (!attempt.ok || !attempt.text || !attempt.tradeDate) {
-    throw new Error('Latest NSE Contract Delta report is mandatory. ' + (attempt.error || 'No valid official report was returned.'));
+  if (!attempt.ok || !attempt.text) {
+    throw new Error(
+      'No valid NSE Contract Delta report is available for your selected trading date ' + dateISO + '. ' +
+      (attempt.error || 'NSE did not return a date-matched official report.') +
+      ' Seller Footprint will not substitute another date.',
+    );
   }
-  const parsed = parseContractDelta(attempt.text, contractDeltaFileName(attempt.tradeDate), attempt.tradeDate);
+
+  const parsed = parseContractDelta(attempt.text, fileName, dateISO);
   const bytes = new TextEncoder().encode(attempt.text);
   const meta: StoredFile = {
-    id: 'delta-' + attempt.tradeDate,
-    name: contractDeltaFileName(attempt.tradeDate),
-    dateISO: attempt.tradeDate,
+    id: 'delta-' + dateISO,
+    name: fileName,
+    dateISO,
     kind: 'contract-delta',
     size: bytes.byteLength,
     savedAt: Date.now(),
@@ -102,9 +109,9 @@ export async function fetchLatestSellerContractDelta(notAfterISO: string): Promi
     storageNote += '; local browser storage unavailable (' + (error instanceof Error ? error.message : String(error)) + ')';
   }
   return {
-    tradeDate: attempt.tradeDate,
+    tradeDate: dateISO,
     rows: parsed.rows,
-    status: 'Mandatory NSE Contract Delta ' + storageNote + ': ' + meta.name + ' (' + attempt.tradeDate + ')',
+    status: 'Date-matched NSE Contract Delta ' + storageNote + ': ' + fileName,
   };
 }
 

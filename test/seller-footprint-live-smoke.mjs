@@ -1,12 +1,12 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy.ts';
 import { parseContractDelta } from '../src/lib/contractDelta.ts';
 import { buildSellerFootprintReport } from '../src/lib/sellerFootprint.ts';
+import { recentWeekdays } from '../src/lib/nse.ts';
 
 const base = (process.env.PREVIEW_URL || 'https://kimi-sr-contract-delta-relay-20261208.onrender.com').replace(/\/+$/, '');
-const dates = [
-  '2026-12-08', '2026-12-07', '2026-12-04', '2026-12-03', '2026-12-02',
-  '2026-12-01', '2026-11-30', '2026-11-27', '2026-11-26', '2026-11-25',
-];
+const tradeDate = process.env.SELLER_SCAN_DATE || '2026-12-08';
+const selectedExpiry = process.env.SELLER_SCAN_EXPIRY || '2026-12-15';
+const dates = recentWeekdays(tradeDate, 10);
 
 async function fetchOk(url, label) {
   const response = await fetch(url, { cache: 'no-store' });
@@ -24,31 +24,41 @@ for (const date of dates) {
   const bytes = await response.arrayBuffer();
   const name = 'BhavCopy_NSE_FO_0_0_0_' + date.replaceAll('-', '') + '_F_0000.csv.zip';
   const parsed = await parseBhavcopy(bytes, name, date);
-  const nifty = parsed.day.contracts.filter((row) => row.symbol === 'NIFTY' && (row.type === 'CE' || row.type === 'PE'));
+  const nifty = parsed.day.contracts.filter((row) => row.symbol === 'NIFTY' && row.expiry === selectedExpiry && (row.type === 'CE' || row.type === 'PE'));
   if (!nifty.some((row) => row.type === 'CE') || !nifty.some((row) => row.type === 'PE')) {
-    throw new Error('UDiFF ' + date + ' does not contain NIFTY CE and PE contracts.');
+    throw new Error('UDiFF ' + date + ' does not contain both NIFTY CE and PE contracts for selected expiry ' + selectedExpiry + '.');
   }
   days.push(parsed.day);
-  process.stdout.write(JSON.stringify({ date, bytes: bytes.byteLength, niftyOptionRows: nifty.length }) + '\n');
+  process.stdout.write(JSON.stringify({ date, bytes: bytes.byteLength, niftySelectedExpiryRows: nifty.length }) + '\n');
 }
 
-const deltaDate = dates[0];
-const deltaResponse = await fetchOk(base + '/api/nse/contract-delta/latest?date=2026-12-09', 'latest Contract Delta on or before 2026-12-09');
-if (deltaResponse.headers.get('x-nse-trade-date') !== deltaDate) throw new Error('Latest Contract Delta trade date mismatch: expected ' + deltaDate + ', got ' + deltaResponse.headers.get('x-nse-trade-date'));
+const deltaResponse = await fetchOk(
+  base + '/api/nse/contract-delta?date=' + encodeURIComponent(tradeDate),
+  'date-matched Contract Delta for ' + tradeDate,
+);
+const deltaHeaderDate = deltaResponse.headers.get('x-nse-trade-date');
+if (deltaHeaderDate && deltaHeaderDate !== tradeDate) {
+  throw new Error('Contract Delta date mismatch: expected ' + tradeDate + ', got ' + deltaHeaderDate);
+}
 const deltaText = await deltaResponse.text();
 const delta = parseContractDelta(
   deltaText,
-  'Contract_Delta_' + deltaDate.slice(8, 10) + deltaDate.slice(5, 7) + deltaDate.slice(0, 4) + '.csv',
-  deltaDate,
+  'Contract_Delta_' + tradeDate.slice(8, 10) + tradeDate.slice(5, 7) + tradeDate.slice(0, 4) + '.csv',
+  tradeDate,
 );
 days[0] = { ...days[0], contractDeltas: delta.rows };
-const report = buildSellerFootprintReport(days, 'NIFTY');
+const report = buildSellerFootprintReport(days, 'NIFTY', selectedExpiry);
+if (report.tradeDate !== tradeDate) throw new Error('Engine ignored the user-selected trading date.');
+if (report.expiry !== selectedExpiry) throw new Error('Engine ignored the user-selected expiry.');
+if (!report.zones.some((zone) => zone.side === 'S')) throw new Error('No support zone was generated in the selected-input smoke test.');
+if (!report.zones.some((zone) => zone.side === 'R')) throw new Error('No resistance zone was generated in the selected-input smoke test.');
 process.stdout.write(JSON.stringify({
   result: 'PASS',
-  deltaDate: deltaResponse.headers.get('x-nse-trade-date'),
-  tradeDate: report.tradeDate,
+  requestedTradeDate: tradeDate,
+  outputTradeDate: report.tradeDate,
+  requestedExpiry: selectedExpiry,
+  outputExpiry: report.expiry,
   forDate: report.forDate,
-  expiry: report.expiry,
   sessionsUsed: report.historySessions,
   deltaRows: report.deltaRows,
   ceCoverage: report.deltaCoverage.CE,

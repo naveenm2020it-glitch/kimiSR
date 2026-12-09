@@ -7,7 +7,7 @@ import { SellerFootprintPanel } from '@/components/SellerFootprintPanel';
 import { LibraryPanel } from '@/components/LibraryPanel';
 import type { AnalysisOutcome } from '@/lib/pipeline';
 import { buildSellerFootprintReport, type SellerFootprintReport } from '@/lib/sellerFootprint';
-import { analyze, fetchDay, fetchLatestSellerContractDelta, importBhavcopyFile } from '@/lib/pipeline';
+import { analyze, fetchDay, fetchSellerContractDelta, importBhavcopyFile } from '@/lib/pipeline';
 import { allExpiries } from '@/lib/levels';
 import { loadStoredModel, runBacktest } from '@/lib/backtest';
 import type { BacktestResult, DayData, StoredFile, StoredModel, StoredReport } from '@/types';
@@ -174,15 +174,9 @@ export default function App() {
       if (!expiry) {
         throw new Error('Select an expiry in section 2 before running seller footprints.');
       }
-      setSellerProgress('Checking the official NSE Contract Delta report for selected date ' + requestedDate + '…');
-      const delta = await fetchLatestSellerContractDelta(requestedDate);
-      if (delta.tradeDate !== requestedDate) {
-        throw new Error(
-          'No exact NSE Contract Delta report is available for your selected date ' + requestedDate +
-          '. The newest report available on or before that date is ' + delta.tradeDate +
-          '. Select that report date only when its UDiFF data is also the date you want to analyze. A later report will not be used.',
-        );
-      }
+      setSellerProgress('Downloading the official NSE Contract Delta report for selected date ' + requestedDate + '…');
+      const delta = await fetchSellerContractDelta(requestedDate);
+      if (delta.tradeDate !== requestedDate) throw new Error('Contract Delta date mismatch. Expected ' + requestedDate + ', received ' + delta.tradeDate + '.');
       const dates = recentWeekdays(requestedDate, 10);
       const days: DayData[] = [];
       for (let index = 0; index < dates.length; index++) {
@@ -192,13 +186,13 @@ export default function App() {
         const day = index === 0 ? { ...resultDay, contractDeltas: delta.rows } : resultDay;
         days.push(day);
         setSellerProgress('Using selected date ' + requestedDate + ' · expiry ' + (requestedExpiry ?? expiry) +
-          ' · validated NSE UDiFF ' + date + ' (' + (index + 1) + '/10) · exact-date Contract Delta matched');
+          ' · validated NSE UDiFF ' + date + ' (' + (index + 1) + '/10) · Contract Delta exactly matched to selected date');
       }
       if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
       const report = buildSellerFootprintReport(days, runSymbol, requestedExpiry);
       setSellerReport(report);
       setSellerProgress('Completed · selected date ' + report.tradeDate + ' · selected expiry ' + report.expiry +
-        ' · ' + report.historySessions + ' same-expiry sessions checked · exact-date Contract Delta loaded');
+        ' · ' + report.historySessions + ' same-expiry sessions checked · date-matched Contract Delta loaded');
       toast.success('Seller footprint scan completed', { description: report.zones.length + ' evidence-qualified zones found.' });
     } catch (e) {
       if (request === sellerRequestRef.current) {
