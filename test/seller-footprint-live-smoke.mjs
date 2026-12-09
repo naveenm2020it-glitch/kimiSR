@@ -32,6 +32,16 @@ for (const date of dates) {
   process.stdout.write(JSON.stringify({ date, bytes: bytes.byteLength, niftySelectedExpiryRows: nifty.length }) + '\n');
 }
 
+const unavailableResponse = await fetch(base + '/api/nse/contract-delta?date=2026-12-07', { cache: 'no-store' });
+if (unavailableResponse.status !== 404) {
+  throw new Error('Expected 404 for unavailable 07-Dec-2026 Contract Delta; received HTTP ' + unavailableResponse.status);
+}
+const unavailableBody = await unavailableResponse.json();
+if (unavailableBody.code !== 'NSE_DELTA_NOT_LISTED' ||
+    !unavailableBody.details?.some((item) => item.includes('Contract_Delta_08122026.csv'))) {
+  throw new Error('The unavailable-date response did not explain that only the 08-Dec report is listed: ' + JSON.stringify(unavailableBody));
+}
+
 const deltaResponse = await fetchOk(
   base + '/api/nse/contract-delta?date=' + encodeURIComponent(tradeDate),
   'date-matched Contract Delta for ' + tradeDate,
