@@ -1,11 +1,11 @@
 // High-level orchestration: fetch (cache-first) -> parse -> snapshot ->
 // candidates -> model scoring -> final levels -> persisted report.
 
-import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
+import type { Candidate, ContractDeltaRow, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
+import { parseContractDelta } from './contractDelta';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
-import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
-import { loadStoredModel } from './backtest';
+import { contractDeltaFileName, fetchOfficialBhavcopy, fetchOfficialContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
@@ -14,19 +14,64 @@ export interface FetchDayResult {
   day: DayData;
   fromCache: boolean;
   proxy: string;
+  deltaAvailable?: boolean;
+  deltaStatus?: string;
+}
+
+/** Cache-first NSE Clearing delta loader. A missing report safely leaves the old resistance score active. */
+async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDeltaRow[] | null; status: string }> {
+  const cached = await findFileByDate(dateISO, 'contract-delta');
+  if (cached) {
+    const blob = await getFileBlob(cached.id);
+    if (blob) {
+      try {
+        const parsed = parseContractDelta(await blob.text(), cached.name, dateISO);
+        return { rows: parsed.rows, status: 'NSE EOD Contract Delta loaded from local storage' };
+      } catch {
+        try { await deleteDownloadedFile(cached.id); } catch { /* a fresh archive can still be downloaded */ }
+      }
+    }
+  }
+
+  const fileName = contractDeltaFileName(dateISO);
+  const attempt = await fetchOfficialContractDelta(dateISO, (text) => {
+    parseContractDelta(text, fileName, dateISO);
+  });
+  if (!attempt.ok || !attempt.text) {
+    return { rows: null, status: 'Contract Delta unavailable; original R1/R2 scoring used. ' + (attempt.error || 'No valid NSE CSV received.') };
+  }
+  const parsed = parseContractDelta(attempt.text, fileName, dateISO);
+  const bytes = new TextEncoder().encode(attempt.text);
+  const meta: StoredFile = {
+    id: `delta-${dateISO}`,
+    name: fileName,
+    dateISO,
+    kind: 'contract-delta',
+    size: bytes.byteLength,
+    savedAt: Date.now(),
+    url: 'https://www.nseindia.com/all-reports-derivatives',
+  };
+  try {
+    await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
+    return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and stored locally via ' + attempt.usedProxy };
+  } catch (error) {
+    return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and used; local browser storage failed (' + (error instanceof Error ? error.message : String(error)) + ')' };
+  }
 }
 
 /** Cache-first day fetcher: local store -> NSE relay -> bounded browser fallbacks. */
-export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
+export async function fetchDay(dateISO: string, includeContractDelta = false): Promise<FetchDayResult> {
   if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet. Update the calendar before downloading or analysing this date.`);
   if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
-  const cached = await findFileByDate(dateISO);
+  const cached = await findFileByDate(dateISO, 'bhavcopy');
   if (cached) {
     const blob = await getFileBlob(cached.id);
     if (blob) {
       try {
         const { day } = await parseBhavcopy(await blob.arrayBuffer(), cached.name, dateISO);
-        return { day, fromCache: true, proxy: 'local storage' };
+        if (!includeContractDelta) return { day, fromCache: true, proxy: 'local storage' };
+        const delta = await loadContractDelta(dateISO);
+        return { day: delta.rows ? { ...day, contractDeltas: delta.rows } : day, fromCache: true, proxy: 'local storage', deltaAvailable: delta.rows !== null, deltaStatus: delta.status };
       } catch {
         // A corrupt or obsolete local copy must not block a fresh NSE download.
         try { await deleteDownloadedFile(cached.id); } catch { /* the fresh write below can still replace it */ }
@@ -60,7 +105,9 @@ export async function fetchDay(dateISO: string): Promise<FetchDayResult> {
     url: sourceUrl,
   };
   await saveDownloadedFile(meta, new Blob([outcome.bytes]));
-  return { day, fromCache: false, proxy: outcome.usedProxy };
+  if (!includeContractDelta) return { day, fromCache: false, proxy: outcome.usedProxy };
+  const delta = await loadContractDelta(dateISO);
+  return { day: delta.rows ? { ...day, contractDeltas: delta.rows } : day, fromCache: false, proxy: outcome.usedProxy, deltaAvailable: delta.rows !== null, deltaStatus: delta.status };
 }
 
 /** Import a user-downloaded NSE-format bhavcopy without relying on public CORS proxies. */
@@ -105,7 +152,7 @@ async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promi
   return null;
 }
 
-function reasonFor(cand: Candidate, score: number): string[] {
+function reasonFor(cand: Candidate, score: number, snap?: ReturnType<typeof buildSnapshot>): string[] {
   const reasons: string[] = [`Source pattern: ${cand.source}`];
   if (score >= 0.62) reasons.push('Higher relative ranking score; this is not a calibrated probability');
   else if (score >= 0.5) reasons.push('Mid-range relative ranking score; this is not a calibrated probability');
@@ -114,6 +161,12 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
+  if (cand.side === 'R' && snap?.deltaCoverage?.complete) {
+    const row = snap.strikes.find((strike) => strike.strike === cand.level);
+    if (row && typeof row.ceDeltaFactor === 'number' && typeof row.ceDeltaOi === 'number') {
+      reasons.push(`NSE Clearing EOD Contract Delta: CE delta factor ${row.ceDeltaFactor.toFixed(4)}; futures-equivalent OI ${Math.round(row.ceDeltaOi).toLocaleString('en-IN')} (15% secondary resistance-ranking blend)`);
+    }
+  }
   return reasons;
 }
 
@@ -132,7 +185,7 @@ export async function analyze(
   expiryOverride: string | null,
   isCurrent: () => boolean = () => true,
 ): Promise<AnalysisOutcome> {
-  const main = await fetchDay(tradeDateISO);
+  const main = await fetchDay(tradeDateISO, true);
   const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
   if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
   const mainCoverage = underlyingPriceCoverage(main.day, symbol);
@@ -158,17 +211,16 @@ export async function analyze(
   ));
   if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
 
-  const storedModel = loadStoredModel(symbol, tradeDateISO);
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
   // Keep ML out of production scoring until selected-rank validation is implemented and passes.
   const selection = selectPublishedLevels(snap, cands);
   const scored: ScoredLevel[] = selection.scored.map((candidate) => ({
     ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
+    reasons: reasonFor(candidate, candidate.score, snap),
   }));
   const selected = selection.selected.map((candidate) => ({
     ...candidate,
-    reasons: reasonFor(candidate, candidate.score),
+    reasons: reasonFor(candidate, candidate.score, snap),
   }));
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
@@ -185,9 +237,11 @@ export async function analyze(
     expiry: snap.expiry,
     close: snap.close,
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
-    modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
+    modelName: snap.deltaCoverage?.complete
+      ? 'Heuristic ranking (NSE EOD Contract Delta blended into R1/R2 only; S1/S2 unchanged; ML disabled)'
+      : 'Heuristic ranking (NSE Contract Delta unavailable/incomplete; original R1/R2 fallback; ML disabled)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. ${snap.deltaCoverage?.complete ? `NSE Clearing EOD Contract Delta loaded (${snap.deltaCoverage.matched}/${snap.deltaCoverage.eligible} active CE strikes matched); a 15% delta-equivalent OI component affects R1/R2 ranking only. S1/S2 remain unchanged.` : 'NSE Clearing EOD Contract Delta was unavailable or below 95% strike coverage; original R1/R2 scoring was retained.'} Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -263,8 +317,10 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       ),
     '',
     bar,
-    '  Method: selected-expiry OI walls/additions, side-specific option volume,',
-    '  and futures OHLC shifted to the underlying scale using closing basis.',
+    '  Method: selected-expiry OI walls/additions and side-specific option volume.',
+    '  R1/R2 optionally use a 15% NSE EOD Contract Delta-equivalent OI blend',
+    '  when at least 95% of active CE strikes match; S1/S2 use unchanged PE logic.',
+    '  Futures OHLC is shifted to the underlying scale using closing basis.',
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
     '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
