@@ -37,6 +37,8 @@ export interface StrikeData {
   peVol: number;
   ceClose: number | null;
   peClose: number | null;
+  cePrevClose?: number | null;
+  pePrevClose?: number | null;
 }
 
 export interface FutData {
@@ -67,10 +69,25 @@ export interface MarketSnapshot {
 
 export type Side = 'S' | 'R';
 
+export interface CandidateHistoryEvidence {
+  optionSessions: number;
+  oiPersistence: number;
+  averageOiStrength: number;
+  writerCompatibleRate: number;
+  premiumObservations: number;
+  averageVolumeStrength: number;
+  priceTouches: number;
+  priceHoldSessions: number;
+  priceBreakSessions: number;
+  priceGapThrough: number;
+  priceHoldRate: number;
+}
+
 export interface Candidate {
   level: number;
   side: Side;
   source: string;
+  history?: CandidateHistoryEvidence;
 }
 
 export interface ScoredLevel extends Candidate {
@@ -131,6 +148,21 @@ export interface SelectedRankMetric {
   pairedSelectedHoldRate: number | null;
   pairedNearestHoldRate: number | null;
   pairedDeltaTouchHoldRate: number | null;
+  mainSelectedSessions: number;
+  mainTouched: number;
+  mainHoldProxy: number;
+  mainBreakProxy: number;
+  mainNoTouch: number;
+  mainGapThrough: number;
+  mainInvalid: number;
+  mainAmbiguous: number;
+  mainTouchHoldRate: number | null;
+  pairedMainTouched: number;
+  pairedSelectedHoldProxyMain: number;
+  pairedMainHoldProxy: number;
+  pairedSelectedMainHoldRate: number | null;
+  pairedMainHoldRate: number | null;
+  pairedDeltaMainTouchHoldRate: number | null;
 }
 
 export interface BacktestResult {

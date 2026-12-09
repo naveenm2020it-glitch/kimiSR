@@ -26,7 +26,7 @@ function mergeFut(rows: ContractRow[]): FutData | null {
 
 function nearestFutureExpiry(day: DayData, symbol: string): string | null {
   const expiries = [...new Set(day.contracts
-    .filter((c) => c.symbol === symbol && c.type === 'FUT' && c.expiry >= day.tradeDate)
+    .filter((c) => c.symbol === symbol && c.type === 'FUT' && c.expiry > day.tradeDate)
     .map((c) => c.expiry))].sort();
   return expiries[0] ?? null;
 }
@@ -79,7 +79,7 @@ function alignFutureToUnderlying(fut: FutData | null, underlying: number | null)
 export function allExpiries(day: DayData, symbol: string, onOrAfter: string): string[] {
   const set = new Set<string>();
   for (const c of day.contracts) {
-    if (c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && c.expiry >= onOrAfter) set.add(c.expiry);
+    if (c.symbol === symbol && (c.type === 'CE' || c.type === 'PE') && c.expiry > onOrAfter) set.add(c.expiry);
   }
   return [...set].sort();
 }
@@ -112,13 +112,13 @@ export function buildSnapshot(
     if (c.strike <= 0) continue;
     let s = byStrike.get(c.strike);
     if (!s) {
-      s = { strike: c.strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0, ceClose: null, peClose: null };
+      s = { strike: c.strike, ceOi: 0, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0, ceClose: null, peClose: null, cePrevClose: null, pePrevClose: null };
       byStrike.set(c.strike, s);
     }
     if (c.type === 'CE') {
-      s.ceOi += c.oi; s.ceOiChg += c.oiChg; s.ceVol += c.volume; if (Number.isFinite(c.close)) s.ceClose = c.close;
+      s.ceOi += c.oi; s.ceOiChg += c.oiChg; s.ceVol += c.volume; if (Number.isFinite(c.close)) s.ceClose = c.close; if (Number.isFinite(c.prevClose)) s.cePrevClose = c.prevClose;
     } else {
-      s.peOi += c.oi; s.peOiChg += c.oiChg; s.peVol += c.volume; if (Number.isFinite(c.close)) s.peClose = c.close;
+      s.peOi += c.oi; s.peOiChg += c.oiChg; s.peVol += c.volume; if (Number.isFinite(c.close)) s.peClose = c.close; if (Number.isFinite(c.prevClose)) s.pePrevClose = c.prevClose;
     }
   }
   const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
@@ -244,6 +244,45 @@ export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceCl
 export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
   const scored = candidates.map((candidate) => {
     const features = extractFeatures(candidate, snap, candidates);
+    if (features.some((value) => !Number.isFinite(value))) throw new Error('Candidate feature data is non-computable for ' + candidate.side + ' at ' + candidate.level + '.');
+    const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
+    const h = candidate.history;
+    const oiAddition = Math.max(0, Math.min(1, features[2]));
+    const score = h
+      ? 0.20 * h.oiPersistence + 0.20 * h.writerCompatibleRate + 0.20 * h.priceHoldRate +
+        0.10 * h.averageOiStrength + 0.10 * h.averageVolumeStrength + 0.10 * oiAddition + 0.10 * proximity
+      : 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    if (!Number.isFinite(score)) throw new Error('Candidate score is non-computable for ' + candidate.side + ' at ' + candidate.level + '.');
+    return { ...candidate, score, rank: 0, reasons: [] };
+  });
+  const eligible = scored.filter((candidate) => {
+    const h = candidate.history;
+    if (!h) return true;
+    if (h.optionSessions < 8) return false;
+    const persistentOi = h.oiPersistence >= 0.30 && h.averageOiStrength >= 0.50;
+    const writerCompatible = h.premiumObservations >= 5 && h.writerCompatibleRate >= 0.30;
+    const priceConfirmed = h.priceTouches >= 3 && h.priceHoldSessions + h.priceBreakSessions >= 3 && h.priceHoldRate >= 0.55;
+    return persistentOi || writerCompatible || priceConfirmed;
+  });
+  const minSep = Math.max(strikeGridInterval(snap), snap.close * 0.0008);
+  const pick = (pool: ScoredLevel[], byScore: boolean) => {
+    const chosen: ScoredLevel[] = [];
+    const compareDistance = (a: ScoredLevel, b: ScoredLevel) => Math.abs(a.level - snap.close) - Math.abs(b.level - snap.close) || a.level - b.level || a.source.localeCompare(b.source);
+    const sorted = pool.slice().sort((a, b) => (byScore ? b.score - a.score : 0) || compareDistance(a, b));
+    for (const candidate of sorted) {
+      if (chosen.every((item) => Math.abs(item.level - candidate.level) >= minSep)) chosen.push(candidate);
+      if (chosen.length === 2) break;
+    }
+    return rankCandidatesByProximity(chosen, snap.close);
+  };
+  const selected = [...pick(eligible.filter((item) => item.side === 'S'), true), ...pick(eligible.filter((item) => item.side === 'R'), true)];
+  const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
+  return { scored, selected, nearest };
+}
+
+export function selectPublishedLevelsLegacy(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
+  const scored = candidates.map((candidate) => {
+    const features = extractFeatures(candidate, snap, candidates);
     if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${candidate.side} at ${candidate.level}.`);
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
     const score = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
@@ -354,6 +393,8 @@ export function classifyCandidateOutcome(cand: Candidate, nextFut: FutData): Can
     nextFut.close < nextFut.low || nextFut.close > nextFut.high ||
     (cand.side !== 'S' && cand.side !== 'R')) return 'INVALID_DATA';
 
+  const openedBeyond = cand.side === 'S' ? nextFut.open < cand.level : nextFut.open > cand.level;
+  if (openedBeyond) return 'GAP_THROUGH';
   const touched = nextFut.low <= cand.level && nextFut.high >= cand.level;
   if (!touched) {
     if (cand.side === 'S' && nextFut.high < cand.level) return 'GAP_THROUGH';
