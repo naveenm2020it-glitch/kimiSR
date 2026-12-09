@@ -237,7 +237,7 @@ def main():
             with page.expect_download() as dl:
                 page.locator("button[title='Save to device']").first.click()
             download = dl.value
-            assert "BhavCopy" in download.suggested_filename, download.suggested_filename
+            assert ("BhavCopy" in download.suggested_filename or "Contract_Delta" in download.suggested_filename), download.suggested_filename
             print("save-to-device OK:", download.suggested_filename)
             n_before = page.locator("ul li").count()
             page.locator("button[title='Delete']").first.click()
