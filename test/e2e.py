@@ -177,6 +177,8 @@ def main():
             page.goto(BASE, wait_until="networkidle")
             page.wait_for_timeout(800)
 
+            service_worker = page.evaluate("fetch('./sw.js', { cache: 'no-store' }).then((r) => r.text())")
+            assert "nse-app-shell-v2" in service_worker, "new network-first app-shell worker was not deployed"
             assert page.locator("h1").inner_text().strip().upper().startswith("NSE"), "header missing"
             manifest_href = page.locator('link[rel="manifest"]').get_attribute("href")
             assert manifest_href, "PWA manifest link missing"
