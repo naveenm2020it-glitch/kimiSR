@@ -222,8 +222,10 @@ def main():
             # Seller Footprint UI integration: test a historical date and non-nearest expiry.
             seller_date = "2026-12-07"
             date_input.fill(seller_date)
-            page.get_by_role("button", name=re.compile("Download NSE report")).click()
             page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            expiry_sel = page.locator("select").nth(1)
+            expiry_options = expiry_sel.locator("option").evaluate_all("(options) => options.map((option) => option.value)")
+            assert "2026-12-15" in expiry_options, "selected-date expiry list did not include 15-Dec-2026"
             expiry_sel.select_option("2026-12-15")
             body_text = page.locator("body").inner_text()
             assert "Trading date: 2026-12-07" in body_text, "Seller Footprint did not display the selected date"
@@ -242,7 +244,6 @@ def main():
 
             # Restore the original date before testing the standard S/R engine.
             date_input.fill(initial_date)
-            page.get_by_role("button", name=re.compile("Download NSE report")).click()
             page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
             expiry_sel = page.locator("select").nth(1)
 
