@@ -1,7 +1,7 @@
 import { parseBhavcopy } from '../src/lib/bhavcopy.ts';
 import { parseContractDelta } from '../src/lib/contractDelta.ts';
 import { buildSellerFootprintReport } from '../src/lib/sellerFootprint.ts';
-import { recentArchiveDates, NSE_UDIFF_START_DATE } from '../src/lib/nse.ts';
+import { recentArchiveDates, isNseFoTradingSessionDate, NSE_UDIFF_START_DATE } from '../src/lib/nse.ts';
 
 const base = (process.env.PREVIEW_URL || 'https://kimi-sr-contract-delta-relay-20261208.onrender.com').replace(/\/+$/, '');
 const tradeDate = process.env.SELLER_SCAN_DATE || '2026-12-07';
@@ -20,6 +20,10 @@ async function fetchResponse(url, label) {
 const days = [];
 for (const date of candidateDates) {
   if (date < NSE_UDIFF_START_DATE || days.length >= 10) break;
+  if (!isNseFoTradingSessionDate(date)) {
+    process.stdout.write(JSON.stringify({ date, skipped: 'not a scheduled NSE F&O session in the verified calendar' }) + '\\n');
+    continue;
+  }
   const response = await fetchResponse(
     base + '/api/nse/bhavcopy?date=' + encodeURIComponent(date),
     'UDiFF ' + date,
