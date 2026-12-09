@@ -162,7 +162,7 @@ export default function App() {
     const request = ++sellerRequestRef.current;
     const runSymbol = symbol;
     const requestedDate = tradeDate;
-    const requestedExpiry = expiryTouched ? expiry : null;
+    const requestedExpiry = expiry;
     const selectedDay = loadedDay?.tradeDate === requestedDate ? loadedDay : null;
     setSellerLoading(true);
     setSellerError(null);
