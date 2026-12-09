@@ -55,14 +55,14 @@ export function SellerFootprintPanel(p: Props) {
           <Badge variant="outline">10-session · NSE EOD</Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          Uses exactly the trading date and expiry selected in sections 1 and 2. First load the selected NSE UDiFF, choose your expiry, then run. NSE must have published a Contract Delta report for that exact trading date; later reports are never substituted. PE support and CE resistance are calculated separately.
+          Uses the trading date and expiry selected in sections 1 and 2. The bhavcopy loads when you change the date; choose any expiry listed for that date, then run. The scan fetches the exact-date NSE Contract Delta and the prior ten available NSE F&O sessions. PE support and CE resistance remain separate.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
         <Button className="w-full" onClick={p.onRun} disabled={p.loading || !p.canRun}>
           {p.loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Scanning NSE reports…</> : <><Radar className="mr-2 h-4 w-4" />Find seller footprint zones</>}
         </Button>
-        {!p.canRun && <p className="text-xs text-muted-foreground">Step 1: Click “Download NSE report” in section 1 for {p.tradeDate}. Step 2: choose your expiry in section 2. Then run Seller Footprint. The scan uses these exact inputs.</p>}
+        {!p.canRun && <p className="text-xs text-muted-foreground">Select a trading date. The UDiFF report loads automatically; choose an expiry from the contracts available on that date, then run Seller Footprint.</p>}
         {p.loading && <p className="text-xs text-muted-foreground">{p.progress}</p>}
         {p.error && <p className="text-xs text-destructive leading-relaxed">{p.error}</p>}
         <p className="text-[11px] text-muted-foreground">Selected scan inputs · Trading date: {p.tradeDate} · Expiry: {p.expiry ?? 'load NSE data to choose'}</p>
