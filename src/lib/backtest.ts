@@ -2,13 +2,13 @@
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
 import type { BacktestResult, DayData, ModelComparisonRow, SelectedRankMetric, StoredModel } from '@/types';
-import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, selectPublishedLevels, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
+import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, selectPublishedLevels, selectPublishedLevelsLegacy, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
+import { buildPersistentCandidates } from './persistent-oi';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
 import { isNseFoTradingSessionDate, recentWeekdays } from './nse';
 
 const MODEL_KEY_PREFIX = 'nsr.chosenModel.v12';
 const modelKey = (symbol: string) => `${MODEL_KEY_PREFIX}.${symbol}`;
-const MAX_CANDS_PER_SIDE = 6;
 
 export interface DayProvider {
   (dateISO: string): Promise<DayData | null>;
@@ -23,7 +23,7 @@ export interface BacktestProgress {
 
 type RankKey = SelectedRankMetric['rank'];
 type MutableRankCounts = { selectedSessions: number; touched: number; holdProxy: number; breakProxy: number; noTouch: number; gapThrough: number; ambiguous: number; invalid: number };
-type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts; pairedTouched: number; pairedSelectedHoldProxy: number; pairedNearestHoldProxy: number };
+type MutableRankMetric = { rank: RankKey; selected: MutableRankCounts; nearest: MutableRankCounts; main: MutableRankCounts; pairedTouched: number; pairedSelectedHoldProxy: number; pairedNearestHoldProxy: number; pairedMainTouched: number; pairedSelectedHoldProxyMain: number; pairedMainHoldProxy: number };
 const rankKeys: RankKey[] = ['S1', 'S2', 'R1', 'R2'];
 const emptyRankCounts = (): MutableRankCounts => ({ selectedSessions: 0, touched: 0, holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, ambiguous: 0, invalid: 0 });
 function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof classifyCandidateOutcome>): void {
@@ -36,11 +36,14 @@ function recordRankOutcome(counts: MutableRankCounts, outcome: ReturnType<typeof
   else counts.invalid++;
 }
 function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
-  return metrics.map(({ rank, selected, nearest, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy }) => {
+  return metrics.map(({ rank, selected, nearest, main, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy, pairedMainTouched, pairedSelectedHoldProxyMain, pairedMainHoldProxy }) => {
     const touchHoldRate = selected.touched ? selected.holdProxy / selected.touched : null;
     const nearestTouchHoldRate = nearest.touched ? nearest.holdProxy / nearest.touched : null;
     const pairedSelectedHoldRate = pairedTouched ? pairedSelectedHoldProxy / pairedTouched : null;
     const pairedNearestHoldRate = pairedTouched ? pairedNearestHoldProxy / pairedTouched : null;
+    const mainTouchHoldRate = main.touched ? main.holdProxy / main.touched : null;
+    const pairedSelectedMainHoldRate = pairedMainTouched ? pairedSelectedHoldProxyMain / pairedMainTouched : null;
+    const pairedMainHoldRate = pairedMainTouched ? pairedMainHoldProxy / pairedMainTouched : null;
     return {
       rank, selectedSessions: selected.selectedSessions, touched: selected.touched,
       holdProxy: selected.holdProxy, breakProxy: selected.breakProxy, noTouch: selected.noTouch,
@@ -51,6 +54,12 @@ function finishRankMetrics(metrics: MutableRankMetric[]): SelectedRankMetric[] {
       nearestTouchHoldRate, pairedTouched, pairedSelectedHoldProxy, pairedNearestHoldProxy,
       pairedSelectedHoldRate, pairedNearestHoldRate,
       pairedDeltaTouchHoldRate: pairedSelectedHoldRate !== null && pairedNearestHoldRate !== null ? pairedSelectedHoldRate - pairedNearestHoldRate : null,
+      mainSelectedSessions: main.selectedSessions, mainTouched: main.touched, mainHoldProxy: main.holdProxy,
+      mainBreakProxy: main.breakProxy, mainNoTouch: main.noTouch, mainGapThrough: main.gapThrough,
+      mainInvalid: main.invalid, mainAmbiguous: main.ambiguous, mainTouchHoldRate,
+      pairedMainTouched, pairedSelectedHoldProxyMain, pairedMainHoldProxy,
+      pairedSelectedMainHoldRate, pairedMainHoldRate,
+      pairedDeltaMainTouchHoldRate: pairedSelectedMainHoldRate !== null && pairedMainHoldRate !== null ? pairedSelectedMainHoldRate - pairedMainHoldRate : null,
     };
   });
 }
@@ -100,16 +109,16 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
   const daysUsed: string[] = [];
   const excludedSessions: { date: string; reason: string }[] = [];
   const outcomeCounts = { holdProxy: 0, breakProxy: 0, noTouch: 0, gapThrough: 0, ambiguous: 0, invalid: 0 };
-  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts(), pairedTouched: 0, pairedSelectedHoldProxy: 0, pairedNearestHoldProxy: 0 }));
-  if (sorted.length) excludedSessions.push({ date: sorted[0].tradeDate, reason: 'No earlier session is available to build previous-session features.' });
-  if (sorted.length > 1) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
-  for (let i = 1; i < sorted.length - 1; i++) {
+  const rankMetrics: MutableRankMetric[] = rankKeys.map((rank) => ({ rank, selected: emptyRankCounts(), nearest: emptyRankCounts(), main: emptyRankCounts(), pairedTouched: 0, pairedSelectedHoldProxy: 0, pairedNearestHoldProxy: 0, pairedMainTouched: 0, pairedSelectedHoldProxyMain: 0, pairedMainHoldProxy: 0 }));
+  for (let i = 0; i < Math.min(9, sorted.length); i++) excludedSessions.push({ date: sorted[i].tradeDate, reason: 'Ten consecutive sessions are required for the persistent evidence window; warm-up only.' });
+  if (sorted.length) excludedSessions.push({ date: sorted[sorted.length - 1].tradeDate, reason: 'No following session is available to build the next-session outcome label.' });
+  for (let i = 9; i < sorted.length - 1; i++) {
     const day = sorted[i];
     const prevDay = sorted[i - 1];
     const nextDay = sorted[i + 1];
+    const historyDays = sorted.slice(i - 9, i + 1);
     const coverageIssues = [
-      { date: prevDay.tradeDate, coverage: underlyingPriceCoverage(prevDay, symbol) },
-      { date: day.tradeDate, coverage: underlyingPriceCoverage(day, symbol) },
+      ...historyDays.map((historyDay) => ({ date: historyDay.tradeDate, coverage: underlyingPriceCoverage(historyDay, symbol) })),
       { date: nextDay.tradeDate, coverage: underlyingPriceCoverage(nextDay, symbol) },
     ].filter((item) => item.coverage.total > 0 && item.coverage.missing > 0);
     if (coverageIssues.length) {
@@ -121,9 +130,11 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       });
       continue;
     }
-    if (hasMissingTradingSessionBetween(prevDay.tradeDate, day.tradeDate, available) ||
-      hasMissingTradingSessionBetween(day.tradeDate, nextDay.tradeDate, available)) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'A scheduled NSE F&O session is missing immediately before or after this date; no feature or label was created across the gap.' });
+    const missingHistorySession = historyDays.some((historyDay, index) =>
+      index > 0 && hasMissingTradingSessionBetween(historyDays[index - 1].tradeDate, historyDay.tradeDate, available),
+    );
+    if (missingHistorySession || hasMissingTradingSessionBetween(day.tradeDate, nextDay.tradeDate, available)) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'A scheduled NSE F&O session is missing within the 10-session evidence window or before the outcome session.' });
       continue;
     }
     const snap = buildSnapshot(day, prevDay, nextDay, symbol, null);
@@ -139,11 +150,14 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Previous-session underlying close is unavailable.' });
       continue;
     }
-    const nearCandidates = generateCandidates(snap)
-      .filter((c) => Math.abs(c.level - snap.close) / snap.close < 0.02);
-    const cands = selectNearestCandidates(snap, nearCandidates, MAX_CANDS_PER_SIDE);
+    let cands;
+    try { cands = buildPersistentCandidates(historyDays, snap); }
+    catch (error) {
+      excludedSessions.push({ date: day.tradeDate, reason: 'Persistent evidence window rejected: ' + (error instanceof Error ? error.message : String(error)) });
+      continue;
+    }
     if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis requires at least two distinct support and two distinct resistance candidates; this session was excluded to keep backtest eligibility aligned.' });
+      excludedSessions.push({ date: day.tradeDate, reason: 'Ten-session evidence did not produce two candidates on each side; weak levels were not fabricated.' });
       continue;
     }
     let publication: ReturnType<typeof selectPublishedLevels> | null = null;
@@ -156,22 +170,35 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish two separated levels on each side after scoring; this session is excluded from selected-rank backtesting.' });
       continue;
     }
-    const selectedByRank = new Map(publication.selected.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
-    const nearestByRank = new Map(publication.nearest.map((candidate) => [`${candidate.side}${candidate.rank}` as RankKey, candidate]));
+    const selectedByRank = new Map(publication.selected.map((candidate) => [candidate.side + candidate.rank as RankKey, candidate]));
+    const nearestByRank = new Map(publication.nearest.map((candidate) => [candidate.side + candidate.rank as RankKey, candidate]));
+    const mainCandidates = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
+    let mainPublication: ReturnType<typeof selectPublishedLevelsLegacy> | null = null;
+    try { mainPublication = selectPublishedLevelsLegacy(snap, mainCandidates); } catch { mainPublication = null; }
+    const mainByRank = new Map((mainPublication?.selected ?? []).map((candidate) => [candidate.side + candidate.rank as RankKey, candidate]));
     for (const metric of rankMetrics) {
       const selectedCandidate = selectedByRank.get(metric.rank);
       const nearestCandidate = nearestByRank.get(metric.rank);
-      if (!selectedCandidate || !nearestCandidate) throw new Error(`Selected-rank backtest is missing ${metric.rank} for ${day.tradeDate}.`);
+      if (!selectedCandidate || !nearestCandidate) throw new Error('Selected-rank backtest is missing ' + metric.rank + ' for ' + day.tradeDate + '.');
       const selectedOutcome = classifyCandidateOutcome(selectedCandidate, snap.nextFut);
       const nearestOutcome = classifyCandidateOutcome(nearestCandidate, snap.nextFut);
       recordRankOutcome(metric.selected, selectedOutcome);
       recordRankOutcome(metric.nearest, nearestOutcome);
+      const mainCandidate = mainByRank.get(metric.rank);
+      const mainOutcome = mainCandidate ? classifyCandidateOutcome(mainCandidate, snap.nextFut) : null;
+      if (mainOutcome) recordRankOutcome(metric.main, mainOutcome);
       const selectedTouched = selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || selectedOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
       const nearestTouched = nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || nearestOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
       if (selectedTouched && nearestTouched) {
         metric.pairedTouched++;
         if (selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedSelectedHoldProxy++;
         if (nearestOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedNearestHoldProxy++;
+      }
+      const mainTouched = mainOutcome === 'TOUCH_CLOSE_HOLD_PROXY' || mainOutcome === 'TOUCH_CLOSE_BREAK_PROXY';
+      if (selectedTouched && mainTouched) {
+        metric.pairedMainTouched++;
+        if (selectedOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedSelectedHoldProxyMain++;
+        if (mainOutcome === 'TOUCH_CLOSE_HOLD_PROXY') metric.pairedMainHoldProxy++;
       }
     }
     const sessionRows: { features: number[]; label: number }[] = [];
