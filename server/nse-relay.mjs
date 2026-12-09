@@ -29,8 +29,16 @@ function parseDate(date) {
 }
 
 export function nseArchiveUrl(date, host = ARCHIVE_HOSTS[0]) {
-  const ymd = parseDate(date).replaceAll('-', '');
-  return host + '/content/fo/BhavCopy_NSE_FO_0_0_0_' + ymd + '_F_0000.csv.zip';
+  const iso = parseDate(date);
+  const ymd = iso.replaceAll('-', '');
+  if (iso >= '2024-07-08') {
+    return host + '/content/fo/BhavCopy_NSE_FO_0_0_0_' + ymd + '_F_0000.csv.zip';
+  }
+  const d = new Date(iso + 'T00:00:00.000Z');
+  const dd = iso.slice(8, 10);
+  const yyyy = iso.slice(0, 4);
+  const month = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase();
+  return host + '/content/historical/DERIVATIVES/' + yyyy + '/' + month + '/fo' + dd + month + yyyy + 'bhav.csv.zip';
 }
 
 export function nseDailyReportsUrl(segment = 'FO') {
@@ -63,6 +71,92 @@ function contractDeltaCsvIsValid(bytes) {
   const has = (...names) => names.some((name) => header.includes(name));
   return has('date') && has('symbol') && has('expiryday', 'expirydate') &&
     has('strikeprice') && has('optiontype') && has('deltafactor');
+}
+
+function contractDeltaCsvMatchesTradeDate(bytes, requestedDate) {
+  const lines = new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.byteLength, 65536)))
+    .replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length < 2) return false;
+  const header = lines[0];
+  const delimiter = [',', '|', ';'].sort((a, b) => header.split(b).length - header.split(a).length)[0];
+  const headers = header.split(delimiter).map((value) => value.trim().replace(/^"|"$/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const dateIndex = headers.findIndex((value) => ['date', 'tradedate', 'positiontradedate', 'bizdt'].includes(value));
+  if (dateIndex < 0) return false;
+  const row = lines[1].split(delimiter).map((value) => value.trim().replace(/^"|"$/g, ''));
+  const rawDate = row[dateIndex] || '';
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : reportDateToISO(rawDate);
+  return isoDate === requestedDate;
+}
+
+/** Direct official archive fallback for historical Contract Delta files. */
+export async function fetchNseHistoricalContractDelta(date, fetchImpl = fetch) {
+  const requestedDate = parseDate(date);
+  const fileName = contractDeltaFileName(requestedDate);
+  const hosts = ['nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'archives.nseindia.com'];
+  const folders = ['content/nsccl/', 'content/fo/'];
+  const failures = [];
+  let notFound = 0;
+  for (const folder of folders) {
+    for (const hostname of hosts) {
+      const url = 'https://' + hostname + '/' + folder + fileName;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      try {
+        const response = await fetchImpl(url, {
+          method: 'GET',
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+            'Accept': 'text/csv, text/plain, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': 'https://www.nseindia.com/all-reports-derivatives',
+            'Origin': 'https://www.nseindia.com',
+          },
+        });
+        if (response.url) {
+          const finalUrl = new URL(response.url);
+          if (finalUrl.protocol !== 'https:' || !isOfficialNseHost(finalUrl.hostname)) {
+            failures.push(hostname + '/' + folder + ' redirected outside the official NSE archive');
+            continue;
+          }
+        }
+        if (!response.ok) {
+          if (response.status === 404 || response.status === 410) {
+            notFound++;
+            relayLog('nse_delta_archive_not_found', { date: requestedDate, host: hostname, folder, status: response.status });
+          } else {
+            failures.push(hostname + '/' + folder + ' returned HTTP ' + response.status);
+          }
+          continue;
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (!contractDeltaCsvIsValid(bytes)) {
+          failures.push(hostname + '/' + folder + ' returned an invalid Contract Delta CSV');
+          continue;
+        }
+        if (!contractDeltaCsvMatchesTradeDate(bytes, requestedDate)) {
+          failures.push(hostname + '/' + folder + ' returned a CSV whose first data row is not dated ' + requestedDate);
+          continue;
+        }
+        relayLog('nse_delta_archive_success', { date: requestedDate, host: hostname, folder, fileName, bytes: bytes.byteLength });
+        return { bytes, source: hostname, url, fetchedAt: Date.now(), tradeDate: requestedDate };
+      } catch (error) {
+        failures.push(hostname + '/' + folder + ' ' + (error instanceof Error ? error.message : String(error)));
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  }
+  const error = new Error(failures.length
+    ? 'Official historical Contract Delta archive could not be verified: ' + failures.join('; ')
+    : fileName + ' was not found in the official NSE historical archive locations.');
+  error.code = notFound === hosts.length * folders.length && failures.length === 0
+    ? 'NSE_DELTA_NOT_LISTED'
+    : 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
+  error.details = failures.length ? failures : [fileName + ' not found in NSE archive locations'];
+  throw error;
 }
 
 /**
@@ -131,8 +225,22 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch, latestAvail
     const available = reports
       .filter((item) => String(item?.displayName || '').toLowerCase().includes('contract delta'))
       .map((item) => String(item?.fileActlName || '') + ' (' + String(item?.tradingDate || 'date unknown') + ')');
+    if (!latestAvailable) {
+      try {
+        return await fetchNseHistoricalContractDelta(requestedDate, fetchImpl);
+      } catch (archiveError) {
+        const error = new Error(
+          'NSE has no Daily Reports entry for ' + expectedName + ' and the official historical archive did not return a date-matched file. ' +
+          'Daily Reports available: ' + (available.join(', ') || 'none') + '. ' +
+          (archiveError instanceof Error ? archiveError.message : String(archiveError)),
+        );
+        error.code = archiveError?.code || 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
+        error.details = [...available, ...(Array.isArray(archiveError?.details) ? archiveError.details : [])];
+        throw error;
+      }
+    }
     const error = new Error(
-      (latestAvailable ? 'NSE Daily Reports has no Contract Delta report on or before ' + requestedDate : 'NSE Daily Reports does not currently list ' + expectedName + ' for ' + requestedDate) + '. Available Contract Delta reports: ' + (available.join(', ') || 'none') + '.',
+      'NSE Daily Reports has no Contract Delta report on or before ' + requestedDate + '. Available Contract Delta reports: ' + (available.join(', ') || 'none') + '.',
     );
     error.code = 'NSE_DELTA_NOT_LISTED';
     error.details = available;
