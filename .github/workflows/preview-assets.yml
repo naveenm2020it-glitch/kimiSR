@@ -1,5 +1,9 @@
 name: Build free Render preview assets
 
+concurrency:
+  group: kimi-sr-seller-footprint-preview-assets
+  cancel-in-progress: false
+
 on:
   push:
     branches: ["fix/r1-r2-contract-delta-auto-20261208"]
@@ -47,6 +51,8 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "build: refresh isolated preview assets [skip ci]"
+            git fetch origin fix/r1-r2-contract-delta-auto-20261208
+            git rebase origin/fix/r1-r2-contract-delta-auto-20261208
             git push origin HEAD:fix/r1-r2-contract-delta-auto-20261208
           fi
 
