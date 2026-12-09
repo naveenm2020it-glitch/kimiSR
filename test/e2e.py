@@ -147,7 +147,7 @@ def main():
                         special = value == "08-Nov-2026"
                         fo_rows.append({
                             "tradingDate": value,
-                            "weekDay": date.strptime(value, "%d-%b-%Y").strftime("%A") if hasattr(date, "strptime") else "",
+                            "weekDay": "",
                             "description": "Diwali Laxmi Pujan Special Trading" if special else "NSE F&O Holiday",
                         })
                     print("stubbed official NSE FO holiday calendar:", year, "rows:", len(fo_rows))
