@@ -150,7 +150,16 @@ def main():
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
                     if not m:
                         return route.fulfill(status=400, body="invalid date")
+                    selected_day = date.fromisoformat(m.group(1))
                     ymd = m.group(1).replace("-", "")
+                    if selected_day.weekday() >= 5 and selected_day.isoformat() != "2026-11-08":
+                        print("stubbed NSE archive 404 for non-trading weekend:", selected_day.isoformat())
+                        return route.fulfill(
+                            status=404,
+                            content_type="application/json",
+                            headers={"Access-Control-Allow-Origin": "*"},
+                            body='{"error":"No NSE F&O bhavcopy for this date","code":"NSE_ARCHIVE_NOT_FOUND"}',
+                        )
                     if len(relay_requests) == 1:
                         blob = b"PK\\x03\\x04" + (b"corrupt relay payload " * 40)
                         print("first relay response is intentionally corrupt to verify proxy fallback")
