@@ -51,6 +51,17 @@ const metadataDownFallback = await fetchNseContractDelta('2026-12-07', async (ur
 });
 assert.equal(metadataDownFallback.tradeDate, '2026-12-07', 'historical archive must work when Daily Reports metadata is unavailable');
 
+const historicalApiSuccess = await fetchNseHistoricalContractDelta('2026-12-07', async (url) => {
+  assert.equal(String(url), nseHistoricalContractDeltaUrl('2026-12-07'));
+  return new Response(historicalDeltaCsv, {
+    status: 200,
+    headers: { 'content-type': 'text/csv' },
+  });
+});
+assert.equal(historicalApiSuccess.tradeDate, '2026-12-07');
+assert.equal(historicalApiSuccess.source, 'www.nseindia.com/api/reports');
+assert.equal(new TextDecoder().decode(historicalApiSuccess.bytes), historicalDeltaCsv);
+
 const historicalCalls = [];
 const historicalDelta = await fetchNseHistoricalContractDelta('2026-12-07', async (url) => {
   historicalCalls.push(String(url));
