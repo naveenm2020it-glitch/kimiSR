@@ -319,6 +319,9 @@ export function recentArchiveDates(fromISO: string, count: number): string[] {
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
   const d = parseISODate(fromISO);
+  const today = new Date();
+  const todayISO = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
+  if (fromISO > todayISO) throw new RangeError('Backtest end date cannot be in the future.');
   const out: string[] = [];
   while (out.length < count) {
     const iso = d.toISOString().slice(0, 10);
