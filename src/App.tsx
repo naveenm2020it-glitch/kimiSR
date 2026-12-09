@@ -7,7 +7,7 @@ import { SellerFootprintPanel } from '@/components/SellerFootprintPanel';
 import { LibraryPanel } from '@/components/LibraryPanel';
 import type { AnalysisOutcome } from '@/lib/pipeline';
 import { buildSellerFootprintReport, type SellerFootprintReport } from '@/lib/sellerFootprint';
-import { analyze, fetchDay, importBhavcopyFile } from '@/lib/pipeline';
+import { analyze, fetchDay, fetchLatestSellerContractDelta, importBhavcopyFile } from '@/lib/pipeline';
 import { allExpiries } from '@/lib/levels';
 import { loadStoredModel, runBacktest } from '@/lib/backtest';
 import type { BacktestResult, DayData, StoredFile, StoredModel, StoredReport } from '@/types';
@@ -161,28 +161,27 @@ export default function App() {
   const handleRunSellerFootprint = async () => {
     const request = ++sellerRequestRef.current;
     const runSymbol = symbol;
-    const dates = recentWeekdays(tradeDate, 10);
     setSellerLoading(true);
     setSellerError(null);
     setSellerReport(null);
     try {
+      setSellerProgress('Checking NSE Daily Reports for the latest published Contract Delta…');
+      const delta = await fetchLatestSellerContractDelta(localDateISO(new Date()));
+      const dates = recentWeekdays(delta.tradeDate, 10);
       const days: DayData[] = [];
       for (let index = 0; index < dates.length; index++) {
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
         const date = dates[index];
-        setSellerProgress('Downloading official NSE UDiFF + Contract Delta for ' + date + ' (' + (index + 1) + '/10)');
-        const result = await fetchDay(date, index === 0);
-        if (index === 0 && !result.deltaAvailable) {
-          throw new Error('Latest NSE Contract Delta report is mandatory. ' + (result.deltaStatus || 'The official report was not available.'));
-        }
-        days.push(result.day);
+        setSellerProgress('Downloading official NSE UDiFF for ' + date + ' (' + (index + 1) + '/10) · Contract Delta ' + delta.tradeDate);
+        const result = await fetchDay(date);
+        days.push(index === 0 ? { ...result.day, contractDeltas: delta.rows } : result.day);
         setSellerProgress('Validated ' + date + ' · ' + result.day.contracts.length.toLocaleString('en-IN') + ' UDiFF contracts' +
-          (index === 0 ? ' · Contract Delta ' + (result.deltaAvailable ? 'loaded' : 'missing') : ''));
+          (index === 0 ? ' · mandatory Contract Delta ' + delta.tradeDate + ' loaded' : ''));
       }
       if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
       const report = buildSellerFootprintReport(days, runSymbol);
       setSellerReport(report);
-      setSellerProgress('Completed · ' + report.historySessions + ' same-expiry sessions checked');
+      setSellerProgress('Completed · ' + report.historySessions + ' same-expiry sessions checked · latest Contract Delta ' + delta.tradeDate);
       toast.success('Seller footprint scan completed', { description: report.zones.length + ' evidence-qualified zones found.' });
     } catch (e) {
       if (request === sellerRequestRef.current) {

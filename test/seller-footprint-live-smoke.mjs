@@ -33,7 +33,8 @@ for (const date of dates) {
 }
 
 const deltaDate = dates[0];
-const deltaResponse = await fetchOk(base + '/api/nse/contract-delta?date=' + encodeURIComponent(deltaDate), 'Contract Delta ' + deltaDate);
+const deltaResponse = await fetchOk(base + '/api/nse/contract-delta/latest?date=2026-12-09', 'latest Contract Delta on or before 2026-12-09');
+if (deltaResponse.headers.get('x-nse-trade-date') !== deltaDate) throw new Error('Latest Contract Delta trade date mismatch: expected ' + deltaDate + ', got ' + deltaResponse.headers.get('x-nse-trade-date'));
 const deltaText = await deltaResponse.text();
 const delta = parseContractDelta(
   deltaText,
@@ -44,6 +45,7 @@ days[0] = { ...days[0], contractDeltas: delta.rows };
 const report = buildSellerFootprintReport(days, 'NIFTY');
 process.stdout.write(JSON.stringify({
   result: 'PASS',
+  deltaDate: deltaResponse.headers.get('x-nse-trade-date'),
   tradeDate: report.tradeDate,
   forDate: report.forDate,
   expiry: report.expiry,

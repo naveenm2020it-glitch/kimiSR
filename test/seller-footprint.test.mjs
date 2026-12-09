@@ -50,6 +50,14 @@ assert.ok(report.zones.every((zone) => zone.low < zone.strike && zone.high > zon
 assert.ok(report.zones.every((zone) => zone.persistence === 1));
 assert.equal(report.forDate, '2026-12-09');
 
+// Persistent CE seller evidence remains eligible when the latest session has no fresh premium decline.
+const persistentCe = dates.map((date, index) => makeDay(date, index));
+for (const row of persistentCe[4].contracts) {
+  if (row.type === 'CE') row.close = row.prevClose * 1.02;
+}
+const persistentReport = buildSellerFootprintReport(persistentCe, 'NIFTY');
+assert.ok(persistentReport.zones.some((zone) => zone.side === 'R'), 'persistent CE seller footprint should produce resistance even without a fresh final-day premium decline');
+
 // Rising option premiums are not classified as seller-compatible, even with positive OI change.
 const longBuildUp = dates.map((date, index) => makeDay(date, index, false));
 assert.equal(buildSellerFootprintReport(longBuildUp, 'NIFTY').zones.length, 0);

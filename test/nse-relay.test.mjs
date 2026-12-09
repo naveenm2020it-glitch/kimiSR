@@ -5,6 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, nseArchiveUrl, nseDailyReportsUrl, contractDeltaFileName } from '../server/nse-relay.mjs';
 
+const latestDeltaCsv = [
+  'date,symbol,expiryday,strikeprice,optiontype,deltafactor',
+  '2026-12-08,NIFTY,2026-12-15,26000,CE,0.50',
+  '2026-12-08,NIFTY,2026-12-15,26000,PE,-0.50',
+].join('\\n') + '\\n';
+const latestDelta = await fetchNseContractDelta('2026-12-09', async (url) => {
+  if (String(url) === nseDailyReportsUrl('FO')) return new Response(JSON.stringify({
+    CurrentDay: [{ displayName: 'F&O-NCL Contract Delta (csv)', fileActlName: 'Contract_Delta_08122026.csv', filePath: 'https://nsearchives.nseindia.com/content/fo/', tradingDate: '08-Dec-2026' }],
+    PreviousDay: [],
+  }), { status: 200 });
+  return new Response(latestDeltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+}, true);
+assert.equal(latestDelta.tradeDate, '2026-12-08');
+assert.equal(new TextDecoder().decode(latestDelta.bytes), latestDeltaCsv);
+
 const zip = new Uint8Array(1024);
 zip.set([0x50, 0x4b, 0x03, 0x04]);
 
@@ -43,7 +58,12 @@ const deltaCsv = [
   '03-12-2026,NIFTY,31-12-2026,26100,PE,-0.57',
 ].join('\n');
 const deltaMetadata = {
-  CurrentDay: [],
+  CurrentDay: [{
+    displayName: 'F&O-NCL Contract Delta (csv)',
+    fileActlName: 'Contract_Delta_08122026.csv',
+    filePath: 'https://nsearchives.nseindia.com/content/nsccl/',
+    tradingDate: '08-Dec-2026',
+  }],
   PreviousDay: [{
     displayName: 'F&O-NCL Contract Delta (csv)',
     fileActlName: 'Contract_Delta_03122026.csv',
@@ -57,7 +77,7 @@ const deltaReport = await fetchNseContractDelta('2026-12-03', async (url) => {
   deltaCalls.push(String(url));
   if (String(url) === nseDailyReportsUrl('FO')) return new Response(JSON.stringify(deltaMetadata), { status: 200 });
   if (String(url) === 'https://nsearchives.nseindia.in/content/nsccl/Contract_Delta_03122026.csv') {
-    return new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+    return new Response(String(url).includes('08122026') ? latestDeltaCsv : deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
   }
   return new Response('not found', { status: 404 });
 });
@@ -91,8 +111,10 @@ await writeFile(join(staticRoot, 'app.js'), 'window.kimiSRPreview = true;');
 const server = createNseRelayServer({
   fetchImpl: async (url) => String(url) === nseDailyReportsUrl('FO')
     ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
-    : String(url).includes('Contract_Delta_')
-      ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
+    : String(url).includes('Contract_Delta_08122026')
+      ? new Response(latestDeltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
+      : String(url).includes('Contract_Delta_')
+        ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
       : new Response(zip, { status: 200 }),
   allowedOrigins: ['https://kimi-sr-analyst.onrender.com'],
   staticRoot,
@@ -142,6 +164,14 @@ try {
   assert.match(deltaDownloaded.headers.get('content-type'), /text\/csv/);
   assert.equal(deltaDownloaded.headers.get('content-disposition'), 'attachment; filename="Contract_Delta_03122026.csv"');
   assert.equal(await deltaDownloaded.text(), deltaCsv);
+
+  const latestDeltaDownloaded = await fetch(base + '/api/nse/contract-delta/latest?date=2026-12-09', {
+    headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },
+  });
+  assert.equal(latestDeltaDownloaded.status, 200);
+  assert.equal(latestDeltaDownloaded.headers.get('x-nse-trade-date'), '2026-12-08');
+  assert.equal(latestDeltaDownloaded.headers.get('content-disposition'), 'attachment; filename="Contract_Delta_08122026.csv"');
+  assert.equal(await latestDeltaDownloaded.text(), latestDeltaCsv);
 
   const badDeltaDate = await fetch(base + '/api/nse/contract-delta?date=2026-02-31', {
     headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },

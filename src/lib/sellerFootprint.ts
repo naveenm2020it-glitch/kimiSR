@@ -48,6 +48,7 @@ type SideEvidence = {
   premiumChangePct: number;
   reaction: boolean;
   score: number;
+  activeToday: boolean;
 };
 
 function nearestExpiry(day: DayData, symbol: string): string | null {
@@ -173,18 +174,18 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
         ? (current.close - current.prevClose) / current.prevClose * 100
         : 0;
       const activeToday = current.oiChg > 0 && premiumChangePct <= -0.25;
-      if (!activeToday) continue;
-
       let events = 0;
       let observed = 0;
+      let firstObservedOi = 0;
       for (const day of usedDays) {
         const row = optionRow(day, symbol, expiry, current.strike, type);
         if (!row || row.prevClose <= 0 || row.oi <= 0) continue;
         observed++;
+        if (firstObservedOi === 0) firstObservedOi = row.oi;
         const changePct = (row.close - row.prevClose) / row.prevClose * 100;
         if (row.oiChg > 0 && changePct <= -0.25) events++;
       }
-      if (observed < 5 || events < 2) continue;
+      if (observed < 5 || events < 2 || firstObservedOi <= 0 || current.oi <= firstObservedOi) continue;
 
       const deltaFactor = delta.get(current.strike) ?? 0;
       const deltaEquivalentOi = current.oi * deltaFactor;
@@ -196,12 +197,13 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
       const persistenceScore = events / observed;
       const reaction = dailyReaction(side, current.strike, snapshot, step);
       const reactionScore = reaction ? 1 : 0;
-      const score = 0.30 * persistenceScore + 0.20 * oiScore + 0.20 * premiumScore +
-        0.10 * volumeScore + 0.10 * deltaScore + 0.10 * reactionScore;
+      const currentSignalScore = activeToday ? 1 : 0;
+      const score = 0.25 * persistenceScore + 0.20 * oiScore + 0.15 * premiumScore +
+        0.10 * volumeScore + 0.10 * deltaScore + 0.10 * reactionScore + 0.10 * currentSignalScore;
 
       allEvidence.push({
         strike: current.strike, side, current, events, observed, deltaFactor,
-        deltaEquivalentOi, volumeShare, premiumChangePct, reaction, score,
+        deltaEquivalentOi, volumeShare, premiumChangePct, reaction, score, activeToday,
       });
     }
   }
@@ -231,8 +233,8 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
         deltaFactor: row.deltaFactor, deltaEquivalentOi: row.deltaEquivalentOi,
         dailyReaction: row.reaction ? 'REJECTION_PROXY' : 'NOT_CONFIRMED',
         evidence: [
-          'OI increased while option premium fell on the signal session.',
-          row.events + ' seller-compatible sessions out of ' + row.observed + ' observed sessions in the same expiry.',
+          row.activeToday ? 'OI increased while option premium fell on the signal session.' : 'Current session did not add a fresh OI-up/premium-down signal; the zone qualifies from persistent multi-session evidence and net OI growth.',
+          row.events + ' seller-compatible sessions out of ' + row.observed + ' observed sessions in the same expiry, with net OI growth across the observed window.',
           'NSE delta-equivalent OI: ' + Math.round(row.deltaEquivalentOi).toLocaleString('en-IN') + '.',
           row.reaction ? 'Underlying daily range/close is consistent with a rejection proxy.' : 'No daily rejection proxy at this zone on the signal session.',
           'This is seller-compatible positioning, not proof of seller identity or aggressor side.',

@@ -71,7 +71,7 @@ function contractDeltaCsvIsValid(bytes) {
  * exposes CurrentDay and PreviousDay; older dates fail closed and use the app's
  * original resistance scoring fallback.
  */
-export async function fetchNseContractDelta(date, fetchImpl = fetch) {
+export async function fetchNseContractDelta(date, fetchImpl = fetch, latestAvailable = false) {
   const requestedDate = parseDate(date);
   const expectedName = contractDeltaFileName(requestedDate);
   const metadataUrl = nseDailyReportsUrl('FO');
@@ -114,17 +114,25 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
     ...(Array.isArray(metadata?.CurrentDay) ? metadata.CurrentDay : []),
     ...(Array.isArray(metadata?.PreviousDay) ? metadata.PreviousDay : []),
   ];
-  const report = reports.find((item) =>
-    String(item?.fileActlName || '').toLowerCase() === expectedName.toLowerCase() &&
-    reportDateToISO(item?.tradingDate) === requestedDate,
-  );
+  const eligibleReports = reports.filter((item) =>
+    String(item?.displayName || '').toLowerCase().includes('contract delta') &&
+    reportDateToISO(item?.tradingDate) &&
+    reportDateToISO(item?.tradingDate) <= requestedDate &&
+    typeof item?.filePath === 'string' && typeof item?.fileActlName === 'string',
+  ).sort((a, b) => reportDateToISO(b.tradingDate).localeCompare(reportDateToISO(a.tradingDate)));
+  const report = latestAvailable
+    ? eligibleReports[0]
+    : reports.find((item) =>
+      String(item?.fileActlName || '').toLowerCase() === expectedName.toLowerCase() &&
+      reportDateToISO(item?.tradingDate) === requestedDate,
+    );
+  const reportTradeDate = report ? reportDateToISO(report.tradingDate) : null;
   if (!report) {
     const available = reports
       .filter((item) => String(item?.displayName || '').toLowerCase().includes('contract delta'))
       .map((item) => String(item?.fileActlName || '') + ' (' + String(item?.tradingDate || 'date unknown') + ')');
     const error = new Error(
-      'NSE Daily Reports does not currently list ' + expectedName +
-      ' for ' + requestedDate + '. Available Contract Delta reports: ' + (available.join(', ') || 'none') + '.',
+      (latestAvailable ? 'NSE Daily Reports has no Contract Delta report on or before ' + requestedDate : 'NSE Daily Reports does not currently list ' + expectedName + ' for ' + requestedDate) + '. Available Contract Delta reports: ' + (available.join(', ') || 'none') + '.',
     );
     error.code = 'NSE_DELTA_NOT_LISTED';
     error.details = available;
@@ -216,7 +224,7 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch) {
         bytes: bytes.byteLength,
         attempt,
       });
-      return { bytes, source: url.hostname, url: url.href, fetchedAt: Date.now() };
+      return { bytes, source: url.hostname, url: url.href, fetchedAt: Date.now(), tradeDate: reportTradeDate };
     } catch (error) {
       failures.push(url.hostname + ' ' + (error instanceof Error ? error.message : String(error)) + ' (attempt ' + attempt + '/2)');
       relayLog('nse_delta_file_failure', { date: requestedDate, host: url.hostname, attempt, error: error instanceof Error ? error.message : String(error) });
@@ -336,7 +344,7 @@ export function createNseRelayServer(options = {}) {
       response.setHeader('Access-Control-Allow-Origin', origin);
       response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-NSE-Source');
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-NSE-Source, X-NSE-Trade-Date');
     }
     if (request.method === 'OPTIONS') {
       response.writeHead(204);
@@ -350,7 +358,7 @@ export function createNseRelayServer(options = {}) {
       response.end(JSON.stringify({ status: 'ok', service: 'nse-archive-relay' }));
       return;
     }
-    if (request.method === 'GET' && pathname === '/api/nse/contract-delta') {
+    if (request.method === 'GET' && (pathname === '/api/nse/contract-delta' || pathname === '/api/nse/contract-delta/latest')) {
       let date;
       try {
         date = parseDate(new URL(request.url || '/', 'http://localhost').searchParams.get('date'));
@@ -360,14 +368,17 @@ export function createNseRelayServer(options = {}) {
         return;
       }
       try {
-        const report = await fetchNseContractDelta(date, fetchImpl);
-        const filename = contractDeltaFileName(date);
+        const latestAvailable = pathname.endsWith('/latest');
+        const report = await fetchNseContractDelta(date, fetchImpl, latestAvailable);
+        const outputDate = report.tradeDate || date;
+        const filename = contractDeltaFileName(outputDate);
         response.writeHead(200, {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Length': String(report.bytes.byteLength),
           'Content-Disposition': 'attachment; filename="' + filename + '"',
           'Cache-Control': 'private, max-age=300',
           'X-NSE-Source': report.source,
+          'X-NSE-Trade-Date': outputDate,
         });
         response.end(Buffer.from(report.bytes));
       } catch (error) {
@@ -496,9 +507,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const previewAssets = resolve(process.cwd(), 'preview-dist');
   const server = createNseRelayServer({ staticRoot: previewAssets });
   server.listen(port, '0.0.0.0', () => {
-    process.stdout.write('KimiSR seller footprint app/relay listening on port ' + port + '\\n');
+    process.stdout.write('KimiSR app/relay service listening on port ' + port + '\\n');
     process.stdout.write((existsSync(join(previewAssets, 'index.html'))
-      ? 'Prebuilt seller footprint preview assets are available\\n'
+      ? 'Prebuilt KimiSR preview assets are available\\n'
       : 'Preview assets are not built yet; NSE relay remains available\\n'));
   });
 }
