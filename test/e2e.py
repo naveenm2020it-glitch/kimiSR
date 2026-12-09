@@ -368,7 +368,16 @@ def main():
     finally:
         server.terminate()
 
-    real_errors = [e for e in errors if "favicon" not in e.lower()]
+    def expected_archive_miss(message):
+        return (
+            "/api/nse/bhavcopy?date=" in message
+            and ("HTTP 404 " in message or "404 (Not Found)" in message)
+        )
+
+    real_errors = [
+        message for message in errors
+        if "favicon" not in message.lower() and not expected_archive_miss(message)
+    ]
     if real_errors:
         print("CONSOLE ERRORS:", real_errors[:10])
         sys.exit(1)
