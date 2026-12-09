@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { INDEX_SYMBOLS } from '@/lib/bhavcopy';
-import { fmtDate, foBhavcopyUrls } from '@/lib/nse';
+import { fmtDate, foBhavcopyUrls, MIN_SELLER_FOOTPRINT_DATE } from '@/lib/nse';
 import { Download, Play, Loader2, Upload } from 'lucide-react';
 
 interface Props {
@@ -45,12 +45,13 @@ export function ControlsPanel(p: Props) {
         <CardContent className="space-y-3">
           <label className="block space-y-1.5">
             <span className="text-xs text-muted-foreground">
-              Choose any past NSE F&O trading date. The official bhavcopy loads automatically; available expiries for that date appear below.
+              Choose a past NSE trading date from 15-Jul-2024 onward. The official bhavcopy loads automatically; expiries listed for that date appear below.
             </span>
             <input
               type="date"
               className={selectCls}
               value={p.tradeDate}
+              min={MIN_SELLER_FOOTPRINT_DATE}
               max={todayISO()}
               onChange={(e) => {
                 if (e.target.value) p.setTradeDate(e.target.value);
