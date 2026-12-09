@@ -22,18 +22,20 @@ function parseISODate(dateISO: string): Date {
   return date;
 }
 
-/** The built-in official F&O holiday calendar currently covers 2026 only. */
+/** Date picker supports the full NSE F&O archive range; archive availability is verified by NSE itself. */
 export function isNseFoCalendarCovered(dateISO: string): boolean {
-  return parseISODate(dateISO).getUTCFullYear() === 2026;
+  const date = parseISODate(dateISO);
+  const today = new Date();
+  const todayISO = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
+  return dateISO >= '2000-01-01' && dateISO <= todayISO;
 }
 
-/** True only for dates known to be F&O trading sessions in the built-in 2026 calendar. */
+/** Known 2026 holidays are excluded locally; historical unknown holidays are checked against NSE archives. */
 export function isNseFoTradingSessionDate(dateISO: string): boolean {
   const date = parseISODate(dateISO);
-  if (date.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${date.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
-  if (NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
+  if (date.getUTCFullYear() === 2026 && NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
   const day = date.getUTCDay();
-  return (day !== 0 && day !== 6) || NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
+  return (day !== 0 && day !== 6) || (date.getUTCFullYear() === 2026 && NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO));
 }
 
 export function isNseFoHoliday(dateISO: string): boolean {
@@ -46,11 +48,19 @@ export function isNseFoSpecialSession(dateISO: string): boolean {
   return NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO);
 }
 
-/** Candidate URL for the official UDiFF F&O bhavcopy for one trading day. */
+/** Official F&O bhavcopy archive routes before and after NSE's UDiFF migration. */
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
-  const path = `/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`;
-  return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
+  if (dateISO >= '2024-07-08') {
+    const path = `/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`;
+    return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
+  }
+  const date = parseISODate(dateISO);
+  const dd = dateISO.slice(8, 10);
+  const yyyy = dateISO.slice(0, 4);
+  const month = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase();
+  const path = `/content/historical/DERIVATIVES/${yyyy}/${month}/fo${dd}${month}${yyyy}bhav.csv.zip`;
+  return [`${NSE_ARCHIVE_MIRROR}${path}`, `${NSE_BASE}${path}`];
 }
 
 export function contractDeltaFileName(dateISO: string): string {
@@ -58,6 +68,13 @@ export function contractDeltaFileName(dateISO: string): string {
 }
 
 export function reportFileName(dateISO: string, isZip = true): string {
+  if (dateISO < '2024-07-08') {
+    const date = parseISODate(dateISO);
+    const dd = dateISO.slice(8, 10);
+    const yyyy = dateISO.slice(0, 4);
+    const month = date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase();
+    return `fo${dd}${month}${yyyy}bhav.csv${isZip ? '.zip' : ''}`;
+  }
   return `BhavCopy_NSE_FO_0_0_0_${dateISO.replaceAll('-', '')}_F_0000${isZip ? '.csv.zip' : '.CSV'}`;
 }
 
@@ -73,6 +90,7 @@ export interface FetchOutcome {
   usedProxy: string;
   viaZip: boolean;
   error?: string;
+  code?: string;
 }
 
 const PROXY_TIMEOUT_MS = 12000;
@@ -137,7 +155,12 @@ export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: 
     const { response, bytes } = await fetchResourceWithTimeout(relayUrl, RELAY_TIMEOUT_MS);
     if (!response.ok) {
       let detail = '';
-      try { detail = (await response.text()).slice(0, 400); } catch { /* no response body */ }
+      try { detail = (await response.text()).slice(0, 1200); } catch { /* no response body */ }
+      let payload: { code?: string; error?: string } | null = null;
+      try { payload = JSON.parse(detail) as { code?: string; error?: string }; } catch { /* non-JSON response */ }
+      if (payload?.code === 'NSE_ARCHIVE_NOT_FOUND') {
+        return { ok: false, bytes: null, usedProxy: 'NSE archive relay', viaZip: false, error: payload.error || 'No NSE F&O bhavcopy exists for this date.', code: payload.code };
+      }
       throw new Error('HTTP ' + response.status + (detail ? ': ' + detail : ''));
     }
     if (!isZip(bytes)) throw new Error('relay returned an invalid ZIP archive');
@@ -266,11 +289,10 @@ export async function fetchOfficialLatestContractDelta(
   }
 }
 
-/** Most recent known F&O trading sessions, inclusive of the supplied date. */
+/** Weekday candidates inclusive of the signal date; NSE archive requests filter historical holidays. */
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
   const d = parseISODate(fromISO);
-  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
   const out: string[] = [];
   while (out.length < count) {
     const iso = d.toISOString().slice(0, 10);
@@ -280,11 +302,12 @@ export function recentWeekdays(fromISO: string, count: number): string[] {
   return out;
 }
 
-/** Next known F&O trading session (includes the 2026 Muhurat Sunday session). */
+/** Next weekday estimate; archive-backed session lookup is used for historical scans. */
 export function nextWeekday(fromISO: string): string {
   const d = parseISODate(fromISO);
-  if (d.getUTCFullYear() !== 2026) throw new RangeError(`NSE F&O holiday calendar for ${d.getUTCFullYear()} is not available. Update the official calendar before using dates from this year.`);
-  do { d.setUTCDate(d.getUTCDate() + 1); } while (!isNseFoTradingSessionDate(d.toISOString().slice(0, 10)));
+  do {
+    d.setUTCDate(d.getUTCDate() + 1);
+  } while (!isNseFoTradingSessionDate(d.toISOString().slice(0, 10)));
   return d.toISOString().slice(0, 10);
 }
 
