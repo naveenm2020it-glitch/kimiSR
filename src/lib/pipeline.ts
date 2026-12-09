@@ -78,11 +78,16 @@ export async function fetchLatestSellerContractDelta(notAfterISO: string): Promi
     savedAt: Date.now(),
     url: 'https://www.nseindia.com/all-reports-derivatives',
   };
-  await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
+  let storageNote = 'downloaded and validated';
+  try {
+    await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
+  } catch (error) {
+    storageNote += '; local browser storage unavailable (' + (error instanceof Error ? error.message : String(error)) + ')';
+  }
   return {
     tradeDate: attempt.tradeDate,
     rows: parsed.rows,
-    status: 'Mandatory NSE Contract Delta loaded: ' + meta.name + ' (' + attempt.tradeDate + ')',
+    status: 'Mandatory NSE Contract Delta ' + storageNote + ': ' + meta.name + ' (' + attempt.tradeDate + ')',
   };
 }
 
