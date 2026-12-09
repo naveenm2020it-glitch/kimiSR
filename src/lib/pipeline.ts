@@ -7,7 +7,7 @@ import { parseContractDelta } from './contractDelta';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
 import { contractDeltaFileName, fetchOfficialBhavcopy, fetchOfficialContractDelta, fetchOfficialLatestContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import {
-  deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
+  deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, listDownloadedFiles, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
 
 export interface FetchDayResult {
@@ -59,8 +59,25 @@ async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDelta
   }
 }
 
-/** Download the newest published NSE Contract Delta report and persist it under its actual trade date. */
+/** Use the newest valid locally saved official Delta first; only call the relay when none is available. */
 export async function fetchLatestSellerContractDelta(notAfterISO: string): Promise<{ tradeDate: string; rows: ContractDeltaRow[]; status: string }> {
+  const localFiles = (await listDownloadedFiles())
+    .filter((file) => file.kind === 'contract-delta' && file.dateISO <= notAfterISO)
+    .sort((a, b) => b.dateISO.localeCompare(a.dateISO));
+  for (const file of localFiles) {
+    const blob = await getFileBlob(file.id);
+    if (!blob) continue;
+    try {
+      const parsed = parseContractDelta(await blob.text(), file.name, file.dateISO);
+      return {
+        tradeDate: file.dateISO,
+        rows: parsed.rows,
+        status: 'Mandatory NSE Contract Delta loaded from local storage: ' + file.name + ' (' + file.dateISO + ')',
+      };
+    } catch {
+      // Ignore invalid local copies and continue to the next eligible official report.
+    }
+  }
   const attempt = await fetchOfficialLatestContractDelta(notAfterISO, (text, tradeDate) => {
     parseContractDelta(text, contractDeltaFileName(tradeDate), tradeDate);
   });
