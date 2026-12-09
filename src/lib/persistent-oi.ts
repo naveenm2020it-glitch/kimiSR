@@ -78,8 +78,8 @@ export function buildPersistentCandidates(historyDays: DayData[], current: Marke
   for (let i = 1; i < ordered.length; i++) {
     if (ordered[i - 1].tradeDate === ordered[i].tradeDate) throw new Error('Persistent OI history contains a duplicate NSE session.');
   }
-  const snapshots = ordered.map((day) => day.tradeDate === current.tradeDate
-    ? current : buildSnapshot(day, null, null, current.symbol, current.expiry),
+  const snapshots = ordered.map((day, index) => day.tradeDate === current.tradeDate
+    ? current : buildSnapshot(day, index > 0 ? ordered[index - 1] : null, null, current.symbol, current.expiry),
   ).filter((item): item is MarketSnapshot => item !== null);
   if (snapshots.length < MIN_VALID_EXPIRY_SESSIONS) {
     throw new Error('Selected expiry ' + current.expiry + ' is valid in only ' + snapshots.length + ' of 10 history sessions; at least 8 are required.');
