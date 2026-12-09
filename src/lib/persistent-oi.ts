@@ -1,50 +1,53 @@
 import type { Candidate, CandidateHistoryEvidence, DayData, MarketSnapshot, Side, StrikeData } from '@/types';
 import { buildSnapshot } from './levels';
 
-const HISTORY_SESSIONS = 10;
-const MIN_VALID_EXPIRY_SESSIONS = 8;
+const PRICE_HISTORY_SESSIONS = 10;
+const OPTION_HISTORY_SESSIONS = 5;
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function evidenceForLevel(side: Side, level: number, snapshots: MarketSnapshot[]): CandidateHistoryEvidence {
+function evidenceForLevel(
+  side: Side,
+  level: number,
+  optionSnapshots: MarketSnapshot[],
+  priceSnapshots: MarketSnapshot[],
+): CandidateHistoryEvidence {
   let optionSessions = 0, strongOiSessions = 0, oiStrengthTotal = 0, volumeStrengthTotal = 0;
   let premiumObservations = 0, writerCompatibleSessions = 0;
   let priceTouches = 0, priceHoldSessions = 0, priceBreakSessions = 0, priceGapThrough = 0;
 
-  for (const snapshot of snapshots) {
-    // Follow the same option side and strike through time. A PE remains PE evidence
-    // even if the underlying later moves below that strike; historical moneyness must
-    // not silently erase its open-interest history.
-    const sideStrikes = snapshot.strikes.filter((strike) =>
-      Math.abs(strike.strike - level) / level <= 0.03,
-    );
-    const oiAt = (s: StrikeData) => side === 'S' ? s.peOi : s.ceOi;
-    const oiChangeAt = (s: StrikeData) => side === 'S' ? s.peOiChg : s.ceOiChg;
-    const volumeAt = (s: StrikeData) => side === 'S' ? s.peVol : s.ceVol;
-    const closeAt = (s: StrikeData) => side === 'S' ? s.peClose : s.ceClose;
-    const previousCloseAt = (s: StrikeData) => side === 'S' ? s.pePrevClose : s.cePrevClose;
-    const row = sideStrikes.find((s) => s.strike === level);
+  // Same-side option evidence is expiry-specific and deliberately uses the latest five sessions.
+  for (const snapshot of optionSnapshots) {
+    const sideStrikes = snapshot.strikes.filter((strike) => Math.abs(strike.strike - level) / level <= 0.03);
+    const oiAt = (strike: StrikeData) => side === 'S' ? strike.peOi : strike.ceOi;
+    const oiChangeAt = (strike: StrikeData) => side === 'S' ? strike.peOiChg : strike.ceOiChg;
+    const volumeAt = (strike: StrikeData) => side === 'S' ? strike.peVol : strike.ceVol;
+    const closeAt = (strike: StrikeData) => side === 'S' ? strike.peClose : strike.ceClose;
+    const previousCloseAt = (strike: StrikeData) => side === 'S' ? strike.pePrevClose : strike.cePrevClose;
+    const row = sideStrikes.find((strike) => strike.strike === level);
+    if (!row) continue;
 
-    if (row) {
-      optionSessions++;
-      const maxOi = Math.max(1, ...sideStrikes.map(oiAt));
-      const maxVolume = Math.max(1, ...sideStrikes.map(volumeAt));
-      const oiStrength = clamp01(oiAt(row) / maxOi);
-      oiStrengthTotal += oiStrength;
-      volumeStrengthTotal += clamp01(volumeAt(row) / maxVolume);
-      if (oiStrength >= 0.55) strongOiSessions++;
-      const optionClose = closeAt(row), optionPrevClose = previousCloseAt(row);
-      const underlyingChange = snapshot.prevClose > 0 ? (snapshot.close - snapshot.prevClose) / snapshot.prevClose : 0;
-      const favorableUnderlyingMove = side === 'S' ? underlyingChange > 0 : underlyingChange < 0;
-      if (optionClose !== null && typeof optionPrevClose === 'number' && Number.isFinite(optionClose) &&
-        Number.isFinite(optionPrevClose) && optionClose > 0 && optionPrevClose > 0) {
-        premiumObservations++;
-        if (oiChangeAt(row) > 0 && optionClose < optionPrevClose && favorableUnderlyingMove) writerCompatibleSessions++;
-      }
+    optionSessions++;
+    const maxOi = Math.max(1, ...sideStrikes.map(oiAt));
+    const maxVolume = Math.max(1, ...sideStrikes.map(volumeAt));
+    const oiStrength = clamp01(oiAt(row) / maxOi);
+    oiStrengthTotal += oiStrength;
+    volumeStrengthTotal += clamp01(volumeAt(row) / maxVolume);
+    if (oiStrength >= 0.55) strongOiSessions++;
+    const optionClose = closeAt(row), optionPrevClose = previousCloseAt(row);
+    const underlyingChange = snapshot.prevClose > 0 ? (snapshot.close - snapshot.prevClose) / snapshot.prevClose : 0;
+    const favorableUnderlyingMove = side === 'S' ? underlyingChange > 0 : underlyingChange < 0;
+    if (optionClose !== null && typeof optionPrevClose === 'number' && Number.isFinite(optionClose) &&
+      Number.isFinite(optionPrevClose) && optionClose > 0 && optionPrevClose > 0) {
+      premiumObservations++;
+      if (oiChangeAt(row) > 0 && optionClose < optionPrevClose && favorableUnderlyingMove) writerCompatibleSessions++;
     }
+  }
 
+  // Daily price structure is independent of which option expiry was selected that day.
+  for (const snapshot of priceSnapshots) {
     const { open, high, low, close } = snapshot.fut;
     const intersects = low <= level && high >= level;
     const openedBeyond = side === 'S' ? open < level : open > level;
@@ -68,7 +71,7 @@ function evidenceForLevel(side: Side, level: number, snapshots: MarketSnapshot[]
   };
 }
 
-/** Same-expiry, same-side evidence over ten consecutive NSE sessions; shared by live and backtest. */
+/** Five-session same-expiry option evidence plus ten-session price history, shared by live and backtest. */
 export function buildPersistentCandidates(historyDays: DayData[], current: MarketSnapshot): Candidate[] {
   if (historyDays.length !== HISTORY_SESSIONS) {
     throw new RangeError('Persistent OI analysis requires exactly 10 consecutive NSE sessions; received ' + historyDays.length + '.');
@@ -80,12 +83,17 @@ export function buildPersistentCandidates(historyDays: DayData[], current: Marke
   for (let i = 1; i < ordered.length; i++) {
     if (ordered[i - 1].tradeDate === ordered[i].tradeDate) throw new Error('Persistent OI history contains a duplicate NSE session.');
   }
-  const snapshots = ordered.map((day, index) => day.tradeDate === current.tradeDate
-    ? current : buildSnapshot(day, index > 0 ? ordered[index - 1] : null, null, current.symbol, current.expiry),
+  const priceSnapshots = ordered.map((day, index) => day.tradeDate === current.tradeDate
+    ? current : buildSnapshot(day, index > 0 ? ordered[index - 1] : null, null, current.symbol, null),
   ).filter((item): item is MarketSnapshot => item !== null);
-  if (snapshots.length < MIN_VALID_EXPIRY_SESSIONS) {
-    throw new Error('Selected expiry ' + current.expiry + ' is valid in only ' + snapshots.length + ' of 10 history sessions; at least 8 are required.');
+  if (priceSnapshots.length < 8) {
+    throw new Error('Only ' + priceSnapshots.length + ' of 10 sessions have valid futures/price structure; at least 8 are required.');
   }
+  const optionSnapshots = ordered.slice(-OPTION_HISTORY_SESSIONS).map((day, index) => {
+    const orderedIndex = ordered.length - OPTION_HISTORY_SESSIONS + index;
+    return day.tradeDate === current.tradeDate
+      ? current : buildSnapshot(day, orderedIndex > 0 ? ordered[orderedIndex - 1] : null, null, current.symbol, current.expiry);
+  }).filter((item): item is MarketSnapshot => item !== null);
 
   const candidates = new Map<string, Candidate>();
   const add = (rawLevel: number, side: Side, source: string) => {
@@ -94,7 +102,7 @@ export function buildPersistentCandidates(historyDays: DayData[], current: Marke
       (side === 'S' ? rawLevel >= current.close * 0.999 : rawLevel <= current.close * 1.001)) return;
     const level = Math.round(rawLevel * 100) / 100;
     const key = side + ':' + level.toFixed(2);
-    const evidence = evidenceForLevel(side, level, snapshots);
+    const evidence = evidenceForLevel(side, level, optionSnapshots, priceSnapshots);
     const existing = candidates.get(key);
     if (existing) {
       if (!existing.source.split(' + ').includes(source)) existing.source += ' + ' + source;
@@ -109,7 +117,7 @@ export function buildPersistentCandidates(historyDays: DayData[], current: Marke
     const oi = side === 'S' ? strike.peOi : strike.ceOi;
     const oiChange = side === 'S' ? strike.peOiChg : strike.ceOiChg;
     const volume = side === 'S' ? strike.peVol : strike.ceVol;
-    const history = evidenceForLevel(side, strike.strike, snapshots);
+    const history = evidenceForLevel(side, strike.strike, optionSnapshots, priceSnapshots);
     if (oi <= 0 && history.oiPersistence < 0.20 && history.priceTouches < 2) continue;
     const tags = [side === 'S' ? 'Put strike' : 'Call strike'];
     if (history.oiPersistence >= 0.30) tags.push('persistent OI');
@@ -119,7 +127,7 @@ export function buildPersistentCandidates(historyDays: DayData[], current: Marke
     if (volume > 0) tags.push('current-side volume');
     add(strike.strike, side, tags.join(' + '));
   }
-  for (const snapshot of snapshots) {
+  for (const snapshot of priceSnapshots) {
     add(snapshot.fut.low, 'S', 'underlying-equivalent session low ' + snapshot.tradeDate);
     add(snapshot.fut.high, 'R', 'underlying-equivalent session high ' + snapshot.tradeDate);
   }
