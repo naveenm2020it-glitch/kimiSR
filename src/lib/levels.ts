@@ -248,7 +248,6 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
     const h = candidate.history;
     const oiAddition = Math.max(0, Math.min(1, features[2]));
-    const optionDerived = candidate.source.includes('Put strike') || candidate.source.includes('Call strike');
     const score = h
       ? h.optionSessions === 0
         ? 0.65 * h.priceHoldRate + 0.25 * Math.min(1, h.priceTouches / 5) + 0.10 * proximity
