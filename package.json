@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "npm run test:unit",
-    "test:unit": "esbuild test/engine.test.mjs test/backtest.test.mjs test/contract-delta.test.mjs --bundle --platform=node --format=esm --outdir=/tmp/kimiSR-tests && node /tmp/kimiSR-tests/engine.test.js && node /tmp/kimiSR-tests/backtest.test.js && node /tmp/kimiSR-tests/contract-delta.test.js && node test/nse-relay.test.mjs",
+    "test:unit": "esbuild test/engine.test.mjs test/backtest.test.mjs test/contract-delta.test.mjs test/seller-footprint.test.mjs --bundle --platform=node --format=esm --outdir=/tmp/kimiSR-tests && node /tmp/kimiSR-tests/engine.test.js && node /tmp/kimiSR-tests/backtest.test.js && node /tmp/kimiSR-tests/contract-delta.test.js && node /tmp/kimiSR-tests/seller-footprint.test.js && node test/nse-relay.test.mjs",
     "test:e2e": "python test/e2e.py"
   },
   "dependencies": {
