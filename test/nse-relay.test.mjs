@@ -17,6 +17,28 @@ const historicalDeltaCsv = [
   '2026-12-07,NIFTY,2026-12-29,26100,CE,0.42',
   '2026-12-07,NIFTY,2026-12-29,26100,PE,-0.58',
 ].join('\n') + '\n';
+const numericDateDeltaCsv = [
+  'Date,Symbol,Expiry Date,Strike Price,Option Type,Delta Factor',
+  '07-12-2026,NIFTY,15-12-2026,26000,CE,0.50',
+  '07-12-2026,NIFTY,15-12-2026,26000,PE,-0.50',
+].join('\n') + '\n';
+const numericDateDelta = await fetchNseHistoricalContractDelta('2026-12-07', async (url) => {
+  if (String(url) === 'https://nsearchives.nseindia.com/content/nsccl/Contract_Delta_07122026.csv') {
+    return new Response(numericDateDeltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+  }
+  return new Response('not found', { status: 404 });
+});
+assert.equal(numericDateDelta.tradeDate, '2026-12-07', 'DD-MM-YYYY trade dates must validate');
+
+const metadataDownFallback = await fetchNseContractDelta('2026-12-07', async (url) => {
+  if (String(url) === nseDailyReportsUrl('FO')) return new Response('upstream unavailable', { status: 503 });
+  if (String(url) === 'https://nsearchives.nseindia.com/content/nsccl/Contract_Delta_07122026.csv') {
+    return new Response(historicalDeltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+  }
+  return new Response('not found', { status: 404 });
+});
+assert.equal(metadataDownFallback.tradeDate, '2026-12-07', 'historical archive must work when Daily Reports metadata is unavailable');
+
 const historicalCalls = [];
 const historicalDelta = await fetchNseHistoricalContractDelta('2026-12-07', async (url) => {
   historicalCalls.push(String(url));
