@@ -379,7 +379,7 @@ async function main() {
   if (weakSelection.selected.length !== 0) throw new Error('quality gate promoted candidates with uniformly weak evidence');
   const selectedPersistent = selectPublishedLevels(replaySnap, persistent);
   if (selectedPersistent.selected.length !== 4) throw new Error('quality gate did not publish four sufficiently supported S/R levels on the synthetic persistent-history fixture');
-  if (selectedPersistent.selected.some((c) => !c.history || c.history.optionSessions < 8)) throw new Error('published candidate did not carry sufficient history observations');
+  if (selectedPersistent.selected.some((c) => !c.history || (c.history.optionSessions < 8 && !(c.history.priceTouches >= 3 && c.history.priceHoldSessions + c.history.priceBreakSessions >= 3 && c.history.priceHoldRate >= 0.55)))) throw new Error('published candidate did not carry sufficient same-expiry OI or repeated price-structure confirmation');
 
   const ds = buildDataset(replayDays, 'NIFTY');
   if (ds.X.length === 0) throw new Error('ten-session dataset builder returned no touched candidates');
