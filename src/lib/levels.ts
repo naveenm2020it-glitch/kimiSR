@@ -248,9 +248,12 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
     const h = candidate.history;
     const oiAddition = Math.max(0, Math.min(1, features[2]));
+    const optionDerived = candidate.source.includes('Put strike') || candidate.source.includes('Call strike');
     const score = h
-      ? 0.20 * h.oiPersistence + 0.20 * h.writerCompatibleRate + 0.20 * h.priceHoldRate +
-        0.10 * h.averageOiStrength + 0.10 * h.averageVolumeStrength + 0.10 * oiAddition + 0.10 * proximity
+      ? h.optionSessions === 0
+        ? 0.65 * h.priceHoldRate + 0.25 * Math.min(1, h.priceTouches / 5) + 0.10 * proximity
+        : 0.20 * h.oiPersistence + 0.20 * h.writerCompatibleRate + 0.20 * h.priceHoldRate +
+          0.10 * h.averageOiStrength + 0.10 * h.averageVolumeStrength + 0.10 * oiAddition + 0.10 * proximity
       : 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
     if (!Number.isFinite(score)) throw new Error('Candidate score is non-computable for ' + candidate.side + ' at ' + candidate.level + '.');
     return { ...candidate, score, rank: 0, reasons: [] };
@@ -258,10 +261,14 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
   const eligible = scored.filter((candidate) => {
     const h = candidate.history;
     if (!h) return true;
-    if (h.optionSessions < 8) return false;
+    const priceConfirmed = h.priceTouches >= 3 &&
+      h.priceHoldSessions + h.priceBreakSessions >= 3 && h.priceHoldRate >= 0.55;
+    if (!candidate.source.includes('Put strike') && !candidate.source.includes('Call strike')) {
+      return priceConfirmed;
+    }
+    if (h.optionSessions < 8) return priceConfirmed;
     const persistentOi = h.oiPersistence >= 0.30 && h.averageOiStrength >= 0.50;
     const writerCompatible = h.premiumObservations >= 5 && h.writerCompatibleRate >= 0.30;
-    const priceConfirmed = h.priceTouches >= 3 && h.priceHoldSessions + h.priceBreakSessions >= 3 && h.priceHoldRate >= 0.55;
     return persistentOi || writerCompatible || priceConfirmed;
   });
   const minSep = Math.max(strikeGridInterval(snap), snap.close * 0.0008);
