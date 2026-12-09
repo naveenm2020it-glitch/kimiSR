@@ -167,7 +167,24 @@ export function buildDataset(days: DayData[], symbol: string, unavailableDates: 
       continue;
     }
     if (!publication || publication.selected.length !== 4 || publication.nearest.length !== 4) {
-      excludedSessions.push({ date: day.tradeDate, reason: 'Live analysis could not publish two separated levels on each side after scoring; this session is excluded from selected-rank backtesting.' });
+      const sideDiagnostic = (side: Side) => {
+        const raw = publication?.scored.filter((candidate) => candidate.side === side) ?? [];
+        const eligible = publication?.eligible.filter((candidate) => candidate.side === side) ?? [];
+        const leading = raw.slice().sort((a, b) => b.score - a.score).slice(0, 3).map((candidate) => {
+          const h = candidate.history;
+          return candidate.level.toFixed(0) + '(opt=' + (h?.optionSessions ?? 0) +
+            ',oi=' + (h ? Math.round(h.oiPersistence * 100) : 0) +
+            ',writer=' + (h ? Math.round(h.writerCompatibleRate * 100) : 0) +
+            ',touch=' + (h?.priceTouches ?? 0) +
+            ',hold=' + (h ? Math.round(h.priceHoldRate * 100) : 0) + ')';
+        }).join(',');
+        return side + ' raw=' + raw.length + ' eligible=' + eligible.length + ' top=' + (leading || 'none');
+      };
+      excludedSessions.push({
+        date: day.tradeDate,
+        reason: 'Live selector could not publish two separated levels on each side. ' +
+          sideDiagnostic('S') + '; ' + sideDiagnostic('R') + '.',
+      });
       continue;
     }
     const selectedByRank = new Map(publication.selected.map((candidate) => [candidate.side + candidate.rank as RankKey, candidate]));

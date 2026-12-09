@@ -241,7 +241,7 @@ export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceCl
 }
 
 /** Exact production heuristic selection, shared by live analysis and rank-level backtesting. */
-export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
+export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; eligible: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
   const scored = candidates.map((candidate) => {
     const features = extractFeatures(candidate, snap, candidates);
     if (features.some((value) => !Number.isFinite(value))) throw new Error('Candidate feature data is non-computable for ' + candidate.side + ' at ' + candidate.level + '.');
@@ -284,7 +284,7 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
   };
   const selected = [...pick(eligible.filter((item) => item.side === 'S'), true), ...pick(eligible.filter((item) => item.side === 'R'), true)];
   const nearest = [...pick(scored.filter((item) => item.side === 'S'), false), ...pick(scored.filter((item) => item.side === 'R'), false)];
-  return { scored, selected, nearest };
+  return { scored, eligible, selected, nearest };
 }
 
 export function selectPublishedLevelsLegacy(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
