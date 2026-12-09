@@ -108,6 +108,9 @@ await assert.rejects(() => fetchNseArchive('2026-12-03', invalidFetch), /non-ZIP
 const staticRoot = await mkdtemp(join(tmpdir(), 'kimi-sr-preview-'));
 await writeFile(join(staticRoot, 'index.html'), '<!doctype html><title>KimiSR preview</title>');
 await writeFile(join(staticRoot, 'app.js'), 'window.kimiSRPreview = true;');
+await writeFile(join(staticRoot, 'sw.js'), 'self.kimiSRWorker = true;');
+await writeFile(join(staticRoot, 'registerSW.js'), 'window.kimiSRRegister = true;');
+await writeFile(join(staticRoot, 'manifest.webmanifest'), '{}');
 const server = createNseRelayServer({
   fetchImpl: async (url) => String(url) === nseDailyReportsUrl('FO')
     ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
@@ -129,7 +132,12 @@ try {
 
   const appShell = await fetch(base + '/');
   assert.equal(appShell.status, 200);
+  assert.equal(appShell.headers.get('cache-control'), 'no-cache, no-store, must-revalidate');
   assert.match(await appShell.text(), /KimiSR preview/);
+  for (const asset of ['sw.js', 'registerSW.js', 'manifest.webmanifest']) {
+    const response = await fetch(base + '/' + asset);
+    assert.equal(response.headers.get('cache-control'), 'no-cache, no-store, must-revalidate', asset + ' must revalidate after deploy');
+  }
 
   const appAsset = await fetch(base + '/app.js');
   assert.equal(appAsset.status, 200);
