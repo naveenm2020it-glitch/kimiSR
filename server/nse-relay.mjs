@@ -54,7 +54,6 @@ export function contractDeltaFileName(date) {
 function reportDateToISO(value) {
   const raw = String(value || '').trim();
   const match = raw.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
-  if (!match) return null;
   if (!match) {
     const numeric = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
     if (!numeric) return null;
