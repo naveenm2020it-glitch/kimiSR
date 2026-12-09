@@ -50,7 +50,7 @@ export default function App() {
   const backtestRequestRef = useRef(0);
   useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol, tradeDate)); }, [symbol, tradeDate]);
 
-  const [windowDays, setWindowDays] = useState(60);
+  const [windowDays, setWindowDays] = useState(65);
   const [btRunning, setBtRunning] = useState(false);
   const [btMessage, setBtMessage] = useState('');
   const [btProgress, setBtProgress] = useState(0);
