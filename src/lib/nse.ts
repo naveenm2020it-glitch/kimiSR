@@ -26,7 +26,7 @@ function parseISODate(dateISO: string): Date {
 
 /** Seller footprints require the UDiFF era plus at least five preceding UDiFF sessions. */
 export function isNseFoCalendarCovered(dateISO: string): boolean {
-  const date = parseISODate(dateISO);
+  parseISODate(dateISO);
   const today = new Date();
   const todayISO = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
   return dateISO >= MIN_SELLER_FOOTPRINT_DATE && dateISO <= todayISO;
