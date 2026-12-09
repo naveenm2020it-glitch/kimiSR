@@ -3,7 +3,7 @@ import { parseBhavcopy } from '../src/lib/bhavcopy';
 import { runBacktest } from '../src/lib/backtest';
 import { recentWeekdays } from '../src/lib/nse';
 
-const END_DATE = '2026-12-03';
+const END_DATE = '2026-12-08';
 const SESSION_WINDOW = 65;
 const RELAY_BASE = (process.env.NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 const cache = new Map();
