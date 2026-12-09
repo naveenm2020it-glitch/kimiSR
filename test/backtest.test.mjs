@@ -70,7 +70,7 @@ const gapAffectedReason = (date) => gapDataset.excludedSessions.find((item) => i
 if (['2026-10-26', '2026-11-02'].some((date) => gapAffectedReason(date).includes('scheduled NSE F&O session is missing'))) throw new Error('backtest incorrectly marked unaffected sessions as missing-session gaps');
 if (!gapDataset.excludedSessions.some((item) => item.date === '2026-10-28') || !gapDataset.excludedSessions.some((item) => item.date === '2026-10-30')) throw new Error('gap-affected sessions were not exposed with explicit exclusion reasons');
 
-const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
+const specialGapDates = ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-23', '2026-11-25'];
 const specialGapDays = [];
 for (const dateISO of specialGapDates) {
   const base = 26000 + ((specialGapDays.length * 37) % 14) * 50;
@@ -78,8 +78,11 @@ for (const dateISO of specialGapDates) {
 }
 const specialGapDataset = buildDataset(specialGapDays, 'NIFTY', ['2026-11-08']);
 const specialGapReason = (date) => specialGapDataset.excludedSessions.find((item) => item.date === date)?.reason ?? '';
-if (!specialGapReason('2026-11-09').includes('scheduled NSE F&O session is missing') || specialGapReason('2026-11-11').includes('scheduled NSE F&O session is missing')) {
-  throw new Error('backtest failed to distinguish a missing Muhurat Sunday gap from an unaffected later session');
+if (!specialGapReason('2026-11-09').includes('scheduled NSE F&O session is missing') || !specialGapReason('2026-11-11').includes('scheduled NSE F&O session is missing')) {
+  throw new Error('backtest failed to quarantine rolling windows that still contain the missing Muhurat Sunday session');
+}
+if (specialGapReason('2026-11-23').includes('scheduled NSE F&O session is missing')) {
+  throw new Error('backtest failed to resume rolling evidence once the missing Muhurat Sunday session left the 10-session window');
 }
 
 const knownValidationBaseline = majorityClassBaseline([1, 1, 1, 1, 0], [1, 0, 0, 0, 0]);
