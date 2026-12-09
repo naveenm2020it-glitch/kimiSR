@@ -15,7 +15,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentWeekdays } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, recentWeekdays } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -87,9 +87,8 @@ export default function App() {
     }
   }, [expiries, expiry, expiryTouched]);
 
-  const handleLoadData = async () => {
+  const loadDataForDate = async (requestedDate: string) => {
     const request = ++loadRequestRef.current;
-    const requestedDate = tradeDate;
     setLoadingData(true);
     setStatusError(null);
     setOutcome(null);
@@ -112,6 +111,8 @@ export default function App() {
       refreshLibrary();
     }
   };
+
+  const handleLoadData = async () => loadDataForDate(tradeDate);
 
   const handleImportFile = async (file: File) => {
     const request = ++loadRequestRef.current;
@@ -177,16 +178,26 @@ export default function App() {
       setSellerProgress('Downloading the official NSE Contract Delta report for selected date ' + requestedDate + '…');
       const delta = await fetchSellerContractDelta(requestedDate);
       if (delta.tradeDate !== requestedDate) throw new Error('Contract Delta date mismatch. Expected ' + requestedDate + ', received ' + delta.tradeDate + '.');
-      const dates = recentWeekdays(requestedDate, 10);
-      const days: DayData[] = [];
-      for (let index = 0; index < dates.length; index++) {
+      const candidateDates = recentWeekdays(requestedDate, 35);
+      const days: DayData[] = [{ ...selectedDay, contractDeltas: delta.rows }];
+      for (const date of candidateDates) {
+        if (date >= requestedDate) continue;
+        if (days.length >= 10) break;
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
-        const date = dates[index];
-        const resultDay = index === 0 ? selectedDay : (await fetchDay(date)).day;
-        const day = index === 0 ? { ...resultDay, contractDeltas: delta.rows } : resultDay;
-        days.push(day);
-        setSellerProgress('Using selected date ' + requestedDate + ' · expiry ' + (requestedExpiry ?? expiry) +
-          ' · validated NSE UDiFF ' + date + ' (' + (index + 1) + '/10) · Contract Delta exactly matched to selected date');
+        try {
+          const result = await fetchDay(date);
+          days.push(result.day);
+          setSellerProgress(
+            'Selected date ' + requestedDate + ' · expiry ' + requestedExpiry +
+            ' · accepted NSE session ' + date + ' (' + days.length + '/10) · historical Contract Delta date-matched',
+          );
+        } catch (historyError) {
+          if ((historyError as Error & { code?: string }).code === 'NSE_NON_TRADING_SESSION') continue;
+          throw historyError;
+        }
+      }
+      if (days.length < 5) {
+        throw new Error('Only ' + days.length + ' valid NSE F&O sessions were found ending on ' + requestedDate + '. At least five sessions with official archive data are required.');
       }
       if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
       const report = buildSellerFootprintReport(days, runSymbol, requestedExpiry);
@@ -279,14 +290,11 @@ export default function App() {
           tradeDate={tradeDate}
           setTradeDate={(d) => {
             if (!isNseFoCalendarCovered(d)) {
-              setStatusError(`The official NSE F&O holiday calendar for ${d.slice(0, 4)} is not available. The date was not selected.`);
+              setStatusError('Choose a valid date within the NSE F&O historical archive range.');
               return;
             }
-            if (!isNseFoTradingSessionDate(d)) {
-              setStatusError(`${fmtDate(d)} is not a scheduled NSE F&O trading session. Saturday, Sunday and NSE F&O holidays cannot be downloaded.`);
-              return;
-            }
-            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+            setTradeDate(d); analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+            void loadDataForDate(d);
           }}
           loadingData={loadingData}
           importingData={importingData}
