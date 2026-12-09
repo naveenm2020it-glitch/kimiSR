@@ -14,9 +14,11 @@ function evidenceForLevel(side: Side, level: number, snapshots: MarketSnapshot[]
   let priceTouches = 0, priceHoldSessions = 0, priceBreakSessions = 0, priceGapThrough = 0;
 
   for (const snapshot of snapshots) {
+    // Follow the same option side and strike through time. A PE remains PE evidence
+    // even if the underlying later moves below that strike; historical moneyness must
+    // not silently erase its open-interest history.
     const sideStrikes = snapshot.strikes.filter((strike) =>
-      Math.abs(strike.strike - snapshot.close) / snapshot.close <= 0.02 &&
-      (side === 'S' ? strike.strike < snapshot.close : strike.strike > snapshot.close),
+      Math.abs(strike.strike - level) / level <= 0.03,
     );
     const oiAt = (s: StrikeData) => side === 'S' ? s.peOi : s.ceOi;
     const oiChangeAt = (s: StrikeData) => side === 'S' ? s.peOiChg : s.ceOiChg;

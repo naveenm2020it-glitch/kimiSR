@@ -377,6 +377,22 @@ async function main() {
   const weakHistory = { optionSessions: 10, oiPersistence: 0.10, averageOiStrength: 0.15, writerCompatibleRate: 0.05, premiumObservations: 10, averageVolumeStrength: 0.10, priceTouches: 1, priceHoldSessions: 0, priceBreakSessions: 1, priceGapThrough: 0, priceHoldRate: 0 };
   const weakSelection = selectPublishedLevels(replaySnap, persistent.map((c) => ({ ...c, history: weakHistory })));
   if (weakSelection.selected.length !== 0) throw new Error('quality gate promoted candidates with uniformly weak evidence');
+  // Same PE contract history must remain visible even if price crosses from below the strike to above it.
+  const crossingDays = [];
+  for (let i = 0; i < historyDates.length; i++) {
+    const date = historyDates[i];
+    const base = i < 5 ? 25500 : 26000;
+    const { day } = await parseBhavcopy(synthDay(date, base, 50), 'crossing-' + date + '.CSV', date);
+    crossingDays.push(day);
+  }
+  const crossingSnap = buildSnapshot(crossingDays[9], crossingDays[8], null, 'NIFTY', null);
+  if (!crossingSnap) throw new Error('crossing-price history snapshot could not be created');
+  const crossingCandidate = buildPersistentCandidates(crossingDays.slice(0, 10), crossingSnap)
+    .find((c) => c.side === 'S' && c.level === 25600);
+  if (!crossingCandidate || !crossingCandidate.history || crossingCandidate.history.optionSessions < 8) {
+    throw new Error('historical PE evidence was lost when the same strike sat above the previous underlying close');
+  }
+  if (crossingCandidate.history.oiPersistence < 0.30) throw new Error('historical PE OI persistence did not survive the underlying crossing');
   const selectedPersistent = selectPublishedLevels(replaySnap, persistent);
   if (selectedPersistent.selected.length !== 4) throw new Error('quality gate did not publish four sufficiently supported S/R levels on the synthetic persistent-history fixture');
   if (selectedPersistent.selected.some((c) => !c.history || (c.history.optionSessions < 8 && !(c.history.priceTouches >= 3 && c.history.priceHoldSessions + c.history.priceBreakSessions >= 3 && c.history.priceHoldRate >= 0.55)))) throw new Error('published candidate did not carry sufficient same-expiry OI or repeated price-structure confirmation');
