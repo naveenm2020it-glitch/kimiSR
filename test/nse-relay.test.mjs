@@ -173,9 +173,11 @@ const server = createNseRelayServer({
     ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
     : String(url).includes('Contract_Delta_08122026')
       ? new Response(latestDeltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
-      : String(url).includes('Contract_Delta_')
+      : String(url).includes('Contract_Delta_03122026')
         ? new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } })
-      : new Response(zip, { status: 200 }),
+        : String(url).includes('Contract_Delta_07122026')
+          ? new Response('not found', { status: 404 })
+          : new Response(zip, { status: 200 }),
   allowedOrigins: ['https://kimi-sr-analyst.onrender.com'],
   staticRoot,
 });
