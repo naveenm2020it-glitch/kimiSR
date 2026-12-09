@@ -213,6 +213,40 @@ export async function fetchOfficialContractDelta(
   }
 }
 
+/** Fetch the newest official NSE Contract Delta report published on or before a cutoff date. */
+export async function fetchOfficialLatestContractDelta(
+  notAfterISO: string,
+  validate: (text: string, tradeDate: string) => void,
+): Promise<FetchTextOutcome & { tradeDate?: string }> {
+  try {
+    const relayUrl = NSE_RELAY_BASE + '/api/nse/contract-delta/latest?date=' + encodeURIComponent(notAfterISO);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), RELAY_TIMEOUT_MS);
+    let response: Response;
+    let bytes: ArrayBuffer;
+    try {
+      response = await fetch(relayUrl, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+      bytes = await response.arrayBuffer();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      const detail = new TextDecoder('utf-8').decode(bytes).slice(0, 500);
+      throw new Error('Latest NSE Contract Delta relay HTTP ' + response.status + (detail ? ': ' + detail : ''));
+    }
+    const tradeDate = response.headers.get('X-NSE-Trade-Date') || '';
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tradeDate) || tradeDate > notAfterISO) {
+      throw new Error('NSE relay did not identify a valid Contract Delta trading date on or before ' + notAfterISO + '.');
+    }
+    const text = new TextDecoder('utf-8').decode(bytes);
+    if (text.length < 100 || /^\\s*</.test(text)) throw new Error('Relay returned an empty or non-CSV Contract Delta response.');
+    validate(text, tradeDate);
+    return { ok: true, text, usedProxy: 'NSE Daily Reports latest-report relay', tradeDate };
+  } catch (error) {
+    return { ok: false, text: null, usedProxy: '-', error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /** Most recent known F&O trading sessions, inclusive of the supplied date. */
 export function recentWeekdays(fromISO: string, count: number): string[] {
   if (!Number.isInteger(count) || count < 0) throw new RangeError('Trading-session count must be a non-negative integer.');
