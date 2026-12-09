@@ -73,7 +73,7 @@ function evidenceForLevel(
 
 /** Five-session same-expiry option evidence plus ten-session price history, shared by live and backtest. */
 export function buildPersistentCandidates(historyDays: DayData[], current: MarketSnapshot): Candidate[] {
-  if (historyDays.length !== HISTORY_SESSIONS) {
+  if (historyDays.length !== PRICE_HISTORY_SESSIONS) {
     throw new RangeError('Persistent OI analysis requires exactly 10 consecutive NSE sessions; received ' + historyDays.length + '.');
   }
   const ordered = [...historyDays].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
