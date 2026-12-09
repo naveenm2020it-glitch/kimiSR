@@ -52,7 +52,7 @@ type SideEvidence = {
 
 function nearestExpiry(day: DayData, symbol: string): string | null {
   const expiries = [...new Set(day.contracts
-    .filter((row) => row.symbol === symbol && (row.type === 'CE' || row.type === 'PE') && row.expiry >= day.tradeDate)
+    .filter((row) => row.symbol === symbol && (row.type === 'CE' || row.type === 'PE') && row.expiry > day.tradeDate)
     .map((row) => row.expiry))].sort();
   return expiries[0] ?? null;
 }
