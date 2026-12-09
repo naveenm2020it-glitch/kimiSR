@@ -32,9 +32,63 @@ export function isNseFoCalendarCovered(dateISO: string): boolean {
   return dateISO >= MIN_SELLER_FOOTPRINT_DATE && dateISO <= todayISO;
 }
 
-/** Known 2026 holidays are excluded locally; historical unknown holidays are checked against NSE archives. */
-export function isNseFoTradingSessionDate(dateISO: string): boolean {
+export interface NseFoHoliday {
+  date: string;
+  description: string;
+  weekDay: string;
+}
+
+export interface NseFoHolidayCalendar {
+  year: number;
+  segment: 'FO';
+  holidays: NseFoHoliday[];
+  source: string;
+}
+
+const holidayCalendarCache = new Map<number, Promise<NseFoHolidayCalendar>>();
+
+/** Fetch the exchange's own F&O holiday list; callers use it before probing historical bhavcopy archives. */
+export async function fetchNseFoHolidayCalendar(year: number): Promise<NseFoHolidayCalendar> {
+  if (!Number.isInteger(year) || year < 2013 || year > new Date().getFullYear()) {
+    throw new RangeError('NSE F&O holiday calendar year is outside the supported range.');
+  }
+  const cached = holidayCalendarCache.get(year);
+  if (cached) return cached;
+  const request = (async () => {
+    const url = NSE_RELAY_BASE + '/api/nse/holiday-master?year=' + encodeURIComponent(String(year));
+    const response = await fetch(url, { cache: 'no-store', credentials: 'omit' });
+    if (!response.ok) {
+      const body = (await response.text()).slice(0, 1000);
+      throw new Error('Could not load official NSE F&O holiday calendar for ' + year + ' (HTTP ' + response.status + '). ' + body);
+    }
+    const payload = await response.json() as Partial<NseFoHolidayCalendar>;
+    if (payload.segment !== 'FO' || payload.year !== year || !Array.isArray(payload.holidays)) {
+      throw new Error('NSE relay returned an invalid F&O holiday calendar for ' + year + '.');
+    }
+    return payload as NseFoHolidayCalendar;
+  })();
+  holidayCalendarCache.set(year, request);
+  try { return await request; }
+  catch (error) {
+    holidayCalendarCache.delete(year);
+    throw error;
+  }
+}
+
+/** Determine a session from the official F&O holiday-master response.
+ * A holiday-master row with a special/Muhurat description represents a trading exception.
+ */
+export function isNseFoTradingSessionDate(dateISO: string, holidays?: NseFoHoliday[]): boolean {
   const date = parseISODate(dateISO);
+  if (holidays) {
+    const entry = holidays.find((item) => item.date === dateISO);
+    if (entry) {
+      return NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO) ||
+        /muhurat|laxmi pujan|special.*(live|trading)|special session/i.test(entry.description);
+    }
+    const day = date.getUTCDay();
+    return day !== 0 && day !== 6;
+  }
   if (date.getUTCFullYear() === 2026 && NSE_FO_HOLIDAYS_2026.has(dateISO)) return false;
   const day = date.getUTCDay();
   return (day !== 0 && day !== 6) || (date.getUTCFullYear() === 2026 && NSE_FO_SPECIAL_SESSIONS_2026.has(dateISO));
