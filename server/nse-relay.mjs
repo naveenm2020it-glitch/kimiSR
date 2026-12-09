@@ -382,8 +382,9 @@ export function createNseRelayServer(options = {}) {
         });
         response.end(Buffer.from(report.bytes));
       } catch (error) {
-        response.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-        relayLog('nse_delta_request_failed', { date, code: error?.code || 'NSE_DELTA_UNAVAILABLE', details: Array.isArray(error?.details) ? error.details : [] });
+        const statusCode = error?.code === 'NSE_DELTA_NOT_LISTED' ? 404 : 502;
+        response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        relayLog('nse_delta_request_failed', { date, status: statusCode, code: error?.code || 'NSE_DELTA_UNAVAILABLE', details: Array.isArray(error?.details) ? error.details : [] });
         response.end(JSON.stringify({
           error: error instanceof Error ? error.message : String(error),
           code: error?.code || 'NSE_DELTA_UNAVAILABLE',
