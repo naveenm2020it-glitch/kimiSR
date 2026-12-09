@@ -149,7 +149,7 @@ await assert.rejects(
     String(url) === nseDailyReportsUrl('FO')
       ? new Response(JSON.stringify({ CurrentDay: [], PreviousDay: [] }), { status: 200 })
       : new Response('<html>blocked</html>', { status: 200 })),
-  /does not currently list/,
+  /no Daily Reports entry for Contract_Delta_03122026.csv/,
 );
 await assert.rejects(
   () => fetchNseContractDelta('2026-12-03', async (url) =>
