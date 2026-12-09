@@ -3,13 +3,35 @@ import { createServer } from 'node:http';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, fetchNseHistoricalContractDelta, nseHistoricalContractDeltaUrl, nseArchiveUrl, nseDailyReportsUrl, contractDeltaFileName } from '../server/nse-relay.mjs';
+import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, fetchNseHistoricalContractDelta, fetchNseFoHolidayMaster, nseHolidayMasterUrl, nseHistoricalContractDeltaUrl, nseArchiveUrl, nseDailyReportsUrl, contractDeltaFileName } from '../server/nse-relay.mjs';
 
 const latestDeltaCsv = [
   'date,symbol,expiryday,strikeprice,optiontype,deltafactor',
   '2026-12-08,NIFTY,2026-12-15,26000,CE,0.50',
   '2026-12-08,NIFTY,2026-12-15,26000,PE,-0.50',
 ].join('\\n') + '\\n';
+const holidayUrl = new URL(nseHolidayMasterUrl(2026));
+assert.equal(holidayUrl.origin, 'https://www.nseindia.com');
+assert.equal(holidayUrl.pathname, '/api/holiday-master');
+assert.equal(holidayUrl.searchParams.get('type'), 'trading');
+assert.equal(holidayUrl.searchParams.get('year'), '2026');
+const calendar = await fetchNseFoHolidayMaster(2026, async (url) => {
+  assert.equal(String(url), nseHolidayMasterUrl(2026));
+  return new Response(JSON.stringify({
+    CM: [{ tradingDate: '15-Jan-2026', description: 'CM-only holiday' }],
+    FO: [
+      { tradingDate: '26-Jan-2026', weekDay: 'Monday', description: 'Republic Day' },
+      { tradingDate: '08-Nov-2026', weekDay: 'Sunday', description: 'Diwali Laxmi Pujan Special Trading' },
+    ],
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+});
+assert.equal(calendar.segment, 'FO');
+assert.deepEqual(calendar.holidays.map((item) => item.date), ['2026-01-26', '2026-11-08']);
+assert.match(calendar.holidays[1].description, /Special Trading/);
+await assert.rejects(
+  () => fetchNseFoHolidayMaster(2026, async () => new Response(JSON.stringify({ CM: [] }), { status: 200 })),
+  /did not contain an FO segment array/,
+);
 const historicalUrl = new URL(nseHistoricalContractDeltaUrl('2026-12-07'));
 assert.equal(historicalUrl.origin, 'https://www.nseindia.com');
 assert.equal(historicalUrl.pathname, '/api/reports');
@@ -217,8 +239,16 @@ await writeFile(join(staticRoot, 'sw.js'), 'self.kimiSRWorker = true;');
 await writeFile(join(staticRoot, 'registerSW.js'), 'window.kimiSRRegister = true;');
 await writeFile(join(staticRoot, 'manifest.webmanifest'), '{}');
 const server = createNseRelayServer({
-  fetchImpl: async (url) => String(url) === nseDailyReportsUrl('FO')
-    ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
+  fetchImpl: async (url) => String(url) === nseHolidayMasterUrl(2026)
+    ? new Response(JSON.stringify({
+      CM: [{ tradingDate: '15-Jan-2026', description: 'CM-only holiday' }],
+      FO: [
+        { tradingDate: '26-Jan-2026', weekDay: 'Monday', description: 'Republic Day' },
+        { tradingDate: '08-Nov-2026', weekDay: 'Sunday', description: 'Diwali Laxmi Pujan Special Trading' },
+      ],
+    }), { status: 200 })
+    : String(url) === nseDailyReportsUrl('FO')
+      ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
     : String(url).startsWith('https://www.nseindia.com/api/reports?')
       ? new Response('not found', { status: 404 })
     : String(url).includes('Contract_Delta_08122026')
@@ -255,6 +285,19 @@ try {
   const appRoute = await fetch(base + '/reports');
   assert.equal(appRoute.status, 200);
   assert.match(await appRoute.text(), /KimiSR preview/);
+
+  const holidayResponse = await fetch(base + '/api/nse/holiday-master?year=2026', {
+    headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },
+  });
+  assert.equal(holidayResponse.status, 200);
+  assert.equal(holidayResponse.headers.get('access-control-allow-origin'), 'https://kimi-sr-analyst.onrender.com');
+  const holidayPayload = await holidayResponse.json();
+  assert.equal(holidayPayload.year, 2026);
+  assert.equal(holidayPayload.segment, 'FO');
+  assert.deepEqual(holidayPayload.holidays.map((item) => item.date), ['2026-01-26', '2026-11-08']);
+
+  const invalidHolidayYear = await fetch(base + '/api/nse/holiday-master?year=2012');
+  assert.equal(invalidHolidayYear.status, 400);
 
   const badDate = await fetch(base + '/api/nse/bhavcopy?date=2026-02-31', {
     headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },
