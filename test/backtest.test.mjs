@@ -31,11 +31,8 @@ function synthDay(dateISO, base, broadRange = false) {
   rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|UndrlygPric');
   const close = base;
   const prev = base - 40 + (base % 90);
-  // weekly-ish expiry: upcoming Thursday relative to date
-  const d = new Date(dateISO + 'T00:00:00Z');
-  const exp = new Date(d);
-  exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7));
-  const expISO = exp.toISOString().slice(0, 10);
+  // Fixed same listed expiry across the rolling ten-session evidence window.
+  const expISO = '2026-12-31';
   const futureExpiry = '2026-12-31';
   const futHigh = broadRange ? close + 600 : close + 35;
   const futLow = broadRange ? close - 600 : close - 45;
