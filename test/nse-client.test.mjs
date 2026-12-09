@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
-import { fetchOfficialContractDelta, fetchOfficialLatestContractDelta } from '../src/lib/nse.ts';
+import { fetchOfficialContractDelta, fetchOfficialLatestContractDelta, recentArchiveDates, isNseFoCalendarCovered, MIN_SELLER_FOOTPRINT_DATE } from '../src/lib/nse.ts';
 
 const csv = [
   'date,symbol,expiryday,strikeprice,optiontype,deltafactor',
   '2026-12-08,NIFTY,2026-12-15,26000,CE,0.50',
   '2026-12-08,NIFTY,2026-12-15,26000,PE,-0.50',
 ].join('\\n') + '\\n';
+
+assert.equal(MIN_SELLER_FOOTPRINT_DATE, '2024-07-15');
+assert.equal(isNseFoCalendarCovered('2024-07-14'), false);
+assert.equal(isNseFoCalendarCovered('2024-07-15'), true);
+assert.deepEqual(recentArchiveDates('2026-12-07', 4), [
+  '2026-12-07', '2026-12-06', '2026-12-05', '2026-12-04',
+], 'archive history must inspect calendar days so special weekend sessions can be discovered');
 
 const originalFetch = globalThis.fetch;
 try {
