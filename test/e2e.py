@@ -177,6 +177,8 @@ def main():
             page.goto(BASE, wait_until="networkidle")
             page.wait_for_timeout(800)
 
+            service_worker = page.evaluate("fetch('./sw.js', { cache: 'no-store' }).then((r) => r.text())")
+            assert "nse-app-shell-v2" in service_worker, "new network-first app-shell worker was not deployed"
             assert page.locator("h1").inner_text().strip().upper().startswith("NSE"), "header missing"
             manifest_href = page.locator('link[rel="manifest"]').get_attribute("href")
             assert manifest_href, "PWA manifest link missing"
@@ -341,6 +343,8 @@ def main():
             # Confirm that the installed PWA shell can reopen without a network connection.
             page.unroute("**/*", handle_route)
             page.wait_for_function("Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)", timeout=20000)
+            # Prime the network-first navigation cache after the worker takes control.
+            page.reload(wait_until="domcontentloaded")
             page.context.set_offline(True)
             page.reload(wait_until="domcontentloaded")
             page.wait_for_selector("h1", timeout=10000)

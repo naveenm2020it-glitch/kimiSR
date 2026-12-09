@@ -108,6 +108,9 @@ await assert.rejects(() => fetchNseArchive('2026-12-03', invalidFetch), /non-ZIP
 const staticRoot = await mkdtemp(join(tmpdir(), 'kimi-sr-preview-'));
 await writeFile(join(staticRoot, 'index.html'), '<!doctype html><title>KimiSR preview</title>');
 await writeFile(join(staticRoot, 'app.js'), 'window.kimiSRPreview = true;');
+await writeFile(join(staticRoot, 'sw.js'), 'self.kimiSRWorker = true;');
+await writeFile(join(staticRoot, 'registerSW.js'), 'window.kimiSRRegister = true;');
+await writeFile(join(staticRoot, 'manifest.webmanifest'), '{}');
 const server = createNseRelayServer({
   fetchImpl: async (url) => String(url) === nseDailyReportsUrl('FO')
     ? new Response(JSON.stringify(deltaMetadata), { status: 200 })
@@ -129,7 +132,12 @@ try {
 
   const appShell = await fetch(base + '/');
   assert.equal(appShell.status, 200);
+  assert.equal(appShell.headers.get('cache-control'), 'no-cache, no-store, must-revalidate');
   assert.match(await appShell.text(), /KimiSR preview/);
+  for (const asset of ['sw.js', 'registerSW.js', 'manifest.webmanifest']) {
+    const response = await fetch(base + '/' + asset);
+    assert.equal(response.headers.get('cache-control'), 'no-cache, no-store, must-revalidate', asset + ' must revalidate after deploy');
+  }
 
   const appAsset = await fetch(base + '/app.js');
   assert.equal(appAsset.status, 200);
@@ -172,6 +180,15 @@ try {
   assert.equal(latestDeltaDownloaded.headers.get('x-nse-trade-date'), '2026-12-08');
   assert.equal(latestDeltaDownloaded.headers.get('content-disposition'), 'attachment; filename="Contract_Delta_08122026.csv"');
   assert.equal(await latestDeltaDownloaded.text(), latestDeltaCsv);
+
+  const missingSelectedDelta = await fetch(base + '/api/nse/contract-delta?date=2026-12-07', {
+    headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },
+  });
+  assert.equal(missingSelectedDelta.status, 404);
+  const missingDeltaBody = await missingSelectedDelta.json();
+  assert.equal(missingDeltaBody.code, 'NSE_DELTA_NOT_LISTED');
+  assert.match(missingDeltaBody.error, /does not currently list Contract_Delta_07122026.csv/);
+  assert.match(missingDeltaBody.details.join('; '), /Contract_Delta_08122026.csv/);
 
   const badDeltaDate = await fetch(base + '/api/nse/contract-delta?date=2026-02-31', {
     headers: { Origin: 'https://kimi-sr-analyst.onrender.com' },

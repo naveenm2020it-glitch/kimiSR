@@ -196,8 +196,20 @@ export async function fetchOfficialContractDelta(
       clearTimeout(timer);
     }
     if (!response.ok) {
-      const detail = new TextDecoder('utf-8').decode(bytes).slice(0, 400);
-      throw new Error('NSE Contract Delta relay HTTP ' + response.status + (detail ? ': ' + detail : ''));
+      const detail = new TextDecoder('utf-8').decode(bytes).slice(0, 1500);
+      let payload: { code?: string; details?: unknown; error?: string } | null = null;
+      try { payload = JSON.parse(detail) as { code?: string; details?: unknown; error?: string }; } catch { /* non-JSON relay response */ }
+      if (payload?.code === 'NSE_DELTA_NOT_LISTED') {
+        const available = Array.isArray(payload.details)
+          ? payload.details.filter((item): item is string => typeof item === 'string').join('; ')
+          : 'No other report was listed by NSE.';
+        throw new Error(
+          'NSE has not published a Contract Delta report for your selected trading date ' + dateISO +
+          '. Available report(s): ' + (available || 'none listed') +
+          '. Select a date with a matching report. A later report cannot be used for this scan because it would introduce future data.',
+        );
+      }
+      throw new Error('NSE Contract Delta relay HTTP ' + response.status + (payload?.error || detail ? ': ' + (payload?.error || detail) : ''));
     }
     const text = new TextDecoder('utf-8').decode(bytes);
     if (text.length < 100 || /^\\s*</.test(text)) throw new Error('Relay returned an empty or non-CSV response.');

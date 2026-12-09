@@ -55,7 +55,7 @@ export function SellerFootprintPanel(p: Props) {
           <Badge variant="outline">10-session · NSE EOD</Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          Uses exactly the trading date and expiry selected in sections 1 and 2. First load the selected NSE UDiFF in section 1 (this fills the expiry selector); choose your expiry, then run. The scan downloads the matching Contract Delta and preceding 10 NSE sessions. PE support and CE resistance are calculated separately.
+          Uses exactly the trading date and expiry selected in sections 1 and 2. First load the selected NSE UDiFF, choose your expiry, then run. NSE must have published a Contract Delta report for that exact trading date; later reports are never substituted. PE support and CE resistance are calculated separately.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
