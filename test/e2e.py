@@ -196,16 +196,18 @@ def main():
             assert manifest.get("scope") == "./", f"unexpected PWA scope: {manifest.get('scope')}"
             print("PWA manifest uses relative start URL and scope")
 
-            # Reject ordinary weekend dates, but retain the official 2026 Muhurat Sunday session.
+            # Historical date selection is allowed; the official archive decides whether a date traded.
             date_input = page.locator('input[type="date"]')
             initial_date = date_input.input_value()
             date_input.fill("2026-11-28")
-            assert date_input.input_value() == initial_date, "Saturday selection should be rejected"
-            assert "not a scheduled NSE F&O trading session" in page.locator("body").inner_text(), "weekend warning missing"
+            assert date_input.input_value() == "2026-11-28", "historical date selection should be retained"
+            page.wait_for_selector("text=not an NSE F&O trading session", timeout=20000)
             date_input.fill("2026-11-08")
-            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should be accepted"
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should auto-load"
             date_input.fill(initial_date)
             assert date_input.input_value() == initial_date, "valid selected date was not restored"
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
 
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
