@@ -246,7 +246,7 @@ try {
   assert.equal(missingSelectedDelta.status, 404);
   const missingDeltaBody = await missingSelectedDelta.json();
   assert.equal(missingDeltaBody.code, 'NSE_DELTA_NOT_LISTED');
-  assert.match(missingDeltaBody.error, /does not currently list Contract_Delta_07122026.csv/);
+  assert.match(missingDeltaBody.error, /no Daily Reports entry for Contract_Delta_07122026.csv/);
   assert.match(missingDeltaBody.details.join('; '), /Contract_Delta_08122026.csv/);
 
   const badDeltaDate = await fetch(base + '/api/nse/contract-delta?date=2026-02-31', {
