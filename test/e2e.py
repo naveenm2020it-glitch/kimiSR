@@ -15,7 +15,8 @@ BASE = f"http://localhost:{PORT}"
 
 
 def next_tuesday(day: date) -> date:
-    return day + timedelta(days=(1 - day.weekday()) % 7)
+    days_until_tuesday = (1 - day.weekday()) % 7
+    return day + timedelta(days=days_until_tuesday or 7)
 
 
 def last_tuesday(year: int, month: int) -> date:
