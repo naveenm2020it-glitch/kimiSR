@@ -344,7 +344,7 @@ export function createNseRelayServer(options = {}) {
       response.setHeader('Access-Control-Allow-Origin', origin);
       response.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-NSE-Source');
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-NSE-Source, X-NSE-Trade-Date');
     }
     if (request.method === 'OPTIONS') {
       response.writeHead(204);
