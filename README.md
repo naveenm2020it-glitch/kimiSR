@@ -80,3 +80,7 @@ downloaded or imported bhavcopies, generated reports and the trained model.
 
 Levels are statistical estimates for research and education, not investment advice.
 Trading in F&O involves substantial risk.
+
+## Seller Footprint experimental branch
+
+This isolated Render preview adds a 10-session, same-expiry seller-compatible footprint scan using official NSE UDiFF bhavcopy history plus the latest official NSE Clearing Contract Delta report. It publishes PE-based support zones and CE-based resistance zones only when the evidence gates pass; it does not identify individual sellers or claim intraday defence from daily data. The preview serves the frontend and NSE download relay from the same Render service.
