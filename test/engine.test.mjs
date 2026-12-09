@@ -381,7 +381,7 @@ async function main() {
   const crossingDays = [];
   for (let i = 0; i < historyDates.length; i++) {
     const date = historyDates[i];
-    const base = i < 7 ? 25500 : 26000;
+    const base = i < 7 ? 25500 : 25700;
     const { day } = await parseBhavcopy(synthDay(date, base, 50), 'crossing-' + date + '.CSV', date);
     crossingDays.push(day);
   }
