@@ -40,6 +40,15 @@ const delta = parseContractDelta(
   'Contract_Delta_' + deltaDate.slice(8, 10) + deltaDate.slice(5, 7) + deltaDate.slice(0, 4) + '.csv',
   deltaDate,
 );
+const latestExpiry = [...new Set(days[0].contracts.filter((row) => row.symbol === 'NIFTY' && (row.type === 'CE' || row.type === 'PE')).map((row) => row.expiry))].sort()[0];
+const deltaNifty = delta.rows.filter((row) => row.symbol === 'NIFTY');
+process.stdout.write(JSON.stringify({
+  latestExpiry,
+  deltaRows: delta.rows.length,
+  deltaNiftyRows: deltaNifty.length,
+  deltaExpirySamples: [...new Set(deltaNifty.map((row) => row.expiry))].slice(0, 10),
+  deltaSample: deltaNifty.slice(0, 3),
+}, null, 2) + '\\n');
 days[0] = { ...days[0], contractDeltas: delta.rows };
 const report = buildSellerFootprintReport(days, 'NIFTY');
 process.stdout.write(JSON.stringify({
