@@ -105,7 +105,7 @@ def synth_contract_delta(date_iso: str, expiry_iso: str = "2026-12-15") -> str:
     for strike in range(base - 500, base + 501, 50):
         rows.append(f"{date_iso},NIFTY,{expiry_iso},{strike},CE,0.50")
         rows.append(f"{date_iso},NIFTY,{expiry_iso},{strike},PE,-0.50")
-    return "\\n".join(rows) + "\\n"
+    return "\n".join(rows) + "\n"
 
 
 def main():
@@ -127,7 +127,7 @@ def main():
             def handle_route(route):
                 url = route.request.url
                 if "/api/nse/contract-delta" in url:
-                    m = re.search(r"[?&]date=(\\d{4}-\\d{2}-\\d{2})", url)
+                    m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
                     if not m:
                         return route.fulfill(status=400, body="selected date missing")
                     selected_date = m.group(1)
