@@ -108,14 +108,20 @@ function dailyReaction(side: Side, strike: number, snapshot: MarketSnapshot, ste
  * required and joined by symbol/expiry/strike/option type. It is a weighting input only:
  * neither report proves which party initiated a trade.
  */
-export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: string): SellerFootprintReport {
+export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: string, selectedExpiry: string | null = null): SellerFootprintReport {
   if (daysNewestFirst.length < 5) throw new Error('At least five accepted NSE sessions are required for footprint analysis.');
   const days = daysNewestFirst.slice().sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
   const latest = days[days.length - 1];
   const previous = days.length > 1 ? days[days.length - 2] : null;
   if (!previous) throw new Error('Previous NSE session is missing.');
-  const expiry = nearestExpiry(latest, symbol);
+  const expiry = selectedExpiry ?? nearestExpiry(latest, symbol);
   if (!expiry) throw new Error('No listed option expiry is available for the selected index.');
+  const availableExpiries = [...new Set(latest.contracts
+    .filter((row) => row.symbol === symbol && (row.type === 'CE' || row.type === 'PE') && row.expiry >= latest.tradeDate)
+    .map((row) => row.expiry))];
+  if (!availableExpiries.includes(expiry)) {
+    throw new Error('Selected expiry ' + expiry + ' is not available for ' + symbol + ' on ' + latest.tradeDate + '. Reload the selected date and choose an expiry listed by NSE.');
+  }
   const snapshot = buildSnapshot(latest, previous, null, symbol, expiry);
   if (!snapshot) throw new Error('Latest UDiFF data cannot produce a complete underlying reference snapshot.');
 
