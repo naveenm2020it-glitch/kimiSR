@@ -250,9 +250,10 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     const oiAddition = Math.max(0, Math.min(1, features[2]));
     const score = h
       ? h.optionSessions === 0
-        ? 0.65 * h.priceHoldRate + 0.25 * Math.min(1, h.priceTouches / 5) + 0.10 * proximity
-        : 0.20 * h.oiPersistence + 0.20 * h.writerCompatibleRate + 0.20 * h.priceHoldRate +
-          0.10 * h.averageOiStrength + 0.10 * h.averageVolumeStrength + 0.10 * oiAddition + 0.10 * proximity
+        ? 0.50 * proximity + 0.35 * h.priceHoldRate + 0.15 * Math.min(1, h.priceTouches / 5)
+        : 0.55 * proximity + 0.15 * h.oiPersistence + 0.10 * h.writerCompatibleRate +
+          0.10 * h.priceHoldRate + 0.05 * h.averageOiStrength +
+          0.025 * h.averageVolumeStrength + 0.025 * oiAddition
       : 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
     if (!Number.isFinite(score)) throw new Error('Candidate score is non-computable for ' + candidate.side + ' at ' + candidate.level + '.');
     return { ...candidate, score, rank: 0, reasons: [] };
