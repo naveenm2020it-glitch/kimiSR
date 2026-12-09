@@ -139,16 +139,20 @@ export async function fetchDay(dateISO: string, includeContractDelta = false): P
   });
   const outcome: FetchOutcome | null = attempt.ok && attempt.bytes ? attempt : null;
   if (!outcome || !outcome.bytes) {
-    const error = new Error(
+    if (attempt.code === 'NSE_ARCHIVE_NOT_FOUND') {
+      throw Object.assign(
+        new Error(dateISO + ' is not an NSE F&O trading session; the official archive has no bhavcopy for this date.'),
+        { code: 'NSE_NON_TRADING_SESSION' },
+      );
+    }
+    throw Object.assign(new Error(
       `Could not retrieve an official NSE F&O bhavcopy for ${dateISO}. ` +
       `Download diagnostics: ${attempt.error || 'no valid ZIP received'}. ` +
       `The app will not substitute another date or incomplete market data. ` +
       `You can still download the official ZIP directly and import it locally.`,
-    );
-    throw Object.assign(error, {
-      code: attempt.code === 'NSE_ARCHIVE_NOT_FOUND' ? 'NSE_NON_TRADING_SESSION' : (attempt.code || 'NSE_BHAVCOPY_UNAVAILABLE'),
-    });
+    ), { code: attempt.code || 'NSE_BHAVCOPY_UNAVAILABLE' });
   }
+
   const name = reportFileName(dateISO, outcome.viaZip);
   const { day } = await parseBhavcopy(outcome.bytes, name, dateISO);
   const meta: StoredFile = {
