@@ -70,7 +70,7 @@ jobs:
           node -e 'const h=require("/tmp/preview-health.json");if(h.status!=="ok")process.exit(1);console.log("Render relay health:",h.status)'
           delta_ready=0
           for attempt in $(seq 1 24); do
-            delta_status="$(curl --silent --show-error --max-time 90 -o /tmp/contract-delta-real.csv -w '%{http_code}' "$PREVIEW_URL/api/nse/contract-delta?date=2026-12-07" || true)"
+            delta_status="$(curl --silent --show-error --max-time 90 -o /tmp/contract-delta-real.csv -w '%{http_code}' "$PREVIEW_URL/api/nse/contract-delta?date=2026-12-08" || true)"
             if [ "$delta_status" = "200" ] && [ -s /tmp/contract-delta-real.csv ]; then
               delta_ready=1
               break
@@ -84,10 +84,16 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           import { parseContractDelta } from '/tmp/contract-delta-parser.mjs';
-          const parsed = parseContractDelta(fs.readFileSync('/tmp/contract-delta-real.csv', 'utf8'), 'Contract_Delta_07122026.csv', '2026-12-07');
+          const parsed = parseContractDelta(fs.readFileSync('/tmp/contract-delta-real.csv', 'utf8'), 'Contract_Delta_08122026.csv', '2026-12-08');
           const nifty = parsed.rows.filter((row) => row.symbol === 'NIFTY');
           const calls = nifty.filter((row) => row.optionType === 'CE').length;
           const puts = nifty.filter((row) => row.optionType === 'PE').length;
           if (!calls || !puts) throw new Error('Actual NSE Contract Delta file has no NIFTY CE/PE coverage');
           console.log(JSON.stringify({ date: parsed.tradeDate, niftyRows: nifty.length, ceRows: calls, peRows: puts }));
           NODE
+      - name: Live ten-session seller footprint smoke
+        env:
+          PREVIEW_URL: https://kimi-sr-contract-delta-relay-20261208.onrender.com
+        run: |
+          npx esbuild test/seller-footprint-live-smoke.mjs --bundle --platform=node --format=esm --outfile=/tmp/seller-footprint-live-smoke.mjs
+          node /tmp/seller-footprint-live-smoke.mjs
