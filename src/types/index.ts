@@ -19,11 +19,21 @@ export interface ContractRow {
   underlying?: number | null; // UDiFF UndrlygPric: underlying index/asset close for the contract
 }
 
+export interface ContractDeltaRow {
+  date: string;
+  symbol: string;
+  expiry: string;
+  strike: number;
+  optionType: 'CE' | 'PE';
+  deltaFactor: number;
+}
+
 /** One trading day of F&O bhavcopy data */
 export interface DayData {
   tradeDate: string; // ISO yyyy-mm-dd (verified from inside the file)
   sourceName: string; // file name it was parsed from
   contracts: ContractRow[];
+  contractDeltas?: ContractDeltaRow[]; // optional NSE Clearing EOD Contract Delta rows
   ignoredNonDerivativeRows?: number; // parser-counted rows excluded because they are not recognised as derivatives
 }
 
@@ -37,6 +47,8 @@ export interface StrikeData {
   peVol: number;
   ceClose: number | null;
   peClose: number | null;
+  ceDeltaFactor?: number;
+  ceDeltaOi?: number;
 }
 
 export interface FutData {
@@ -63,6 +75,7 @@ export interface MarketSnapshot {
   maxPain: number;
   daysToExpiry: number;
   availableExpiries: string[];
+  deltaCoverage?: { eligible: number; matched: number; complete: boolean };
 }
 
 export type Side = 'S' | 'R';
@@ -178,7 +191,7 @@ export interface StoredFile {
   id: string;
   name: string;
   dateISO: string;
-  kind: 'bhavcopy';
+  kind: 'bhavcopy' | 'contract-delta';
   size: number;
   savedAt: number;
   url: string;

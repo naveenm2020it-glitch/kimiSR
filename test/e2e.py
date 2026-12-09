@@ -99,6 +99,10 @@ def main():
 
             def handle_route(route):
                 url = route.request.url
+                if "/api/nse/contract-delta" in url:
+                    print("stubbed valid Contract Delta fixture for legacy S/R browser test")
+                    csv = "date,symbol,expiry,strike,optionType,deltaFactor\n2026-12-08,NIFTY,2026-12-08,26000,CE,0.50\n2026-12-08,NIFTY,2026-12-08,26000,PE,-0.50\n"
+                    return route.fulfill(status=200, content_type="text/csv", headers={"Access-Control-Allow-Origin": "*"}, body=csv)
                 if "kimi-sr-nse-relay.onrender.com/api/nse/bhavcopy" in url:
                     relay_requests.append(url)
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
@@ -233,7 +237,7 @@ def main():
             with page.expect_download() as dl:
                 page.locator("button[title='Save to device']").first.click()
             download = dl.value
-            assert "BhavCopy" in download.suggested_filename, download.suggested_filename
+            assert ("BhavCopy" in download.suggested_filename or "Contract_Delta" in download.suggested_filename), download.suggested_filename
             print("save-to-device OK:", download.suggested_filename)
             n_before = page.locator("ul li").count()
             page.locator("button[title='Delete']").first.click()

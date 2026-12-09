@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { buildSellerFootprintReport } from '../src/lib/sellerFootprint.ts';
+
+function makeDay(date, index, premiumFalls = true) {
+  const expiry = '2026-12-31';
+  const close = 26050;
+  const contracts = [{
+    symbol: 'NIFTY', type: 'FUT', expiry, strike: 0,
+    open: 26000, high: 26170, low: 25850, close: 26070, prevClose: 26020,
+    oi: 100000, oiChg: 1000, volume: 500000, turnover: 1, underlying: close,
+  }];
+  for (const [strike, type, baseOi] of [
+    [25900, 'PE', 100000], [25800, 'PE', 70000],
+    [26100, 'CE', 120000], [26200, 'CE', 80000],
+  ]) {
+    const premium = premiumFalls ? 55 - index * 1.5 : 45 + index * 1.5;
+    contracts.push({
+      symbol: 'NIFTY', type, expiry, strike,
+      open: premium + 1, high: premium + 2, low: premium - 2,
+      close: premium, prevClose: premiumFalls ? premium + 1.5 : premium - 1.5,
+      oi: baseOi + index * 5000, oiChg: 5000, volume: 50000 + index * 1000,
+      turnover: 1, underlying: close,
+    });
+  }
+  if (index === 4) {
+    for (const type of ['CE', 'PE']) contracts.push({
+      symbol: 'NIFTY', type, expiry: date, strike: type === 'CE' ? 26100 : 25900,
+      open: 2, high: 3, low: 1, close: 1.5, prevClose: 2,
+      oi: 999999, oiChg: 90000, volume: 900000, turnover: 1, underlying: close,
+    });
+  }
+  const contractDeltas = index === 4
+    ? [25900, 25800, 26100, 26200].flatMap((strike) => ['CE', 'PE'].map((optionType) => ({
+      date, symbol: 'NIFTY', expiry, strike, optionType, deltaFactor: optionType === 'CE' ? 0.45 : -0.42,
+    })))
+    : undefined;
+  return { tradeDate: date, sourceName: 'fixture', contracts, contractDeltas };
+}
+
+const dates = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'];
+const days = dates.map((date, index) => makeDay(date, index));
+const report = buildSellerFootprintReport(days, 'NIFTY');
+assert.equal(report.historySessions, 5);
+assert.equal(report.expiry, '2026-12-31', 'expiry-day contracts must be excluded from next-session analysis');
+assert.equal(report.deltaCoverage.CE, 1);
+assert.equal(report.deltaCoverage.PE, 1);
+assert.ok(report.zones.some((zone) => zone.side === 'S'));
+assert.ok(report.zones.some((zone) => zone.side === 'R'));
+assert.ok(report.zones.every((zone) => zone.low < zone.strike && zone.high > zone.strike));
+assert.ok(report.zones.every((zone) => zone.persistence === 1));
+assert.equal(report.forDate, '2026-12-09');
+
+// Rising option premiums are not classified as seller-compatible, even with positive OI change.
+const longBuildUp = dates.map((date, index) => makeDay(date, index, false));
+assert.equal(buildSellerFootprintReport(longBuildUp, 'NIFTY').zones.length, 0);
+
+// Incomplete/missing delta data must fail closed; no old OI-only fallback is permitted.
+const missingDelta = days.map((day) => ({ ...day, contractDeltas: undefined }));
+assert.throws(() => buildSellerFootprintReport(missingDelta, 'NIFTY'), /Contract Delta is mandatory/);
+
+console.log('Seller footprint tests passed');
