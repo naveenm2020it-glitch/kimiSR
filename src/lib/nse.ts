@@ -53,6 +53,10 @@ export function foBhavcopyUrls(dateISO: string): string[] {
   return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
 }
 
+export function contractDeltaFileName(dateISO: string): string {
+  return `Contract_Delta_${dateISO.slice(8, 10)}${dateISO.slice(5, 7)}${dateISO.slice(0, 4)}.csv`;
+}
+
 export function reportFileName(dateISO: string, isZip = true): string {
   return `BhavCopy_NSE_FO_0_0_0_${dateISO.replaceAll('-', '')}_F_0000${isZip ? '.csv.zip' : '.CSV'}`;
 }
@@ -160,6 +164,51 @@ export async function fetchOfficialBhavcopy(dateISO: string, validate?: (bytes: 
       usedProxy: '-',
       viaZip: false,
       error: 'NSE relay: ' + relayError + '. Official archive host fallbacks: ' + failures.join(' | '),
+    };
+  }
+}
+
+export interface FetchTextOutcome {
+  ok: boolean;
+  text: string | null;
+  usedProxy: string;
+  error?: string;
+}
+
+/** Fetch the official NSE Clearing EOD Contract Delta report through the server relay.
+ * The relay uses NSE Daily Reports metadata to obtain the exact, date-matched download URL.
+ * The browser deliberately does not guess historical archive paths or use third-party proxies.
+ */
+export async function fetchOfficialContractDelta(
+  dateISO: string,
+  validate: (text: string) => void,
+): Promise<FetchTextOutcome> {
+  try {
+    const relayUrl = NSE_RELAY_BASE + '/api/nse/contract-delta?date=' + encodeURIComponent(dateISO);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), RELAY_TIMEOUT_MS);
+    let response: Response;
+    let bytes: ArrayBuffer;
+    try {
+      response = await fetch(relayUrl, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+      bytes = await response.arrayBuffer();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      const detail = new TextDecoder('utf-8').decode(bytes).slice(0, 400);
+      throw new Error('NSE Contract Delta relay HTTP ' + response.status + (detail ? ': ' + detail : ''));
+    }
+    const text = new TextDecoder('utf-8').decode(bytes);
+    if (text.length < 100 || /^\\s*</.test(text)) throw new Error('Relay returned an empty or non-CSV response.');
+    validate(text);
+    return { ok: true, text, usedProxy: 'NSE Daily Reports relay' };
+  } catch (error) {
+    return {
+      ok: false,
+      text: null,
+      usedProxy: '-',
+      error: error instanceof Error ? error.message : String(error),
     };
   }
 }
