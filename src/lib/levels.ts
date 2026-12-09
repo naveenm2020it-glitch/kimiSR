@@ -145,6 +145,30 @@ export function buildSnapshot(
   const msPerDay = 86400000;
   const daysToExpiry = Math.max(0, Math.round((new Date(selectedExpiry).getTime() - new Date(day.tradeDate).getTime()) / msPerDay));
 
+  // Join the official EOD Contract Delta report to the selected CE expiry only.
+  // Delta-equivalent OI is used as a secondary resistance-ranking signal; PE support inputs stay untouched.
+  const deltaByStrike = new Map<number, number>();
+  for (const row of day.contractDeltas ?? []) {
+    if (row.symbol === symbol && row.expiry === selectedExpiry && row.optionType === 'CE') {
+      deltaByStrike.set(row.strike, Math.abs(row.deltaFactor));
+    }
+  }
+  const eligibleDeltaStrikes = strikes.filter((strike) => strike.ceOi > 0);
+  let matchedDeltaStrikes = 0;
+  for (const strike of eligibleDeltaStrikes) {
+    const factor = deltaByStrike.get(strike.strike);
+    if (factor !== undefined && Number.isFinite(factor) && factor >= 0 && factor <= 1.001) {
+      strike.ceDeltaFactor = factor;
+      strike.ceDeltaOi = strike.ceOi * factor;
+      matchedDeltaStrikes++;
+    }
+  }
+  const deltaCoverage = {
+    eligible: eligibleDeltaStrikes.length,
+    matched: matchedDeltaStrikes,
+    complete: eligibleDeltaStrikes.length > 0 && matchedDeltaStrikes / eligibleDeltaStrikes.length >= 0.95,
+  };
+
   return {
     tradeDate: day.tradeDate,
     symbol,
@@ -158,6 +182,7 @@ export function buildSnapshot(
     maxPain,
     daysToExpiry,
     availableExpiries: expiries,
+    deltaCoverage,
   };
 }
 
@@ -240,13 +265,33 @@ export function rankCandidatesByProximity(candidates: ScoredLevel[], referenceCl
     .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
 }
 
+/** Relative futures-equivalent call OI for one resistance candidate. Null means no complete official delta data. */
+export function contractDeltaOiShare(candidate: Candidate, snap: MarketSnapshot): number | null {
+  if (candidate.side !== 'R' || !snap.deltaCoverage?.complete) return null;
+  const eligible = snap.strikes.filter((strike) =>
+    strike.strike > snap.close && strike.ceOi > 0 &&
+    typeof strike.ceDeltaOi === 'number' && Number.isFinite(strike.ceDeltaOi),
+  );
+  if (eligible.length === 0) return null;
+  const maximum = Math.max(...eligible.map((strike) => strike.ceDeltaOi ?? 0));
+  if (maximum <= 0) return null;
+  const row = eligible.find((strike) => strike.strike === candidate.level);
+  return row ? Math.max(0, Math.min(1, (row.ceDeltaOi ?? 0) / maximum)) : 0;
+}
+
 /** Exact production heuristic selection, shared by live analysis and rank-level backtesting. */
 export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidate[]): { scored: ScoredLevel[]; selected: ScoredLevel[]; nearest: ScoredLevel[] } {
   const scored = candidates.map((candidate) => {
     const features = extractFeatures(candidate, snap, candidates);
     if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${candidate.side} at ${candidate.level}.`);
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
-    const score = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    const baseScore = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    const deltaShare = contractDeltaOiShare(candidate, snap);
+    // A modest 15% secondary blend is used only for call-side resistance ranking.
+    // S1/S2 scores remain byte-for-byte on the existing PE-side heuristic.
+    const score = candidate.side === 'R' && deltaShare !== null
+      ? 0.85 * baseScore + 0.15 * deltaShare
+      : baseScore;
     if (!Number.isFinite(score)) throw new Error(`Candidate score is non-computable for ${candidate.side} at ${candidate.level}.`);
     return { ...candidate, score, rank: 0, reasons: [] };
   });
