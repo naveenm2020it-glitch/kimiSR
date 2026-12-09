@@ -1,7 +1,7 @@
 // Autonomous backtesting with purged chronological train/validation/test splits.
 // Each sample uses previous/current/next sessions, so adjacent partitions must not share sessions.
 
-import type { BacktestResult, DayData, ModelComparisonRow, SelectedRankMetric, StoredModel } from '@/types';
+import type { BacktestResult, DayData, ModelComparisonRow, SelectedRankMetric, Side, StoredModel } from '@/types';
 import { buildSnapshot, extractFeatures, generateCandidates, selectNearestCandidates, selectPublishedLevels, selectPublishedLevelsLegacy, classifyCandidateOutcome, FEATURE_NAMES, underlyingPriceCoverage } from './levels';
 import { buildPersistentCandidates } from './persistent-oi';
 import { accuracy, applyScaler, fitScaler, instantiateByName, makeModels, type Scaler } from './models';
