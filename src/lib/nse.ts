@@ -234,12 +234,19 @@ export async function fetchOfficialLatestContractDelta(
       const detail = new TextDecoder('utf-8').decode(bytes).slice(0, 500);
       throw new Error('Latest NSE Contract Delta relay HTTP ' + response.status + (detail ? ': ' + detail : ''));
     }
-    const tradeDate = response.headers.get('X-NSE-Trade-Date') || '';
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tradeDate) || tradeDate > notAfterISO) {
-      throw new Error('NSE relay did not identify a valid Contract Delta trading date on or before ' + notAfterISO + '.');
-    }
     const text = new TextDecoder('utf-8').decode(bytes);
     if (text.length < 100 || /^\\s*</.test(text)) throw new Error('Relay returned an empty or non-CSV Contract Delta response.');
+    const headerDate = response.headers.get('X-NSE-Trade-Date') || '';
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const fileMatch = disposition.match(/Contract_Delta_(\\d{2})(\\d{2})(\\d{4})\\.csv/i);
+    const fileDate = fileMatch ? fileMatch[3] + '-' + fileMatch[2] + '-' + fileMatch[1] : '';
+    const tradeDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(headerDate) ? headerDate : fileDate;
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tradeDate) || tradeDate > notAfterISO) {
+      throw new Error('NSE relay response did not expose a valid Contract Delta date header or filename on or before ' + notAfterISO + '.');
+    }
+    if (fileDate && fileDate !== tradeDate) {
+      throw new Error('NSE Contract Delta response date mismatch: trade-date header says ' + tradeDate + ' but filename says ' + fileDate + '.');
+    }
     validate(text, tradeDate);
     return { ok: true, text, usedProxy: 'NSE Daily Reports latest-report relay', tradeDate };
   } catch (error) {
