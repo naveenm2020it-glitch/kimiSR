@@ -217,7 +217,7 @@ async function main() {
   const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
   const otherExpiry = [
     { symbol: 'NIFTY', type: 'CE', expiry: '2027-01-28', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
-    { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
+    { symbol: 'NIFTY', type: 'PE', expiry: '2027-01-28', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
     { ...futRow, expiry: '2027-01-28', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
   ];
   const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
