@@ -265,7 +265,7 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerReport(null); setSellerError(null); setSellerProgress(''); setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
+          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
           setTradeDate={(d) => {
             if (!isNseFoCalendarCovered(d)) {
@@ -276,7 +276,7 @@ export default function App() {
               setStatusError(`${fmtDate(d)} is not a scheduled NSE F&O trading session. Saturday, Sunday and NSE F&O holidays cannot be downloaded.`);
               return;
             }
-            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
           }}
           loadingData={loadingData}
           importingData={importingData}
