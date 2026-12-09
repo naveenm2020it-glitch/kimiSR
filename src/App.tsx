@@ -15,7 +15,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoCalendarCovered, recentWeekdays } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, recentArchiveDates, NSE_UDIFF_START_DATE } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -178,10 +178,11 @@ export default function App() {
       setSellerProgress('Downloading the official NSE Contract Delta report for selected date ' + requestedDate + '…');
       const delta = await fetchSellerContractDelta(requestedDate);
       if (delta.tradeDate !== requestedDate) throw new Error('Contract Delta date mismatch. Expected ' + requestedDate + ', received ' + delta.tradeDate + '.');
-      const candidateDates = recentWeekdays(requestedDate, 35);
+      const candidateDates = recentArchiveDates(requestedDate, 35);
       const days: DayData[] = [{ ...selectedDay, contractDeltas: delta.rows }];
       for (const date of candidateDates) {
         if (date >= requestedDate) continue;
+        if (date < NSE_UDIFF_START_DATE) break;
         if (days.length >= 10) break;
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
         try {
