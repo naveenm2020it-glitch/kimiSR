@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extname, join, resolve } from 'node:path';
@@ -494,15 +493,12 @@ export function createNseRelayServer(options = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 10000);
-  try {
-    execFileSync('npm', ['run', 'build'], { stdio: 'inherit' });
-  } catch (error) {
-    process.stderr.write('Frontend build failed: ' + (error instanceof Error ? error.message : String(error)) + '\\n');
-    process.exit(1);
-  }
-  const staticAssets = resolve(process.cwd(), 'dist');
-  const server = createNseRelayServer({ staticRoot: staticAssets });
+  const previewAssets = resolve(process.cwd(), 'preview-dist');
+  const server = createNseRelayServer({ staticRoot: previewAssets });
   server.listen(port, '0.0.0.0', () => {
     process.stdout.write('KimiSR seller footprint app/relay listening on port ' + port + '\\n');
+    process.stdout.write((existsSync(join(previewAssets, 'index.html'))
+      ? 'Prebuilt seller footprint preview assets are available\\n'
+      : 'Preview assets are not built yet; NSE relay remains available\\n'));
   });
 }
