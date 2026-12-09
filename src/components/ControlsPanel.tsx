@@ -45,8 +45,7 @@ export function ControlsPanel(p: Props) {
         <CardContent className="space-y-3">
           <label className="block space-y-1.5">
             <span className="text-xs text-muted-foreground">
-              Pick the trading day whose data should produce the levels. If it is an expiry day,
-              the levels target the next trading day automatically.
+              Choose any past NSE F&O trading date. The official bhavcopy loads automatically; available expiries for that date appear below.
             </span>
             <input
               type="date"
