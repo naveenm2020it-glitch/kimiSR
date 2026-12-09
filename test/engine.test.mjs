@@ -353,7 +353,7 @@ async function main() {
   const replayDays = [];
   for (let i = 0; i < historyDates.length; i++) {
     const date = historyDates[i];
-    const { day } = await parseBhavcopy(synthDay(date, 26000 + (i % 3) * 10, 50), 'history-' + date + '.CSV', date);
+    const { day } = await parseBhavcopy(synthDay(date, 26000, 50), 'history-' + date + '.CSV', date);
     replayDays.push(day);
   }
   const replaySnap = buildSnapshot(replayDays[9], replayDays[8], replayDays[10], 'NIFTY', null);
