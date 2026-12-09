@@ -232,6 +232,16 @@ export async function fetchOfficialContractDelta(
           '. Select a date with a matching report. A later report cannot be used for this scan because it would introduce future data.',
         );
       }
+      if (payload?.code === 'NSE_DELTA_ARCHIVE_UNAVAILABLE') {
+        const details = Array.isArray(payload.details)
+          ? payload.details.filter((item): item is string => typeof item === 'string').join('; ')
+          : '';
+        throw new Error(
+          'NSE could not verify the official historical Contract Delta archive for ' + dateISO +
+          '. No later report was substituted. ' + (payload.error || '') + (details ? ' Archive checks: ' + details : ''),
+        );
+      }
+
       throw new Error('NSE Contract Delta relay HTTP ' + response.status + (payload?.error || detail ? ': ' + (payload?.error || detail) : ''));
     }
     const text = new TextDecoder('utf-8').decode(bytes);
