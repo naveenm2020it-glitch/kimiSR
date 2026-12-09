@@ -71,6 +71,23 @@ def synth_csv(ymd: str) -> str:
                 f"NIFTY {strike} {opt_type}", 10, 20, 5, 12, 12, 11, base, 12,
                 oi, oi_change, volume, 50000, 400, "1", 25, "", "", "", "", "",
             ])))
+    # Add a second listed expiry to prove Seller Footprint honours the
+    # expiry chosen by the user instead of independently choosing the nearest.
+    selected_expiry = "2026-12-15"
+    trend_index = (trade_day - date(2026, 11, 20)).days
+    premium = max(12, 82 - trend_index * 1.1)
+    for strike in range(base - 500, base + 501, 50):
+        dist = abs(strike - base)
+        for opt_type in ("CE", "PE"):
+            oi = max(10000, 130000 + trend_index * 3000 - dist * 30)
+            volume = max(1000, 52000 - dist * 45)
+            rows.append("|".join(map(str, [
+                iso, "FO", "NSE", "IDO", 4 if opt_type == "CE" else 5, "",
+                "NIFTY", selected_expiry, selected_expiry, strike, opt_type,
+                f"NIFTY {strike} {opt_type}", premium + 1, premium + 2, premium - 2,
+                premium, premium, premium + 1.5, base, premium,
+                oi, 5000, volume, 50000, 400, "1", 25, "", "", "", "", "",
+            ])))
     return "\n".join(rows)
 
 
@@ -79,6 +96,16 @@ def synth_zip(ymd: str) -> bytes:
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("BhavCopy.csv", synth_csv(ymd))
     return buffer.getvalue()
+
+
+def synth_contract_delta(date_iso: str, expiry_iso: str = "2026-12-15") -> str:
+    trade_day = date.fromisoformat(date_iso)
+    base = 26000 + ((trade_day.year * 372 + trade_day.month * 31 + trade_day.day) % 12) * 50
+    rows = ["date,symbol,expiry,strike,optionType,deltaFactor"]
+    for strike in range(base - 500, base + 501, 50):
+        rows.append(f"{date_iso},NIFTY,{expiry_iso},{strike},CE,0.50")
+        rows.append(f"{date_iso},NIFTY,{expiry_iso},{strike},PE,-0.50")
+    return "\\n".join(rows) + "\\n"
 
 
 def main():
@@ -100,9 +127,24 @@ def main():
             def handle_route(route):
                 url = route.request.url
                 if "/api/nse/contract-delta" in url:
-                    print("stubbed valid Contract Delta fixture for legacy S/R browser test")
-                    csv = "date,symbol,expiry,strike,optionType,deltaFactor\n2026-12-08,NIFTY,2026-12-08,26000,CE,0.50\n2026-12-08,NIFTY,2026-12-08,26000,PE,-0.50\n"
-                    return route.fulfill(status=200, content_type="text/csv", headers={"Access-Control-Allow-Origin": "*"}, body=csv)
+                    m = re.search(r"[?&]date=(\\d{4}-\\d{2}-\\d{2})", url)
+                    if not m:
+                        return route.fulfill(status=400, body="selected date missing")
+                    selected_date = m.group(1)
+                    csv = synth_contract_delta(selected_date)
+                    file_date = selected_date[8:10] + selected_date[5:7] + selected_date[:4]
+                    print("stubbed exact-date Contract Delta:", selected_date, "for selected expiry 2026-12-15")
+                    return route.fulfill(
+                        status=200,
+                        content_type="text/csv",
+                        headers={
+                            "Access-Control-Allow-Origin": "*",
+                            "Access-Control-Expose-Headers": "Content-Disposition, X-NSE-Trade-Date",
+                            "Content-Disposition": f'attachment; filename="Contract_Delta_{file_date}.csv"',
+                            "X-NSE-Trade-Date": selected_date,
+                        },
+                        body=csv,
+                    )
                 if "kimi-sr-nse-relay.onrender.com/api/nse/bhavcopy" in url:
                     relay_requests.append(url)
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
@@ -174,6 +216,32 @@ def main():
             expiry_sel = page.locator("select").nth(1)
             assert expiry_sel.input_value() != "", "expiry not auto-selected"
             print("expiry auto-selected:", expiry_sel.input_value())
+
+            # Seller Footprint UI integration: test a historical date and non-nearest expiry.
+            seller_date = "2026-12-07"
+            date_input.fill(seller_date)
+            page.get_by_role("button", name=re.compile("Download NSE report")).click()
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            expiry_sel.select_option("2026-12-15")
+            body_text = page.locator("body").inner_text()
+            assert "Trading date: 2026-12-07" in body_text, "Seller Footprint did not display the selected date"
+            assert "Expiry: 2026-12-15" in body_text, "Seller Footprint did not display the user-selected expiry"
+            seller_button = page.get_by_role("button", name="Find seller footprint zones")
+            assert seller_button.is_enabled(), "Seller Footprint should enable after date UDiFF and expiry are ready"
+            seller_button.click()
+            page.wait_for_selector("text=Signal date 2026-12-07", timeout=60000)
+            body_text = page.locator("body").inner_text()
+            assert "2026-12-15" in body_text, "seller engine ignored user-selected expiry"
+            assert page.get_by_text("SUPPORT S1").count() == 1, "selected-date scan did not render support"
+            assert page.get_by_text("RESISTANCE R1").count() == 1, "selected-date scan did not render resistance"
+            assert "Sessions used: 2026-12-07" in body_text, "seller history did not end on selected date"
+            print("Seller Footprint UI used selected date 2026-12-07 and expiry 2026-12-15; S/R zones rendered")
+
+            # Restore the original date before testing the standard S/R engine.
+            date_input.fill(initial_date)
+            page.get_by_role("button", name=re.compile("Download NSE report")).click()
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            expiry_sel = page.locator("select").nth(1)
 
             # Step 3: generate levels
             page.get_by_role("button", name="Generate S/R levels").click()
