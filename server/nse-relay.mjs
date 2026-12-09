@@ -1,9 +1,16 @@
 import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 
 const ARCHIVE_HOSTS = ['https://archives.nseindia.com', 'https://nsearchives.nseindia.com'];
+function isOfficialNseHost(hostname) {
+  return hostname === 'nseindia.com' || hostname.endsWith('.nseindia.com') ||
+    hostname === 'nseindia.in' || hostname.endsWith('.nseindia.in');
+}
+
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+const MAX_DELTA_CSV_BYTES = 16 * 1024 * 1024;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_ORIGINS = [
   'https://kimi-sr-analyst.onrender.com',
@@ -24,6 +31,205 @@ function parseDate(date) {
 export function nseArchiveUrl(date, host = ARCHIVE_HOSTS[0]) {
   const ymd = parseDate(date).replaceAll('-', '');
   return host + '/content/fo/BhavCopy_NSE_FO_0_0_0_' + ymd + '_F_0000.csv.zip';
+}
+
+export function nseDailyReportsUrl(segment = 'FO') {
+  if (!['FO', 'CM'].includes(segment)) throw new RangeError('Unsupported NSE daily-report segment.');
+  return 'https://www.nseindia.com/api/daily-reports?key=' + segment;
+}
+
+export function contractDeltaFileName(date) {
+  const iso = parseDate(date);
+  return 'Contract_Delta_' + iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(0, 4) + '.csv';
+}
+
+function reportDateToISO(value) {
+  const raw = String(value || '').trim();
+  const match = raw.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
+  if (!match) return null;
+  const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(match[2].toUpperCase()) / 3 + 1;
+  if (!Number.isInteger(month)) return null;
+  const iso = match[3] + '-' + String(month).padStart(2, '0') + '-' + match[1].padStart(2, '0');
+  const date = new Date(iso + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
+function contractDeltaCsvIsValid(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 100 || bytes.byteLength > MAX_DELTA_CSV_BYTES) return false;
+  let sample = new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(bytes.byteLength, 4096)));
+  if (sample.charCodeAt(0) === 0xfeff) sample = sample.slice(1);
+  if (/^\s*</.test(sample)) return false;
+  const header = sample.split(/\r?\n/, 1)[0].toLowerCase().replace(/[^a-z0-9,;|]/g, '');
+  const has = (...names) => names.some((name) => header.includes(name));
+  return has('date') && has('symbol') && has('expiryday', 'expirydate') &&
+    has('strikeprice') && has('optiontype') && has('deltafactor');
+}
+
+/**
+ * Fetch the real NSE EOD Contract Delta filename from the official Daily Reports
+ * metadata endpoint, then download only that metadata-listed file. NSE's API
+ * exposes CurrentDay and PreviousDay; older dates fail closed and use the app's
+ * original resistance scoring fallback.
+ */
+export async function fetchNseContractDelta(date, fetchImpl = fetch) {
+  const requestedDate = parseDate(date);
+  const expectedName = contractDeltaFileName(requestedDate);
+  const metadataUrl = nseDailyReportsUrl('FO');
+  const metadataController = new AbortController();
+  const metadataTimeout = setTimeout(() => metadataController.abort(), 20000);
+  let metadataResponse;
+  try {
+    metadataResponse = await fetchImpl(metadataUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: metadataController.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer': 'https://www.nseindia.com/all-reports-derivatives',
+        'Origin': 'https://www.nseindia.com',
+      },
+    });
+  } finally {
+    clearTimeout(metadataTimeout);
+  }
+  if (!metadataResponse.ok) {
+    const error = new Error('NSE Daily Reports metadata returned HTTP ' + metadataResponse.status + '.');
+    error.code = 'NSE_DELTA_METADATA_UNAVAILABLE';
+    error.details = [metadataUrl + ': HTTP ' + metadataResponse.status];
+    throw error;
+  }
+
+  let metadata;
+  try {
+    metadata = await metadataResponse.json();
+  } catch {
+    const error = new Error('NSE Daily Reports metadata was not valid JSON.');
+    error.code = 'NSE_DELTA_METADATA_INVALID';
+    throw error;
+  }
+  const reports = [
+    ...(Array.isArray(metadata?.CurrentDay) ? metadata.CurrentDay : []),
+    ...(Array.isArray(metadata?.PreviousDay) ? metadata.PreviousDay : []),
+  ];
+  const report = reports.find((item) =>
+    String(item?.fileActlName || '').toLowerCase() === expectedName.toLowerCase() &&
+    reportDateToISO(item?.tradingDate) === requestedDate,
+  );
+  if (!report) {
+    const available = reports
+      .filter((item) => String(item?.displayName || '').toLowerCase().includes('contract delta'))
+      .map((item) => String(item?.fileActlName || '') + ' (' + String(item?.tradingDate || 'date unknown') + ')');
+    const error = new Error(
+      'NSE Daily Reports does not currently list ' + expectedName +
+      ' for ' + requestedDate + '. Available Contract Delta reports: ' + (available.join(', ') || 'none') + '.',
+    );
+    error.code = 'NSE_DELTA_NOT_LISTED';
+    error.details = available;
+    throw error;
+  }
+
+  if (typeof report.filePath !== 'string' || typeof report.fileActlName !== 'string') {
+    const error = new Error('NSE metadata entry is missing filePath or fileActlName.');
+    error.code = 'NSE_DELTA_METADATA_INVALID';
+    throw error;
+  }
+  // NSE's own daily-report downloader builds the URL by concatenating
+  // filePath + fileActlName. A leading slash in fileActlName must not replace
+  // the official metadata host as URL(base, relative) would do.
+  const metadataFileUrl = String(report.filePath).trim() + String(report.fileActlName).trim();
+  let url;
+  try {
+    url = new URL(metadataFileUrl);
+  } catch {
+    const error = new Error('NSE metadata returned an invalid file URL: ' + metadataFileUrl);
+    error.code = 'NSE_DELTA_METADATA_INVALID';
+    error.details = [metadataFileUrl];
+    throw error;
+  }
+  if (!['http:', 'https:'].includes(url.protocol) ||
+      !['nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'archives.nseindia.com'].includes(url.hostname)) {
+    const error = new Error('NSE metadata returned a file URL outside the official archive allow-list.');
+    error.code = 'NSE_DELTA_UNTRUSTED_URL';
+    error.details = [
+      'filePath=' + String(report.filePath),
+      'fileActlName=' + String(report.fileActlName),
+      'resolved=' + url.href,
+    ];
+    throw error;
+  }
+  url.protocol = 'https:';
+  relayLog('nse_delta_metadata_selected', {
+    date: requestedDate,
+    displayName: String(report.displayName || ''),
+    fileName: report.fileActlName,
+    filePath: String(report.filePath),
+    hostname: url.hostname,
+    pathname: url.pathname,
+  });
+
+  const failures = [];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetchImpl(url.href, {
+        method: 'GET',
+        redirect: 'follow',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+          'Accept': 'text/csv, text/plain, */*',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Referer': 'https://www.nseindia.com/all-reports-derivatives',
+          'Origin': 'https://www.nseindia.com',
+        },
+      });
+      if (response.url) {
+        const finalUrl = new URL(response.url);
+        if (finalUrl.protocol !== 'https:' || !isOfficialNseHost(finalUrl.hostname)) {
+          failures.push('NSE file redirected outside the official NSE domain allow-list');
+          break;
+        }
+      }
+      if (!response.ok) {
+        failures.push(url.hostname + ' returned HTTP ' + response.status + ' (attempt ' + attempt + '/2)');
+        relayLog('nse_delta_file_failure', { date: requestedDate, host: url.hostname, attempt, status: response.status });
+        if (response.status === 403 || response.status === 404 || response.status === 410 || attempt === 2 ||
+          !(response.status === 408 || response.status === 429 || response.status >= 500)) break;
+        await wait(retryDelay(response, attempt));
+        continue;
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!contractDeltaCsvIsValid(bytes)) {
+        failures.push(url.hostname + ' returned an invalid Contract Delta CSV response');
+        relayLog('nse_delta_file_failure', { date: requestedDate, host: url.hostname, attempt, error: 'invalid CSV', responseBytes: bytes.byteLength });
+        break;
+      }
+      relayLog('nse_delta_upstream_success', {
+        date: requestedDate,
+        host: url.hostname,
+        fileName: report.fileActlName,
+        bytes: bytes.byteLength,
+        attempt,
+      });
+      return { bytes, source: url.hostname, url: url.href, fetchedAt: Date.now() };
+    } catch (error) {
+      failures.push(url.hostname + ' ' + (error instanceof Error ? error.message : String(error)) + ' (attempt ' + attempt + '/2)');
+      relayLog('nse_delta_file_failure', { date: requestedDate, host: url.hostname, attempt, error: error instanceof Error ? error.message : String(error) });
+      if (attempt < 2) await wait(Math.min(4000, attempt * 1500));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  const error = new Error(failures.join('; ') || 'NSE Contract Delta download failed.');
+  error.code = 'NSE_DELTA_UNAVAILABLE';
+  error.details = failures;
+  throw error;
 }
 
 function zipIsValid(bytes) {
@@ -113,6 +319,7 @@ export function createNseRelayServer(options = {}) {
   const allowedOrigins = new Set(options.allowedOrigins || (
     process.env.ALLOWED_ORIGINS || DEFAULT_ORIGINS.join(',')
   ).split(',').map((origin) => origin.trim()).filter(Boolean));
+  const staticRoot = options.staticRoot ? resolve(options.staticRoot) : null;
   const cache = new Map();
   const inFlight = new Map();
   let cacheBytes = 0;
@@ -143,6 +350,76 @@ export function createNseRelayServer(options = {}) {
       response.end(JSON.stringify({ status: 'ok', service: 'nse-archive-relay' }));
       return;
     }
+    if (request.method === 'GET' && pathname === '/api/nse/contract-delta') {
+      let date;
+      try {
+        date = parseDate(new URL(request.url || '/', 'http://localhost').searchParams.get('date'));
+      } catch (error) {
+        response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        response.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error), code: 'INVALID_DATE' }));
+        return;
+      }
+      try {
+        const report = await fetchNseContractDelta(date, fetchImpl);
+        const filename = contractDeltaFileName(date);
+        response.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Length': String(report.bytes.byteLength),
+          'Content-Disposition': 'attachment; filename="' + filename + '"',
+          'Cache-Control': 'private, max-age=300',
+          'X-NSE-Source': report.source,
+        });
+        response.end(Buffer.from(report.bytes));
+      } catch (error) {
+        response.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        relayLog('nse_delta_request_failed', { date, code: error?.code || 'NSE_DELTA_UNAVAILABLE', details: Array.isArray(error?.details) ? error.details : [] });
+        response.end(JSON.stringify({
+          error: error instanceof Error ? error.message : String(error),
+          code: error?.code || 'NSE_DELTA_UNAVAILABLE',
+          date,
+          details: Array.isArray(error?.details) ? error.details : [],
+        }));
+      }
+      return;
+    }
+
+
+    if (request.method === 'GET' && staticRoot && !pathname.startsWith('/api/')) {
+      let decodedPath = pathname;
+      try { decodedPath = decodeURIComponent(pathname); } catch { /* invalid escapes fall back to the app shell */ }
+      const relativePath = decodedPath === '/' ? 'index.html' : decodedPath.startsWith('/') ? decodedPath.slice(1) : decodedPath;
+      const requestedPath = resolve(staticRoot, relativePath);
+      const insideRoot = requestedPath === staticRoot || requestedPath.startsWith(staticRoot + '/');
+      const hasAssetExtension = Boolean(extname(decodedPath));
+      const filePath = insideRoot && existsSync(requestedPath)
+        ? requestedPath
+        : !hasAssetExtension ? join(staticRoot, 'index.html') : null;
+      if (filePath && existsSync(filePath)) {
+        const extension = extname(filePath).toLowerCase();
+        const contentType = ({
+          '.html': 'text/html; charset=utf-8',
+          '.js': 'application/javascript; charset=utf-8',
+          '.mjs': 'application/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8',
+          '.json': 'application/json; charset=utf-8',
+          '.webmanifest': 'application/manifest+json; charset=utf-8',
+          '.svg': 'image/svg+xml',
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.ico': 'image/x-icon',
+          '.woff': 'font/woff',
+          '.woff2': 'font/woff2',
+        })[extension] || 'application/octet-stream';
+        response.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': extension === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+        });
+        response.end(readFileSync(filePath));
+        return;
+      }
+    }
+
     if (request.method !== 'GET' || pathname !== '/api/nse/bhavcopy') {
       response.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
       response.end(JSON.stringify({ error: 'Route not found.' }));
@@ -216,8 +493,12 @@ export function createNseRelayServer(options = {}) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 10000);
-  const server = createNseRelayServer();
+  const previewAssets = resolve(process.cwd(), 'preview-dist');
+  const server = createNseRelayServer({ staticRoot: previewAssets });
   server.listen(port, '0.0.0.0', () => {
-    process.stdout.write('NSE archive relay listening on port ' + port + '\n');
+    process.stdout.write('KimiSR app/relay service listening on port ' + port + '\\n');
+    process.stdout.write((existsSync(join(previewAssets, 'index.html'))
+      ? 'Prebuilt KimiSR preview assets are available\\n'
+      : 'Preview assets are not built yet; NSE relay remains available\\n'));
   });
 }
