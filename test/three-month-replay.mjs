@@ -6,7 +6,7 @@ import { buildPersistentCandidates } from '../src/lib/persistent-oi';
 import { recentWeekdays } from '../src/lib/nse';
 
 const END_DATE = '2026-12-08';
-const SESSION_WINDOW = 65;
+const SESSION_WINDOW = 30;
 const RELAY_BASE = (process.env.NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 const cache = new Map();
 const localStore = new Map();
