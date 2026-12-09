@@ -145,9 +145,9 @@ export async function fetchDay(dateISO: string, includeContractDelta = false): P
       `The app will not substitute another date or incomplete market data. ` +
       `You can still download the official ZIP directly and import it locally.`,
     );
-    if (attempt.code === 'NSE_ARCHIVE_NOT_FOUND') error.code = 'NSE_NON_TRADING_SESSION';
-    else error.code = attempt.code || 'NSE_BHAVCOPY_UNAVAILABLE';
-    throw error;
+    throw Object.assign(error, {
+      code: attempt.code === 'NSE_ARCHIVE_NOT_FOUND' ? 'NSE_NON_TRADING_SESSION' : (attempt.code || 'NSE_BHAVCOPY_UNAVAILABLE'),
+    });
   }
   const name = reportFileName(dateISO, outcome.viaZip);
   const { day } = await parseBhavcopy(outcome.bytes, name, dateISO);
