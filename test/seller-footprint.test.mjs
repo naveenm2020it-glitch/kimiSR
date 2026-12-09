@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { buildSellerFootprintReport } from '../src/lib/sellerFootprint.ts';
 
-function makeDay(date, index, premiumFalls = true) {
-  const expiry = '2026-12-31';
+function makeDay(date, index, premiumFalls = true, expiry = '2026-12-31') {
   const close = 26050;
   const contracts = [{
     symbol: 'NIFTY', type: 'FUT', expiry, strike: 0,
@@ -59,6 +58,27 @@ for (const row of persistentCe[4].contracts) {
 }
 const persistentReport = buildSellerFootprintReport(persistentCe, 'NIFTY', '2026-12-31');
 assert.ok(persistentReport.zones.some((zone) => zone.side === 'R'), 'persistent CE seller footprint should produce resistance even without a fresh final-day premium decline');
+
+// The same signal date can contain multiple live expiries; the chosen expiry must be isolated.
+const multiExpiryDays = dates.map((date, index) => {
+  const near = makeDay(date, index, true, '2027-01-28');
+  const far = makeDay(date, index, true, '2027-02-25');
+  return { ...near, contracts: [...near.contracts, ...far.contracts] };
+});
+multiExpiryDays[4].contractDeltas = [
+  ...(multiExpiryDays[4].contractDeltas ?? []),
+  ...[25900, 25800, 26100, 26200].flatMap((strike) => ['CE', 'PE'].map((optionType) => ({
+    date: dates[4], symbol: 'NIFTY', expiry: '2027-02-25', strike, optionType,
+    deltaFactor: optionType === 'CE' ? 0.45 : -0.42,
+  }))),
+];
+const farExpiryReport = buildSellerFootprintReport(multiExpiryDays, 'NIFTY', '2027-02-25');
+assert.equal(farExpiryReport.expiry, '2027-02-25');
+assert.equal(farExpiryReport.tradeDate, dates[4]);
+assert.ok(farExpiryReport.zones.some((zone) => zone.side === 'S'));
+assert.ok(farExpiryReport.zones.some((zone) => zone.side === 'R'));
+assert.equal(farExpiryReport.deltaCoverage.CE, 1);
+assert.equal(farExpiryReport.deltaCoverage.PE, 1);
 
 // Rising option premiums are not classified as seller-compatible, even with positive OI change.
 const longBuildUp = dates.map((date, index) => makeDay(date, index, false));

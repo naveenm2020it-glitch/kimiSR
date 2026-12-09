@@ -103,3 +103,11 @@ jobs:
         run: |
           npx esbuild test/seller-footprint-live-smoke.mjs --bundle --platform=node --format=esm --outfile=/tmp/seller-footprint-live-smoke.mjs
           node /tmp/seller-footprint-live-smoke.mjs
+
+      - name: Earliest supported UDiFF history and expiry smoke
+        env:
+          PREVIEW_URL: https://kimi-sr-contract-delta-relay-20261208.onrender.com
+          SELLER_SCAN_DATE: "2024-07-15"
+          SELLER_SCAN_EXPIRY: "2024-07-25"
+        run: |
+          node /tmp/seller-footprint-live-smoke.mjs

@@ -121,8 +121,9 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             page = browser.new_page(viewport={"width": 1440, "height": 900})
-            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+            page.on("console", lambda m: errors.append(m.text + " @ " + str(m.location)) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("response", lambda response: errors.append("HTTP " + str(response.status) + " " + response.url) if response.status >= 400 else None)
 
             def handle_route(route):
                 url = route.request.url
@@ -150,7 +151,16 @@ def main():
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
                     if not m:
                         return route.fulfill(status=400, body="invalid date")
+                    selected_day = date.fromisoformat(m.group(1))
                     ymd = m.group(1).replace("-", "")
+                    if selected_day.weekday() >= 5 and selected_day.isoformat() != "2026-11-08":
+                        print("stubbed NSE archive 404 for non-trading weekend:", selected_day.isoformat())
+                        return route.fulfill(
+                            status=404,
+                            content_type="application/json",
+                            headers={"Access-Control-Allow-Origin": "*"},
+                            body='{"error":"No NSE F&O bhavcopy for this date","code":"NSE_ARCHIVE_NOT_FOUND"}',
+                        )
                     if len(relay_requests) == 1:
                         blob = b"PK\\x03\\x04" + (b"corrupt relay payload " * 40)
                         print("first relay response is intentionally corrupt to verify proxy fallback")
@@ -187,17 +197,6 @@ def main():
             assert manifest.get("scope") == "./", f"unexpected PWA scope: {manifest.get('scope')}"
             print("PWA manifest uses relative start URL and scope")
 
-            # Reject ordinary weekend dates, but retain the official 2026 Muhurat Sunday session.
-            date_input = page.locator('input[type="date"]')
-            initial_date = date_input.input_value()
-            date_input.fill("2026-11-28")
-            assert date_input.input_value() == initial_date, "Saturday selection should be rejected"
-            assert "not a scheduled NSE F&O trading session" in page.locator("body").inner_text(), "weekend warning missing"
-            date_input.fill("2026-11-08")
-            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should be accepted"
-            date_input.fill(initial_date)
-            assert date_input.input_value() == initial_date, "valid selected date was not restored"
-
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
             try:
@@ -214,6 +213,19 @@ def main():
             assert len(proxy_matches) >= 1, f"proxy fallback did not request a dated NSE ZIP: {proxy_requests}"
             print("invalid relay ZIP was rejected; concurrent public fallback retrieved and validated the NSE ZIP")
 
+            # Historical date selection is allowed; the official archive decides whether a date traded.
+            date_input = page.locator('input[type="date"]')
+            initial_date = date_input.input_value()
+            date_input.fill("2026-11-28")
+            assert date_input.input_value() == "2026-11-28", "historical date selection should be retained"
+            page.wait_for_selector("text=not an NSE F&O trading session", timeout=20000)
+            date_input.fill("2026-11-08")
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should auto-load"
+            date_input.fill(initial_date)
+            assert date_input.input_value() == initial_date, "valid selected date was not restored"
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
             assert expiry_sel.input_value() != "", "expiry not auto-selected"
@@ -222,8 +234,10 @@ def main():
             # Seller Footprint UI integration: test a historical date and non-nearest expiry.
             seller_date = "2026-12-07"
             date_input.fill(seller_date)
-            page.get_by_role("button", name=re.compile("Download NSE report")).click()
             page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            expiry_sel = page.locator("select").nth(1)
+            expiry_options = expiry_sel.locator("option").evaluate_all("(options) => options.map((option) => option.value)")
+            assert "2026-12-15" in expiry_options, "selected-date expiry list did not include 15-Dec-2026"
             expiry_sel.select_option("2026-12-15")
             body_text = page.locator("body").inner_text()
             assert "Trading date: 2026-12-07" in body_text, "Seller Footprint did not display the selected date"
@@ -242,7 +256,6 @@ def main():
 
             # Restore the original date before testing the standard S/R engine.
             date_input.fill(initial_date)
-            page.get_by_role("button", name=re.compile("Download NSE report")).click()
             page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
             expiry_sel = page.locator("select").nth(1)
 
@@ -355,7 +368,16 @@ def main():
     finally:
         server.terminate()
 
-    real_errors = [e for e in errors if "favicon" not in e.lower()]
+    def expected_archive_miss(message):
+        return (
+            "/api/nse/bhavcopy?date=" in message
+            and ("HTTP 404 " in message or "404 (Not Found)" in message)
+        )
+
+    real_errors = [
+        message for message in errors
+        if "favicon" not in message.lower() and not expected_archive_miss(message)
+    ]
     if real_errors:
         print("CONSOLE ERRORS:", real_errors[:10])
         sys.exit(1)

@@ -15,7 +15,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentWeekdays } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentArchiveDates, NSE_UDIFF_START_DATE } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -87,9 +87,8 @@ export default function App() {
     }
   }, [expiries, expiry, expiryTouched]);
 
-  const handleLoadData = async () => {
+  const loadDataForDate = async (requestedDate: string) => {
     const request = ++loadRequestRef.current;
-    const requestedDate = tradeDate;
     setLoadingData(true);
     setStatusError(null);
     setOutcome(null);
@@ -112,6 +111,8 @@ export default function App() {
       refreshLibrary();
     }
   };
+
+  const handleLoadData = async () => loadDataForDate(tradeDate);
 
   const handleImportFile = async (file: File) => {
     const request = ++loadRequestRef.current;
@@ -177,16 +178,36 @@ export default function App() {
       setSellerProgress('Downloading the official NSE Contract Delta report for selected date ' + requestedDate + '…');
       const delta = await fetchSellerContractDelta(requestedDate);
       if (delta.tradeDate !== requestedDate) throw new Error('Contract Delta date mismatch. Expected ' + requestedDate + ', received ' + delta.tradeDate + '.');
-      const dates = recentWeekdays(requestedDate, 10);
-      const days: DayData[] = [];
-      for (let index = 0; index < dates.length; index++) {
+      const candidateDates = recentArchiveDates(requestedDate, 45);
+      const days: DayData[] = [{ ...selectedDay, contractDeltas: delta.rows }];
+      const hasSelectedExpiry = (day: DayData) => {
+        const rows = day.contracts.filter((row) =>
+          row.symbol === runSymbol && row.expiry === requestedExpiry && (row.type === 'CE' || row.type === 'PE'),
+        );
+        return rows.some((row) => row.type === 'CE') && rows.some((row) => row.type === 'PE');
+      };
+      let selectedExpirySessions = hasSelectedExpiry(selectedDay) ? 1 : 0;
+      for (const date of candidateDates) {
+        if (date >= requestedDate) continue;
+        if (date < NSE_UDIFF_START_DATE) break;
+        if (selectedExpirySessions >= 10) break;
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
-        const date = dates[index];
-        const resultDay = index === 0 ? selectedDay : (await fetchDay(date)).day;
-        const day = index === 0 ? { ...resultDay, contractDeltas: delta.rows } : resultDay;
-        days.push(day);
-        setSellerProgress('Using selected date ' + requestedDate + ' · expiry ' + (requestedExpiry ?? expiry) +
-          ' · validated NSE UDiFF ' + date + ' (' + (index + 1) + '/10) · Contract Delta exactly matched to selected date');
+        try {
+          const result = await fetchDay(date);
+          days.push(result.day);
+          if (hasSelectedExpiry(result.day)) selectedExpirySessions++;
+          setSellerProgress(
+            'Selected date ' + requestedDate + ' · expiry ' + requestedExpiry +
+            ' · accepted matching-expiry session ' + date + ' (' + selectedExpirySessions + '/10) · exact-date Contract Delta matched',
+          );
+        } catch (historyError) {
+          if ((historyError as Error & { code?: string }).code === 'NSE_NON_TRADING_SESSION') continue;
+          throw historyError;
+        }
+      }
+      if (selectedExpirySessions < 5) {
+        throw new Error('Only ' + selectedExpirySessions + ' prior/signal sessions contain both CE and PE contracts for expiry ' + requestedExpiry +
+          ' ending on ' + requestedDate + '. At least five matching-expiry sessions are required. The scan checked ' + days.length + ' official archive dates.');
       }
       if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
       const report = buildSellerFootprintReport(days, runSymbol, requestedExpiry);
@@ -279,14 +300,11 @@ export default function App() {
           tradeDate={tradeDate}
           setTradeDate={(d) => {
             if (!isNseFoCalendarCovered(d)) {
-              setStatusError(`The official NSE F&O holiday calendar for ${d.slice(0, 4)} is not available. The date was not selected.`);
+              setStatusError('Choose a valid date within the NSE F&O historical archive range.');
               return;
             }
-            if (!isNseFoTradingSessionDate(d)) {
-              setStatusError(`${fmtDate(d)} is not a scheduled NSE F&O trading session. Saturday, Sunday and NSE F&O holidays cannot be downloaded.`);
-              return;
-            }
-            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+            setTradeDate(d); analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+            void loadDataForDate(d);
           }}
           loadingData={loadingData}
           importingData={importingData}
