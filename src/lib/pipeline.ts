@@ -5,7 +5,7 @@ import type { Candidate, ContractDeltaRow, DayData, LevelReport, ScoredLevel, St
 import { parseBhavcopy } from './bhavcopy';
 import { parseContractDelta } from './contractDelta';
 import { buildSnapshot, generateCandidates, selectNearestCandidates, selectPublishedLevels, underlyingPriceCoverage } from './levels';
-import { contractDeltaFileName, fetchOfficialBhavcopy, fetchOfficialContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { contractDeltaFileName, fetchOfficialBhavcopy, fetchOfficialContractDelta, fetchOfficialLatestContractDelta, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
 } from './storage';
@@ -57,6 +57,33 @@ async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDelta
   } catch (error) {
     return { rows: parsed.rows, status: 'NSE EOD Contract Delta downloaded and used; local browser storage failed (' + (error instanceof Error ? error.message : String(error)) + ')' };
   }
+}
+
+/** Download the newest published NSE Contract Delta report and persist it under its actual trade date. */
+export async function fetchLatestSellerContractDelta(notAfterISO: string): Promise<{ tradeDate: string; rows: ContractDeltaRow[]; status: string }> {
+  const attempt = await fetchOfficialLatestContractDelta(notAfterISO, (text, tradeDate) => {
+    parseContractDelta(text, contractDeltaFileName(tradeDate), tradeDate);
+  });
+  if (!attempt.ok || !attempt.text || !attempt.tradeDate) {
+    throw new Error('Latest NSE Contract Delta report is mandatory. ' + (attempt.error || 'No valid official report was returned.'));
+  }
+  const parsed = parseContractDelta(attempt.text, contractDeltaFileName(attempt.tradeDate), attempt.tradeDate);
+  const bytes = new TextEncoder().encode(attempt.text);
+  const meta: StoredFile = {
+    id: 'delta-' + attempt.tradeDate,
+    name: contractDeltaFileName(attempt.tradeDate),
+    dateISO: attempt.tradeDate,
+    kind: 'contract-delta',
+    size: bytes.byteLength,
+    savedAt: Date.now(),
+    url: 'https://www.nseindia.com/all-reports-derivatives',
+  };
+  await saveDownloadedFile(meta, new Blob([bytes], { type: 'text/csv' }));
+  return {
+    tradeDate: attempt.tradeDate,
+    rows: parsed.rows,
+    status: 'Mandatory NSE Contract Delta loaded: ' + meta.name + ' (' + attempt.tradeDate + ')',
+  };
 }
 
 /** Cache-first day fetcher: local store -> NSE relay -> bounded browser fallbacks. */
