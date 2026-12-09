@@ -109,7 +109,7 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
   if (cand.history) {
-    if (cand.history.optionSessions) reasons.push('10-session OI persistence: ' + Math.round(cand.history.oiPersistence * 100) + '%; normalized OI strength ' + Math.round(cand.history.averageOiStrength * 100) + '%.');
+    if (cand.history.optionSessions) reasons.push('5-session same-expiry OI persistence: ' + Math.round(cand.history.oiPersistence * 100) + '%; normalized OI strength ' + Math.round(cand.history.averageOiStrength * 100) + '%.');
     if (cand.history.premiumObservations) reasons.push('OI addition plus falling option premium with favorable underlying movement: ' + Math.round(cand.history.writerCompatibleRate * 100) + '% of ' + cand.history.premiumObservations + ' observations; this does not prove seller identity.');
     if (cand.history.priceTouches) reasons.push('Historical daily-range interactions: ' + cand.history.priceTouches + ' touches, ' + cand.history.priceHoldSessions + ' close-side holds, ' + cand.history.priceBreakSessions + ' breaks and ' + cand.history.priceGapThrough + ' gap-throughs.');
   }
@@ -266,7 +266,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       ),
     '',
     bar,
-    '  Method: 10-session same-expiry OI persistence, OI/premium patterns,',
+    '  Method: 5-session same-expiry OI persistence plus 10-session price structure,',
     '  side-specific volume, historical price interaction and basis-adjusted futures OHLC.',
     '  OI and premium data do not identify the initiating seller or buyer.',
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
