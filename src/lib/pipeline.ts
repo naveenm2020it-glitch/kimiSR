@@ -117,8 +117,6 @@ export async function fetchSellerContractDelta(dateISO: string): Promise<{ trade
 
 /** Cache-first day fetcher: local store -> NSE relay -> bounded browser fallbacks. */
 export async function fetchDay(dateISO: string, includeContractDelta = false): Promise<FetchDayResult> {
-  if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet. Update the calendar before downloading or analysing this date.`);
-  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
   const cached = await findFileByDate(dateISO, 'bhavcopy');
   if (cached) {
     const blob = await getFileBlob(cached.id);
@@ -141,13 +139,15 @@ export async function fetchDay(dateISO: string, includeContractDelta = false): P
   });
   const outcome: FetchOutcome | null = attempt.ok && attempt.bytes ? attempt : null;
   if (!outcome || !outcome.bytes) {
-    throw new Error(
-      `Could not retrieve the official NSE UDiFF bhavcopy for ${dateISO}. ` +
-      `The date passed the app's 2026 F&O calendar check. ` +
+    const error = new Error(
+      `Could not retrieve an official NSE F&O bhavcopy for ${dateISO}. ` +
       `Download diagnostics: ${attempt.error || 'no valid ZIP received'}. ` +
       `The app will not substitute another date or incomplete market data. ` +
       `You can still download the official ZIP directly and import it locally.`,
     );
+    if (attempt.code === 'NSE_ARCHIVE_NOT_FOUND') error.code = 'NSE_NON_TRADING_SESSION';
+    else error.code = attempt.code || 'NSE_BHAVCOPY_UNAVAILABLE';
+    throw error;
   }
   const name = reportFileName(dateISO, outcome.viaZip);
   const { day } = await parseBhavcopy(outcome.bytes, name, dateISO);
@@ -168,8 +168,6 @@ export async function fetchDay(dateISO: string, includeContractDelta = false): P
 
 /** Import a user-downloaded NSE-format bhavcopy without relying on public CORS proxies. */
 export async function importBhavcopyFile(file: File, dateISO: string): Promise<DayData> {
-  if (!isNseFoCalendarCovered(dateISO)) throw new Error(`The official NSE F&O holiday calendar for ${dateISO.slice(0, 4)} is not included yet.`);
-  if (!isNseFoTradingSessionDate(dateISO)) throw new Error(`${dateISO} is not a scheduled NSE F&O trading session in the 2026 calendar.`);
   if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Choose a non-empty NSE ZIP/CSV file smaller than 25 MB.');
   const bytes = await file.arrayBuffer();
   const { day } = await parseBhavcopy(bytes, file.name, dateISO);
