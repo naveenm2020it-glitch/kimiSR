@@ -37,7 +37,8 @@ def synth_csv(ymd: str) -> str:
     iso = trade_day.isoformat()
     base = 26000 + ((trade_day.year * 372 + trade_day.month * 31 + trade_day.day) % 12) * 50
     prev = base - 60
-    option_expiry = next_tuesday(trade_day).isoformat()
+    # Keep one future listed expiry across the full ten-session replay window.
+    option_expiry = next_monthly_expiry(trade_day).isoformat()
     future_expiry = next_monthly_expiry(trade_day).isoformat()
     header = (
         "BizDt|Sgmt|Src|FinInstrmTp|FinInstrmId|ISIN|TckrSymb|XpryDt|"
