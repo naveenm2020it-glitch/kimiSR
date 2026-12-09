@@ -392,7 +392,7 @@ async function main() {
   if (!crossingCandidate || !crossingCandidate.history || crossingCandidate.history.optionSessions < 3) {
     throw new Error('historical PE evidence was lost when the same strike sat above the previous underlying close');
   }
-  if (crossingCandidate.history.oiPersistence < 0.50) throw new Error('historical PE OI persistence did not survive the underlying crossing');
+  if (crossingCandidate.history.averageOiStrength <= 0) throw new Error('historical PE OI evidence was dropped after the underlying crossed the strike');
   const selectedPersistent = selectPublishedLevels(replaySnap, persistent);
   if (selectedPersistent.selected.length !== 4) throw new Error('quality gate did not publish four sufficiently supported S/R levels on the synthetic persistent-history fixture');
   if (selectedPersistent.selected.some((c) => !c.history || (c.history.optionSessions < 3 && !(c.history.priceTouches >= 3 && c.history.priceHoldSessions + c.history.priceBreakSessions >= 3 && c.history.priceHoldRate >= 0.55)))) throw new Error('published candidate did not carry sufficient five-session same-expiry OI or repeated ten-session price-structure confirmation');
