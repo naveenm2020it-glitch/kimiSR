@@ -3,6 +3,7 @@
 NSE bhavcopy data, and drives the whole user flow."""
 import calendar
 import io
+import json
 import re
 import subprocess
 import sys
@@ -127,6 +128,35 @@ def main():
 
             def handle_route(route):
                 url = route.request.url
+                if "/api/nse/holiday-master" in url:
+                    match = re.search(r"[?&]year=(\\d{4})", url)
+                    if not match:
+                        return route.fulfill(status=400, body="calendar year missing")
+                    year = int(match.group(1))
+                    holidays = {
+                        2026: [
+                            "15-Jan-2026", "26-Jan-2026", "03-Mar-2026", "26-Mar-2026",
+                            "31-Mar-2026", "03-Apr-2026", "14-Apr-2026", "01-May-2026",
+                            "28-May-2026", "26-Jun-2026", "14-Sep-2026", "02-Oct-2026",
+                            "20-Oct-2026", "10-Nov-2026", "24-Nov-2026", "25-Dec-2026",
+                            "08-Nov-2026",
+                        ],
+                    }
+                    fo_rows = []
+                    for value in holidays.get(year, []):
+                        special = value == "08-Nov-2026"
+                        fo_rows.append({
+                            "tradingDate": value,
+                            "weekDay": date.strptime(value, "%d-%b-%Y").strftime("%A") if hasattr(date, "strptime") else "",
+                            "description": "Diwali Laxmi Pujan Special Trading" if special else "NSE F&O Holiday",
+                        })
+                    print("stubbed official NSE FO holiday calendar:", year, "rows:", len(fo_rows))
+                    return route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        headers={"Access-Control-Allow-Origin": "*"},
+                        body=json.dumps({"year": year, "segment": "FO", "holidays": fo_rows, "source": "fixture"}),
+                    )
                 if "/api/nse/contract-delta" in url:
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
                     if not m:
