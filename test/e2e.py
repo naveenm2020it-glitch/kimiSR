@@ -196,19 +196,6 @@ def main():
             assert manifest.get("scope") == "./", f"unexpected PWA scope: {manifest.get('scope')}"
             print("PWA manifest uses relative start URL and scope")
 
-            # Historical date selection is allowed; the official archive decides whether a date traded.
-            date_input = page.locator('input[type="date"]')
-            initial_date = date_input.input_value()
-            date_input.fill("2026-11-28")
-            assert date_input.input_value() == "2026-11-28", "historical date selection should be retained"
-            page.wait_for_selector("text=not an NSE F&O trading session", timeout=20000)
-            date_input.fill("2026-11-08")
-            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
-            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should auto-load"
-            date_input.fill(initial_date)
-            assert date_input.input_value() == initial_date, "valid selected date was not restored"
-            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
-
             # Step 1: download NSE report for default date
             page.get_by_role("button", name=re.compile("Download NSE report")).click()
             try:
@@ -224,6 +211,19 @@ def main():
             assert proxy_requests, "proxy fallback was not exercised after the invalid relay response"
             assert len(proxy_matches) >= 1, f"proxy fallback did not request a dated NSE ZIP: {proxy_requests}"
             print("invalid relay ZIP was rejected; concurrent public fallback retrieved and validated the NSE ZIP")
+
+            # Historical date selection is allowed; the official archive decides whether a date traded.
+            date_input = page.locator('input[type="date"]')
+            initial_date = date_input.input_value()
+            date_input.fill("2026-11-28")
+            assert date_input.input_value() == "2026-11-28", "historical date selection should be retained"
+            page.wait_for_selector("text=not an NSE F&O trading session", timeout=20000)
+            date_input.fill("2026-11-08")
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
+            assert date_input.input_value() == "2026-11-08", "official Muhurat Sunday session should auto-load"
+            date_input.fill(initial_date)
+            assert date_input.input_value() == initial_date, "valid selected date was not restored"
+            page.wait_for_selector("text=NSE F&O bhavcopy loaded", timeout=20000)
 
             # Step 2: expiry auto-selected with nearest
             expiry_sel = page.locator("select").nth(1)
