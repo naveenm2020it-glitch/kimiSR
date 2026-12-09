@@ -70,12 +70,15 @@ export function SellerFootprintPanel(p: Props) {
               <div><div className="text-muted-foreground">History used</div><div className="tnum font-semibold">{p.report.historySessions} sessions</div></div>
               <div><div className="text-muted-foreground">Delta rows</div><div className="tnum font-semibold">{p.report.deltaRows.toLocaleString('en-IN')}</div></div>
             </div>
+            <div className="text-xs text-muted-foreground">{p.report.symbol} · Signal date {p.report.tradeDate} · Next session {p.report.forDate}</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {p.report.zones.length ? p.report.zones.map((zone) => <ZoneCard key={zone.side + zone.rank} zone={zone} />) :
                 <div className="sm:col-span-2 rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
                   No zones passed the minimum seller-compatible evidence rules. The engine will not force weak levels into the output.
                 </div>}
             </div>
+            {!p.report.zones.some((zone) => zone.side === "R") && <p className="text-xs text-muted-foreground">CE side: no resistance zone met the seller evidence rules; no level was forced.</p>}
+            {!p.report.zones.some((zone) => zone.side === "S") && <p className="text-xs text-muted-foreground">PE side: no support zone met the seller evidence rules; no level was forced.</p>}
             <div className="text-[11px] text-muted-foreground leading-relaxed">
               <p>{p.report.note}</p>
               <p className="mt-1">Delta coverage: CE {(p.report.deltaCoverage.CE * 100).toFixed(1)}% · PE {(p.report.deltaCoverage.PE * 100).toFixed(1)}%</p>
