@@ -15,7 +15,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoCalendarCovered, recentArchiveDates, NSE_UDIFF_START_DATE } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentArchiveDates, NSE_UDIFF_START_DATE } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
