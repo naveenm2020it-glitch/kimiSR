@@ -176,7 +176,23 @@ export async function analyze(
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
   if (supports.length < 2 || resistances.length < 2) {
-    throw new Error('Could not find two distinct levels on each side of the close.');
+    const diagnostic = (side: 'S' | 'R') => {
+      const scoredSide = selection.scored.filter((candidate) => candidate.side === side);
+      const eligibleSide = selection.eligible.filter((candidate) => candidate.side === side);
+      const detail = scoredSide.slice().sort((a, b) => b.score - a.score).slice(0, 4).map((candidate) => {
+        const h = candidate.history;
+        return candidate.level.toFixed(0) + '(opt=' + (h?.optionSessions ?? 0) +
+          ',oi=' + (h ? Math.round(h.oiPersistence * 100) : 0) +
+          ',writer=' + (h ? Math.round(h.writerCompatibleRate * 100) : 0) +
+          ',touch=' + (h?.priceTouches ?? 0) +
+          ',hold=' + (h ? Math.round(h.priceHoldRate * 100) : 0) + ')';
+      }).join(',');
+      return side + ' eligible=' + eligibleSide.length + '/' + scoredSide.length +
+        ' selected=' + selection.selected.filter((candidate) => candidate.side === side).length +
+        ' top=' + (detail || 'none');
+    };
+    throw new Error('Could not find two distinct levels on each side of the close after evidence validation. ' +
+      diagnostic('S') + '; ' + diagnostic('R') + '.');
   }
 
   const levelReport: LevelReport = {
