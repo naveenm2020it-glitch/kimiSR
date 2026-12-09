@@ -38,7 +38,19 @@ try {
   assert.match(unavailable.error, /has not published a Contract Delta report for your selected trading date 2026-12-07/);
   assert.match(unavailable.error, /Contract_Delta_08122026.csv \(08-Dec-2026\)/);
   assert.match(unavailable.error, /later report cannot be used/);
-  console.log('NSE client exact-date missing-report message test passed');
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: 'NSE historical Contract Delta archive could not verify Contract_Delta_07122026.csv.',
+    code: 'NSE_DELTA_ARCHIVE_UNAVAILABLE',
+    date: '2026-12-07',
+    details: ['nsearchives.nseindia.com/content/nsccl/Contract_Delta_07122026.csv returned HTTP 403'],
+  }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+  const archiveUnavailable = await fetchOfficialContractDelta('2026-12-07', () => {
+    throw new Error('archive errors must not reach CSV validation');
+  });
+  assert.equal(archiveUnavailable.ok, false);
+  assert.match(archiveUnavailable.error, /could not verify the official historical Contract Delta archive for 2026-12-07/);
+  assert.match(archiveUnavailable.error, /No later report was substituted/);
+  console.log('NSE client exact-date missing-report and historical archive error tests passed');
 
 } finally {
   globalThis.fetch = originalFetch;
