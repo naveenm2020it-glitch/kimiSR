@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { createNseRelayServer, fetchNseArchive, nseArchiveUrl } from '../server/nse-relay.mjs';
+import { createNseRelayServer, fetchNseArchive, fetchNseContractDelta, nseArchiveUrl } from '../server/nse-relay.mjs';
+
+const deltaCsv = 'date,symbol,expiryday,strikeprice,optiontype,deltafactor\\n2026-12-08,NIFTY,2026-12-15,26000,CE,0.50\\n2026-12-08,NIFTY,2026-12-15,26000,PE,-0.50\\n';
+let deltaFetchCalls = 0;
+const latestDelta = await fetchNseContractDelta('2026-12-09', async (url) => {
+  deltaFetchCalls++;
+  if (String(url).includes('/api/daily-reports?key=FO')) {
+    return new Response(JSON.stringify({
+      CurrentDay: [{ displayName: 'Contract Delta', tradingDate: '08-Dec-2026', fileActlName: 'Contract_Delta_08122026.csv', filePath: 'https://nsearchives.nseindia.com/content/fo/' }],
+      PreviousDay: [],
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  return new Response(deltaCsv, { status: 200, headers: { 'content-type': 'text/csv' } });
+}, true);
+assert.equal(latestDelta.tradeDate, '2026-12-08');
+assert.equal(new TextDecoder().decode(latestDelta.bytes), deltaCsv);
+assert.equal(deltaFetchCalls, 2);
 
 const zip = new Uint8Array(1024);
 zip.set([0x50, 0x4b, 0x03, 0x04]);
