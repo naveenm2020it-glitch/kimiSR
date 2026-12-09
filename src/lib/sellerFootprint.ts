@@ -1,5 +1,6 @@
 import type { ContractRow, DayData, MarketSnapshot, Side } from '@/types';
 import { buildSnapshot } from './levels';
+import { nextWeekday } from './nse';
 
 export interface SellerFootprintZone {
   side: Side;
@@ -242,7 +243,7 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
 
   const usedSessions = usedDays.map((day) => day.tradeDate);
   return {
-    symbol, tradeDate: latest.tradeDate, forDate: latest.tradeDate,
+    symbol, tradeDate: latest.tradeDate, forDate: nextWeekday(latest.tradeDate),
     expiry, close: snapshot.close, historySessions: usedDays.length, usedSessions,
     excludedSessions, deltaRows: latest.contractDeltas?.length ?? 0,
     deltaCoverage, zones,
