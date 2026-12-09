@@ -1,12 +1,10 @@
 import { appendFile, writeFile } from 'node:fs/promises';
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import { runBacktest } from '../src/lib/backtest';
-import { buildSnapshot, classifyCandidateOutcome, selectPublishedLevels } from '../src/lib/levels';
-import { buildPersistentCandidates } from '../src/lib/persistent-oi';
 import { recentWeekdays } from '../src/lib/nse';
 
-const END_DATE = '2026-12-08';
-const SESSION_WINDOW = 30;
+const END_DATE = '2026-12-03';
+const SESSION_WINDOW = 65;
 const RELAY_BASE = (process.env.NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 const cache = new Map();
 const localStore = new Map();
@@ -54,36 +52,6 @@ async function main() {
     process.stdout.write(progress.phase + ' ' + progress.done + '/' + progress.total + ' · ' + progress.message + '\n');
   });
   const ranks = result.rankStats;
-  const orderedDays = expectedDates.map((date) => cache.get(date));
-  const analysisIndex = expectedDates.indexOf('2026-12-07');
-  if (analysisIndex < 1 || analysisIndex + 9 >= orderedDays.length) throw new Error('Could not assemble the 10-session forecast window and 2026-12-08 outcome.');
-  const analysisDay = orderedDays[analysisIndex];
-  const analysisPrevDay = orderedDays[analysisIndex + 1];
-  const outcomeDay = orderedDays[analysisIndex - 1];
-  const historyDays = orderedDays.slice(analysisIndex, analysisIndex + 10).sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
-  const forecastSnapshot = buildSnapshot(analysisDay, analysisPrevDay, outcomeDay, 'NIFTY', null);
-  if (!forecastSnapshot?.nextFut) throw new Error('Could not build the 2026-12-08 NIFTY forecast snapshot.');
-  const forecastCandidates = buildPersistentCandidates(historyDays, forecastSnapshot);
-  const forecastPublication = selectPublishedLevels(forecastSnapshot, forecastCandidates);
-  const forecastForRank = (candidate) => ({
-    rank: candidate.rank, side: candidate.side === 'S' ? 'Support' : 'Resistance',
-    level: candidate.level, score: Number(candidate.score.toFixed(4)), source: candidate.source,
-    evidence: candidate.history, outcome: classifyCandidateOutcome(candidate, forecastSnapshot.nextFut),
-  });
-  const targetForecast = {
-    analysisDate: '2026-12-07', outcomeDate: '2026-12-08',
-    analysisClose: forecastSnapshot.close,
-    alignedOutcomeOHLC: {
-      open: forecastSnapshot.nextFut.open, high: forecastSnapshot.nextFut.high,
-      low: forecastSnapshot.nextFut.low, close: forecastSnapshot.nextFut.close,
-    },
-    selected: forecastPublication.selected.map(forecastForRank),
-    nearest: forecastPublication.nearest.map(forecastForRank),
-    eligibleCounts: {
-      support: forecastPublication.eligible.filter((candidate) => candidate.side === 'S').length,
-      resistance: forecastPublication.eligible.filter((candidate) => candidate.side === 'R').length,
-    },
-  };
   if (!ranks || ranks.length !== 4) throw new Error('Backtest did not return independent S1/S2/R1/R2 statistics.');
   const exclusionCounts = new Map();
   for (const item of result.excludedSessions) {
@@ -152,16 +120,10 @@ async function main() {
     pairedHoldRateDeltaVsNearest: pairedDeltaNearest,
     ranks: rankResults,
     candidateMlNote: result.modelEvaluationNote,
-    targetForecast,
   };
   await writeFile('three-month-replay.json', JSON.stringify(report, null, 2) + '\n');
   const summary = [
     '## KimiSR official NSE three-month replay',
-    '',
-    '### 8 Dec 2026 forecast from 7 Dec close',
-    '- Analysis close: ' + targetForecast.analysisClose,
-    '- Engine-aligned 8 Dec OHLC: ' + JSON.stringify(targetForecast.alignedOutcomeOHLC),
-    '- Selected levels: ' + JSON.stringify(targetForecast.selected),
     '',
     '- Window: ' + report.firstSession + ' to ' + END_DATE + ' (' + cache.size + '/' + SESSION_WINDOW + ' sessions downloaded)',
     '- Eligible sessions: ' + result.eligibleSessions,
