@@ -66,7 +66,10 @@ async function main() {
   const pairedMainHolds = sum('pairedMainHoldProxy');
   const pairedNewRate = pairedSessions ? pairedNewHolds / pairedSessions : null;
   const pairedMainRate = pairedSessions ? pairedMainHolds / pairedSessions : null;
+  const pairedNearestHolds = sum('pairedNearestHoldProxy');
+  const pairedNearestRate = pairedSessions ? pairedNearestHolds / pairedSessions : null;
   const pairedDelta = pairedNewRate === null || pairedMainRate === null ? null : pairedNewRate - pairedMainRate;
+  const pairedDeltaNearest = pairedNewRate === null || pairedNearestRate === null ? null : pairedNewRate - pairedNearestRate;
   const newSelected = sum('selectedSessions');
   const newTouches = sum('touched');
   const mainSelected = sum('mainSelectedSessions');
@@ -79,6 +82,11 @@ async function main() {
     touched: rank.touched,
     touchRate: rank.selectedSessions ? rank.touched / rank.selectedSessions : null,
     holdRateWhenTouched: rank.touchHoldRate,
+    nearestTouched: rank.nearestTouched,
+    nearestTouchRate: rank.selectedSessions ? rank.nearestTouched / rank.selectedSessions : null,
+    nearestHoldRateWhenTouched: rank.nearestTouchHoldRate,
+    pairedNearestTouched: rank.pairedTouched,
+    pairedDeltaNearestHoldRate: rank.pairedDeltaTouchHoldRate,
     oldMainSessions: rank.mainSelectedSessions,
     oldMainTouched: rank.mainTouched,
     oldMainTouchRate: rank.mainSelectedSessions ? rank.mainTouched / rank.mainSelectedSessions : null,
@@ -108,6 +116,8 @@ async function main() {
     pairedNewHoldRate: pairedNewRate,
     pairedMainHoldRate: pairedMainRate,
     pairedHoldRateDelta: pairedDelta,
+    pairedNearestHoldRate: pairedNearestRate,
+    pairedHoldRateDeltaVsNearest: pairedDeltaNearest,
     ranks: rankResults,
     candidateMlNote: result.modelEvaluationNote,
   };
@@ -122,11 +132,12 @@ async function main() {
     '- New touch rate: ' + (newTouchRate === null ? 'n/a' : (newTouchRate * 100).toFixed(1) + '%'),
     '- Frozen Main touch rate: ' + (mainTouchRate === null ? 'n/a' : (mainTouchRate * 100).toFixed(1) + '%'),
     '- Paired hold proxy: new ' + (pairedNewRate === null ? 'n/a' : (pairedNewRate * 100).toFixed(1) + '%') + ' vs Main ' + (pairedMainRate === null ? 'n/a' : (pairedMainRate * 100).toFixed(1) + '%'),
-    '- Paired hold-rate delta: ' + (pairedDelta === null ? 'n/a' : (pairedDelta > 0 ? '+' : '') + (pairedDelta * 100).toFixed(1) + ' percentage points'),
+    '- Paired hold-rate delta vs Main: ' + (pairedDelta === null ? 'n/a' : (pairedDelta > 0 ? '+' : '') + (pairedDelta * 100).toFixed(1) + ' percentage points'),
+    '- Paired hold-rate delta vs nearest candidate: ' + (pairedDeltaNearest === null ? 'n/a' : (pairedDeltaNearest > 0 ? '+' : '') + (pairedDeltaNearest * 100).toFixed(1) + ' percentage points'),
     '',
-    '| Rank | New touch | Main touch | New hold | Main hold | Paired Δ | n paired |',
-    '|---|---:|---:|---:|---:|---:|---:|',
-    ...rankResults.map((r) => '| ' + r.rank + ' | ' + (r.touchRate === null ? 'n/a' : (r.touchRate * 100).toFixed(1) + '%') + ' | ' + (r.oldMainTouchRate === null ? 'n/a' : (r.oldMainTouchRate * 100).toFixed(1) + '%') + ' | ' + (r.holdRateWhenTouched === null ? 'n/a' : (r.holdRateWhenTouched * 100).toFixed(1) + '%') + ' | ' + (r.oldMainHoldRateWhenTouched === null ? 'n/a' : (r.oldMainHoldRateWhenTouched * 100).toFixed(1) + '%') + ' | ' + (r.pairedDeltaHoldRate === null ? 'n/a' : (r.pairedDeltaHoldRate * 100).toFixed(1) + 'pp') + ' | ' + r.pairedSessions + ' |'),
+    '| Rank | New touch | Main touch | Nearest touch | New hold | Main hold | Nearest hold | Δ vs Main | Δ vs nearest |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|',
+    ...rankResults.map((r) => '| ' + r.rank + ' | ' + (r.touchRate === null ? 'n/a' : (r.touchRate * 100).toFixed(1) + '%') + ' | ' + (r.oldMainTouchRate === null ? 'n/a' : (r.oldMainTouchRate * 100).toFixed(1) + '%') + ' | ' + (r.nearestTouchRate === null ? 'n/a' : (r.nearestTouchRate * 100).toFixed(1) + '%') + ' | ' + (r.holdRateWhenTouched === null ? 'n/a' : (r.holdRateWhenTouched * 100).toFixed(1) + '%') + ' | ' + (r.oldMainHoldRateWhenTouched === null ? 'n/a' : (r.oldMainHoldRateWhenTouched * 100).toFixed(1) + '%') + ' | ' + (r.nearestHoldRateWhenTouched === null ? 'n/a' : (r.nearestHoldRateWhenTouched * 100).toFixed(1) + '%') + ' | ' + (r.pairedDeltaHoldRate === null ? 'n/a' : (r.pairedDeltaHoldRate * 100).toFixed(1) + 'pp') + ' | ' + (r.pairedDeltaNearestHoldRate === null ? 'n/a' : (r.pairedDeltaNearestHoldRate * 100).toFixed(1) + 'pp') + ' |'),
     '',
     'Daily OHLC hold is a proxy, not proof of intraday rejection or seller identity.'
   ].join('\n') + '\n';
