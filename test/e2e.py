@@ -343,6 +343,8 @@ def main():
             # Confirm that the installed PWA shell can reopen without a network connection.
             page.unroute("**/*", handle_route)
             page.wait_for_function("Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)", timeout=20000)
+            # Prime the network-first navigation cache after the worker takes control.
+            page.reload(wait_until="domcontentloaded")
             page.context.set_offline(True)
             page.reload(wait_until="domcontentloaded")
             page.wait_for_selector("h1", timeout=10000)
