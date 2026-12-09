@@ -178,27 +178,36 @@ export default function App() {
       setSellerProgress('Downloading the official NSE Contract Delta report for selected date ' + requestedDate + '…');
       const delta = await fetchSellerContractDelta(requestedDate);
       if (delta.tradeDate !== requestedDate) throw new Error('Contract Delta date mismatch. Expected ' + requestedDate + ', received ' + delta.tradeDate + '.');
-      const candidateDates = recentArchiveDates(requestedDate, 35);
+      const candidateDates = recentArchiveDates(requestedDate, 45);
       const days: DayData[] = [{ ...selectedDay, contractDeltas: delta.rows }];
+      const hasSelectedExpiry = (day: DayData) => {
+        const rows = day.contracts.filter((row) =>
+          row.symbol === runSymbol && row.expiry === requestedExpiry && (row.type === 'CE' || row.type === 'PE'),
+        );
+        return rows.some((row) => row.type === 'CE') && rows.some((row) => row.type === 'PE');
+      };
+      let selectedExpirySessions = hasSelectedExpiry(selectedDay) ? 1 : 0;
       for (const date of candidateDates) {
         if (date >= requestedDate) continue;
         if (date < NSE_UDIFF_START_DATE) break;
-        if (days.length >= 10) break;
+        if (selectedExpirySessions >= 10) break;
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
         try {
           const result = await fetchDay(date);
           days.push(result.day);
+          if (hasSelectedExpiry(result.day)) selectedExpirySessions++;
           setSellerProgress(
             'Selected date ' + requestedDate + ' · expiry ' + requestedExpiry +
-            ' · accepted NSE session ' + date + ' (' + days.length + '/10) · historical Contract Delta date-matched',
+            ' · accepted matching-expiry session ' + date + ' (' + selectedExpirySessions + '/10) · exact-date Contract Delta matched',
           );
         } catch (historyError) {
           if ((historyError as Error & { code?: string }).code === 'NSE_NON_TRADING_SESSION') continue;
           throw historyError;
         }
       }
-      if (days.length < 5) {
-        throw new Error('Only ' + days.length + ' valid NSE F&O sessions were found ending on ' + requestedDate + '. At least five sessions with official archive data are required.');
+      if (selectedExpirySessions < 5) {
+        throw new Error('Only ' + selectedExpirySessions + ' prior/signal sessions contain both CE and PE contracts for expiry ' + requestedExpiry +
+          ' ending on ' + requestedDate + '. At least five matching-expiry sessions are required. The scan checked ' + days.length + ' official archive dates.');
       }
       if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
       const report = buildSellerFootprintReport(days, runSymbol, requestedExpiry);
