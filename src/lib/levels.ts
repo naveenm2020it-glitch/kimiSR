@@ -265,9 +265,9 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     if (!candidate.source.includes('Put strike') && !candidate.source.includes('Call strike')) {
       return priceConfirmed;
     }
-    if (h.optionSessions < 8) return priceConfirmed;
-    const persistentOi = h.oiPersistence >= 0.30 && h.averageOiStrength >= 0.50;
-    const writerCompatible = h.premiumObservations >= 5 && h.writerCompatibleRate >= 0.30;
+    if (h.optionSessions < 3) return priceConfirmed;
+    const persistentOi = h.oiPersistence >= 0.50 && h.averageOiStrength >= 0.50;
+    const writerCompatible = h.premiumObservations >= 3 && h.writerCompatibleRate >= 0.50;
     return persistentOi || writerCompatible || priceConfirmed;
   });
   const minSep = Math.max(strikeGridInterval(snap), snap.close * 0.0008);
