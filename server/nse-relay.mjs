@@ -425,7 +425,9 @@ export function createNseRelayServer(options = {}) {
         })[extension] || 'application/octet-stream';
         response.writeHead(200, {
           'Content-Type': contentType,
-          'Cache-Control': extension === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
+          'Cache-Control': extension === '.html' || ['sw.js', 'registerSW.js', 'manifest.webmanifest'].includes(relativePath)
+            ? 'no-cache, no-store, must-revalidate'
+            : 'public, max-age=31536000, immutable',
         });
         response.end(readFileSync(filePath));
         return;
