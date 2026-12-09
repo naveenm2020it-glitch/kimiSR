@@ -83,26 +83,19 @@ export async function importBhavcopyFile(file: File, dateISO: string): Promise<D
   return day;
 }
 
-/** Find the immediately preceding known F&O session; never skip an unexplained weekday download failure. */
-async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promise<DayData | null> {
-  const d = new Date(dateISO + 'T00:00:00Z');
-  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== dateISO) return null;
-  for (let i = 0; i < 15; i++) {
-    d.setUTCDate(d.getUTCDate() + direction);
-    const iso = d.toISOString().slice(0, 10);
-    if (!isNseFoTradingSessionDate(iso)) continue;
-    try {
-      return (await fetchDay(iso)).day;
-    } catch (e) {
-      throw new Error(
-        `Required previous NSE F&O session data for ${iso} could not be loaded. ` +
-        `${e instanceof Error ? e.message : String(e)} ` +
-        `Set the app's trading date to ${iso}, import that session's official NSE ZIP/CSV, ` +
-        `then restore the analysis date and retry.`,
-      );
+/** Fetch ten consecutive official sessions and never backfill gaps with older data. */
+async function fetchRecentTradingDays(dateISO: string, count = 10): Promise<FetchDayResult[]> {
+  const dates = recentWeekdays(dateISO, count).reverse();
+  const results: FetchDayResult[] = [];
+  for (const date of dates) {
+    try { results.push(await fetchDay(date)); }
+    catch (error) {
+      throw new Error('Required NSE F&O history session ' + date + ' could not be loaded. ' +
+        (error instanceof Error ? error.message : String(error)) +
+        ' Import that official NSE ZIP/CSV and retry; the app will not substitute older or partial data.');
     }
   }
-  return null;
+  return results;
 }
 
 function reasonFor(cand: Candidate, score: number): string[] {
@@ -187,7 +180,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} and the preceding 9 verified NSE sessions (${snap.strikes.length} option strikes at ${snap.expiry} expiry); CE and PE evidence remain separate. Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -263,8 +256,9 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
       ),
     '',
     bar,
-    '  Method: selected-expiry OI walls/additions, side-specific option volume,',
-    '  and futures OHLC shifted to the underlying scale using closing basis.',
+    '  Method: 10-session same-expiry OI persistence, OI/premium patterns,',
+    '  side-specific volume, historical price interaction and basis-adjusted futures OHLC.',
+    '  OI and premium data do not identify the initiating seller or buyer.'
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
     '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
