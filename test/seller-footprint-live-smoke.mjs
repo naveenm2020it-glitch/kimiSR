@@ -17,11 +17,29 @@ async function fetchResponse(url, label) {
   return response;
 }
 
+const calendarCache = new Map();
+async function loadFoCalendar(year) {
+  if (!calendarCache.has(year)) {
+    const response = await fetchResponse(
+      base + '/api/nse/holiday-master?year=' + encodeURIComponent(String(year)),
+      'official NSE F&O holiday calendar ' + year,
+    );
+    if (!response.ok) throw new Error('Could not fetch official F&O holiday calendar for ' + year);
+    const payload = await response.json();
+    if (payload.segment !== 'FO' || payload.year !== year || !Array.isArray(payload.holidays)) {
+      throw new Error('NSE relay returned invalid F&O holiday calendar for ' + year);
+    }
+    calendarCache.set(year, payload);
+  }
+  return calendarCache.get(year);
+}
+
 const days = [];
 for (const date of candidateDates) {
   if (date < NSE_UDIFF_START_DATE || days.length >= 10) break;
-  if (!isNseFoTradingSessionDate(date)) {
-    process.stdout.write(JSON.stringify({ date, skipped: 'not a scheduled NSE F&O session in the verified calendar' }) + '\\n');
+  const calendar = await loadFoCalendar(Number(date.slice(0, 4)));
+  if (!isNseFoTradingSessionDate(date, calendar.holidays)) {
+    process.stdout.write(JSON.stringify({ date, skipped: 'NSE FO holiday calendar confirms no session' }) + '\\n');
     continue;
   }
   const response = await fetchResponse(
