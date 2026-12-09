@@ -142,16 +142,17 @@ export async function fetchNseHistoricalContractDelta(date, fetchImpl = fetch) {
       const finalUrl = new URL(response.url);
       if (finalUrl.protocol !== 'https:' || !isOfficialNseHost(finalUrl.hostname)) {
         failures.push('NSE Historical Reports API redirected outside the official NSE domain');
-      } else if (response.ok) {
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (contractDeltaCsvIsValid(bytes) && contractDeltaCsvMatchesTradeDate(bytes, requestedDate)) {
-          relayLog('nse_delta_historical_api_success', {
-            date: requestedDate, fileName, url: response.url, bytes: bytes.byteLength,
-          });
-          return { bytes, source: 'www.nseindia.com/api/reports', url: response.url, fetchedAt: Date.now(), tradeDate: requestedDate };
-        }
-        failures.push('NSE Historical Reports API returned a non-CSV response or a CSV not dated ' + requestedDate);
       }
+    }
+    if (response.ok && (!response.url || isOfficialNseHost(new URL(response.url).hostname))) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (contractDeltaCsvIsValid(bytes) && contractDeltaCsvMatchesTradeDate(bytes, requestedDate)) {
+        relayLog('nse_delta_historical_api_success', {
+          date: requestedDate, fileName, url: response.url || historicalUrl, bytes: bytes.byteLength,
+        });
+        return { bytes, source: 'www.nseindia.com/api/reports', url: response.url || historicalUrl, fetchedAt: Date.now(), tradeDate: requestedDate };
+      }
+      failures.push('NSE Historical Reports API returned a non-CSV response or a CSV not dated ' + requestedDate);
     }
     if (!response.ok) {
       if (response.status === 404 || response.status === 410) notFound++;
