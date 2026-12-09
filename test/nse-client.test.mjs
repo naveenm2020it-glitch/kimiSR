@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fetchOfficialContractDelta, fetchOfficialLatestContractDelta, recentArchiveDates, isNseFoCalendarCovered, MIN_SELLER_FOOTPRINT_DATE } from '../src/lib/nse.ts';
+import { fetchOfficialContractDelta, fetchOfficialLatestContractDelta, fetchNseFoHolidayCalendar, recentArchiveDates, isNseFoCalendarCovered, isNseFoTradingSessionDate, MIN_SELLER_FOOTPRINT_DATE } from '../src/lib/nse.ts';
 
 const csv = [
   'date,symbol,expiryday,strikeprice,optiontype,deltafactor',
@@ -15,6 +15,28 @@ assert.deepEqual(recentArchiveDates('2026-12-07', 4), [
 ], 'archive history must inspect calendar days so special weekend sessions can be discovered');
 
 const originalFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /\\/api\\/nse\\/holiday-master\\?year=2024$/);
+    return new Response(JSON.stringify({
+      year: 2024,
+      segment: 'FO',
+      holidays: [
+        { date: '2024-01-26', description: 'Republic Day', weekDay: 'Friday' },
+        { date: '2024-03-02', description: 'Special Live Trading Session', weekDay: 'Saturday' },
+      ],
+      source: 'https://www.nseindia.com/api/holiday-master?type=trading&year=2024',
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const foCalendar = await fetchNseFoHolidayCalendar(2024);
+  assert.equal(isNseFoTradingSessionDate('2024-01-26', foCalendar.holidays), false);
+  assert.equal(isNseFoTradingSessionDate('2024-01-25', foCalendar.holidays), true);
+  assert.equal(isNseFoTradingSessionDate('2024-01-27', foCalendar.holidays), false);
+  assert.equal(isNseFoTradingSessionDate('2024-03-02', foCalendar.holidays), true, 'special Saturday must be retained');
+} finally {
+  globalThis.fetch = originalFetch;
+}
+
 try {
   globalThis.fetch = async () => new Response(csv, {
     status: 200,
