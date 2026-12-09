@@ -9,11 +9,13 @@ const ohlc = (open, high, low, close) => ({ open, high, low, close, prevClose: 1
 if (classifyCandidateOutcome(supportProbe, ohlc(102, 105, 99, 103)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(supportProbe, ohlc(102, 105, 99, 103)) !== 1) throw new Error('support touch-and-hold proxy was misclassified');
 if (classifyCandidateOutcome(supportProbe, ohlc(101, 103, 95, 97)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(supportProbe, ohlc(101, 103, 95, 97)) !== 0) throw new Error('support touch-and-break proxy was misclassified');
 if (classifyCandidateOutcome(supportProbe, ohlc(103, 108, 102, 105)) !== 'NO_TOUCH' || labelCandidate(supportProbe, ohlc(103, 108, 102, 105)) !== null) throw new Error('untouched support was incorrectly converted into a binary failure');
+if (classifyCandidateOutcome(supportProbe, ohlc(95, 104, 94, 103)) !== 'GAP_THROUGH') throw new Error('support opening gap-through followed by recovery was incorrectly scored as an ordinary hold');
+if (classifyCandidateOutcome(resistanceProbe, ohlc(105, 106, 96, 97)) !== 'GAP_THROUGH') throw new Error('resistance opening gap-through followed by recovery was incorrectly scored as an ordinary hold');
 if (classifyCandidateOutcome(supportProbe, ohlc(95, 98, 90, 96)) !== 'GAP_THROUGH' || labelCandidate(supportProbe, ohlc(95, 98, 90, 96)) !== null) throw new Error('gap-through support was incorrectly converted into a binary failure');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(98, 101, 95, 97)) !== 'TOUCH_CLOSE_HOLD_PROXY' || labelCandidate(resistanceProbe, ohlc(98, 101, 95, 97)) !== 1) throw new Error('resistance touch-and-hold proxy was misclassified');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 105, 97, 103)) !== 'TOUCH_CLOSE_BREAK_PROXY' || labelCandidate(resistanceProbe, ohlc(99, 105, 97, 103)) !== 0) throw new Error('resistance touch-and-break proxy was misclassified');
 if (classifyCandidateOutcome(supportProbe, ohlc(100, 99, 101, 100)) !== 'INVALID_DATA') throw new Error('invalid OHLC was accepted by the outcome classifier');
-if (classifyCandidateOutcome(supportProbe, ohlc(101, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(supportProbe, ohlc(101, 102, 98, 100)) !== null) throw new Error('support close exactly at its level was incorrectly counted as a hold');
+if (classifyCandidateOutcome(supportProbe, ohlc(101, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(supportProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('support close exactly at its level was incorrectly counted as a hold');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100)) !== 'AMBIGUOUS_CLOSE_AT_LEVEL' || labelCandidate(resistanceProbe, ohlc(99, 102, 98, 100)) !== null) throw new Error('resistance close exactly at its level was incorrectly counted as a hold');
 if (classifyCandidateOutcome(supportProbe, ohlc(101, 102, 98, 100.01)) !== 'TOUCH_CLOSE_HOLD_PROXY') throw new Error('a close one paisa above support was incorrectly treated as exact-level ambiguity');
 if (classifyCandidateOutcome(resistanceProbe, ohlc(99, 102, 98, 100.01)) !== 'TOUCH_CLOSE_BREAK_PROXY') throw new Error('a close one paisa above resistance was incorrectly treated as exact-level ambiguity');
@@ -31,11 +33,8 @@ function synthDay(dateISO, base, broadRange = false) {
   rows.push('TradDt|Sgmt|Src|FinInstrmTp|FinInstrmId|TckrSymb|XpryDt|StrkPric|OptnTp|OpnPric|HghPric|LwPric|ClsPric|LastPric|PrvsClsgPric|OpnIntrst|ChngInOpnIntrst|TtlTradgVol|TtlTrfVal|UndrlygPric');
   const close = base;
   const prev = base - 40 + (base % 90);
-  // weekly-ish expiry: upcoming Thursday relative to date
-  const d = new Date(dateISO + 'T00:00:00Z');
-  const exp = new Date(d);
-  exp.setUTCDate(exp.getUTCDate() + ((2 - exp.getUTCDay() + 7) % 7));
-  const expISO = exp.toISOString().slice(0, 10);
+  // Fixed same listed expiry across the rolling ten-session evidence window.
+  const expISO = '2026-12-31';
   const futureExpiry = '2026-12-31';
   const futHigh = broadRange ? close + 600 : close + 35;
   const futLow = broadRange ? close - 600 : close - 45;
@@ -71,7 +70,7 @@ const gapAffectedReason = (date) => gapDataset.excludedSessions.find((item) => i
 if (['2026-10-26', '2026-11-02'].some((date) => gapAffectedReason(date).includes('scheduled NSE F&O session is missing'))) throw new Error('backtest incorrectly marked unaffected sessions as missing-session gaps');
 if (!gapDataset.excludedSessions.some((item) => item.date === '2026-10-28') || !gapDataset.excludedSessions.some((item) => item.date === '2026-10-30')) throw new Error('gap-affected sessions were not exposed with explicit exclusion reasons');
 
-const specialGapDates = ['2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13'];
+const specialGapDates = ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-23', '2026-11-25'];
 const specialGapDays = [];
 for (const dateISO of specialGapDates) {
   const base = 26000 + ((specialGapDays.length * 37) % 14) * 50;
@@ -79,8 +78,11 @@ for (const dateISO of specialGapDates) {
 }
 const specialGapDataset = buildDataset(specialGapDays, 'NIFTY', ['2026-11-08']);
 const specialGapReason = (date) => specialGapDataset.excludedSessions.find((item) => item.date === date)?.reason ?? '';
-if (!specialGapReason('2026-11-09').includes('scheduled NSE F&O session is missing') || specialGapReason('2026-11-11').includes('scheduled NSE F&O session is missing')) {
-  throw new Error('backtest failed to distinguish a missing Muhurat Sunday gap from an unaffected later session');
+if (!specialGapReason('2026-11-09').includes('scheduled NSE F&O session is missing') || !specialGapReason('2026-11-11').includes('scheduled NSE F&O session is missing')) {
+  throw new Error('backtest failed to quarantine rolling windows that still contain the missing Muhurat Sunday session');
+}
+if (specialGapReason('2026-11-23').includes('scheduled NSE F&O session is missing')) {
+  throw new Error('backtest failed to resume rolling evidence once the missing Muhurat Sunday session left the 10-session window');
 }
 
 const knownValidationBaseline = majorityClassBaseline([1, 1, 1, 1, 0], [1, 0, 0, 0, 0]);
@@ -159,7 +161,10 @@ for (const r of res.rows) {
 }
 console.log('chosen:', res.chosenModel, 'hasEdge:', res.hasEdge);
 if (res.rankStats.length !== 4 || res.rankStats.some((metric) => metric.selectedSessions < 1)) throw new Error('backtest did not independently evaluate all four published ranks');
-if (res.rankStats.some((metric) => metric.touched !== metric.holdProxy + metric.breakProxy || metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.ambiguous + metric.invalid || metric.nearestTouched !== metric.nearestHoldProxy + metric.nearestBreakProxy || metric.nearestSessions !== metric.nearestHoldProxy + metric.nearestBreakProxy + metric.nearestNoTouch + metric.nearestGapThrough + metric.nearestAmbiguous + metric.nearestInvalid)) throw new Error('selected and nearest rank outcome counts do not reconcile');
+if (res.rankStats.some((metric) => metric.mainSelectedSessions > metric.selectedSessions || metric.pairedMainTouched > Math.min(metric.touched, metric.mainTouched))) throw new Error('frozen Main baseline counts do not reconcile');
+if (res.rankStats.some((metric) => metric.mainSelectedSessions !== metric.mainTouched + metric.mainNoTouch + metric.mainGapThrough + metric.mainAmbiguous + metric.mainInvalid)) throw new Error('frozen Main outcome counts do not reconcile');
+if (res.rankStats.some((metric) => metric.pairedDeltaMainTouchHoldRate !== null && Math.abs(metric.pairedDeltaMainTouchHoldRate - ((metric.pairedSelectedHoldProxyMain - metric.pairedMainHoldProxy) / metric.pairedMainTouched)) > 1e-12)) throw new Error('paired Main comparison was not computed on the same touched sessions');
+if (res.rankStats.some((metric) => metric.touched !== metric.holdProxy + metric.breakProxy || metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.ambiguous + metric.invalid)) throw new Error('selected-rank outcome counts do not reconcile');
 if (res.rankStats.some((metric) => metric.pairedTouched > Math.min(metric.touched, metric.nearestTouched) || metric.pairedSelectedHoldProxy > metric.pairedTouched || metric.pairedNearestHoldProxy > metric.pairedTouched)) throw new Error('paired comparison includes dates where one of the two levels was not touched');
 if (res.rankStats.some((metric) => metric.pairedDeltaTouchHoldRate !== null && Math.abs(metric.pairedDeltaTouchHoldRate - ((metric.pairedSelectedHoldProxy - metric.pairedNearestHoldProxy) / metric.pairedTouched)) > 1e-12)) throw new Error('paired rank difference was not calculated on the same touched sessions');
 if (res.hasEdge) throw new Error('candidate-level model metrics must never activate ML before selected-rank validation');

@@ -3,8 +3,9 @@
 
 import type { Candidate, DayData, LevelReport, ScoredLevel, StoredFile, StoredReport, StrikeData } from '@/types';
 import { parseBhavcopy } from './bhavcopy';
-import { buildSnapshot, selectCandidatesWithFallback, selectPublishedLevels, underlyingPriceCoverage } from './levels';
-import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, reportFileName, type FetchOutcome } from './nse';
+import { buildSnapshot, selectPublishedLevels, underlyingPriceCoverage } from './levels';
+import { buildPersistentCandidates } from './persistent-oi';
+import { fetchOfficialBhavcopy, foBhavcopyUrls, isNseFoCalendarCovered, isNseFoTradingSessionDate, nextWeekday, recentWeekdays, reportFileName, type FetchOutcome } from './nse';
 import { loadStoredModel } from './backtest';
 import {
   deleteDownloadedFile, deleteGeneratedReport, findFileByDate, getFileBlob, saveDownloadedFile, saveGeneratedReport,
@@ -83,26 +84,19 @@ export async function importBhavcopyFile(file: File, dateISO: string): Promise<D
   return day;
 }
 
-/** Find the immediately preceding known F&O session; never skip an unexplained weekday download failure. */
-async function fetchNearestTradingDay(dateISO: string, direction: -1 | 1): Promise<DayData | null> {
-  const d = new Date(dateISO + 'T00:00:00Z');
-  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== dateISO) return null;
-  for (let i = 0; i < 15; i++) {
-    d.setUTCDate(d.getUTCDate() + direction);
-    const iso = d.toISOString().slice(0, 10);
-    if (!isNseFoTradingSessionDate(iso)) continue;
-    try {
-      return (await fetchDay(iso)).day;
-    } catch (e) {
-      throw new Error(
-        `Required previous NSE F&O session data for ${iso} could not be loaded. ` +
-        `${e instanceof Error ? e.message : String(e)} ` +
-        `Set the app's trading date to ${iso}, import that session's official NSE ZIP/CSV, ` +
-        `then restore the analysis date and retry.`,
-      );
+/** Fetch ten consecutive official sessions and never backfill gaps with older data. */
+async function fetchRecentTradingDays(dateISO: string, count = 10): Promise<FetchDayResult[]> {
+  const dates = recentWeekdays(dateISO, count).reverse();
+  const results: FetchDayResult[] = [];
+  for (const date of dates) {
+    try { results.push(await fetchDay(date)); }
+    catch (error) {
+      throw new Error('Required NSE F&O history session ' + date + ' could not be loaded. ' +
+        (error instanceof Error ? error.message : String(error)) +
+        ' Import that official NSE ZIP/CSV and retry; the app will not substitute older or partial data.');
     }
   }
-  return null;
+  return results;
 }
 
 function reasonFor(cand: Candidate, score: number): string[] {
@@ -114,6 +108,11 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
+  if (cand.history) {
+    if (cand.history.optionSessions) reasons.push('5-session same-expiry OI persistence: ' + Math.round(cand.history.oiPersistence * 100) + '%; normalized OI strength ' + Math.round(cand.history.averageOiStrength * 100) + '%.');
+    if (cand.history.premiumObservations) reasons.push('OI addition plus falling option premium with favorable underlying movement: ' + Math.round(cand.history.writerCompatibleRate * 100) + '% of ' + cand.history.premiumObservations + ' observations; this does not prove seller identity.');
+    if (cand.history.priceTouches) reasons.push('Historical daily-range interactions: ' + cand.history.priceTouches + ' touches, ' + cand.history.priceHoldSessions + ' close-side holds, ' + cand.history.priceBreakSessions + ' breaks and ' + cand.history.priceGapThrough + ' gap-throughs.');
+  }
   return reasons;
 }
 
@@ -132,16 +131,21 @@ export async function analyze(
   expiryOverride: string | null,
   isCurrent: () => boolean = () => true,
 ): Promise<AnalysisOutcome> {
-  const main = await fetchDay(tradeDateISO);
-  const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
+  const historyResults = await fetchRecentTradingDays(tradeDateISO, 10);
+  const historyDays = historyResults.map((result) => result.day);
+  const main = historyResults[historyResults.length - 1];
+  const prevDay = historyDays[historyDays.length - 2] ?? null;
   if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
   const mainCoverage = underlyingPriceCoverage(main.day, symbol);
   if (mainCoverage.total && mainCoverage.missing) {
     throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on ${tradeDateISO}: ${mainCoverage.valid} of ${mainCoverage.total} option rows are valid. The app will not calculate the spot reference from a partial chain.`);
   }
-  const previousCoverage = underlyingPriceCoverage(prevDay, symbol);
-  if (previousCoverage.total && previousCoverage.missing) {
-    throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on the previous session ${prevDay.tradeDate}: ${previousCoverage.valid} of ${previousCoverage.total} option rows are valid. The app will not calculate day-to-day features from a partial chain.`);
+  for (const historyDay of historyDays) {
+    const coverage = underlyingPriceCoverage(historyDay, symbol);
+    if (coverage.total && coverage.missing) {
+      throw new Error('Incomplete UDiFF underlying close coverage for ' + symbol + ' on history session ' + historyDay.tradeDate +
+        ': ' + coverage.valid + ' of ' + coverage.total + ' option rows are valid. Persistent evidence will not use partial chains.');
+    }
   }
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
@@ -152,15 +156,9 @@ export async function analyze(
   }
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
-  // Discover inside the publication range, then use the same guarded OI fallback as backtests.
-  const candidateSelection = selectCandidatesWithFallback(snap);
-  const cands = candidateSelection.candidates;
-  console.debug('[S/R candidate diagnostics]', {
-    date: tradeDateISO, symbol, expiry: snap.expiry, close: snap.close, ...candidateSelection.diagnostics,
-  });
-  if (candidateSelection.diagnostics.finalSupport < 2 || candidateSelection.diagnostics.finalResistance < 2) {
-    const d = candidateSelection.diagnostics;
-    throw new Error(`Not enough distinct valid levels within 2% of close (support ${d.finalSupport}/2, resistance ${d.finalResistance}/2). No artificial levels were created. Try another expiry or date.`);
+  const cands = buildPersistentCandidates(historyDays, snap);
+  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
+    throw new Error('Not enough 10-session persistent OI / premium / price-confirmed levels on both sides. Weak levels are not fabricated.');
   }
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
@@ -177,8 +175,24 @@ export async function analyze(
   }));
   const supports = selected.filter((candidate) => candidate.side === 'S');
   const resistances = selected.filter((candidate) => candidate.side === 'R');
-  if (supports.length < 1 || resistances.length < 1) {
-    throw new Error('Could not find a valid primary support and resistance level.');
+  if (supports.length < 2 || resistances.length < 2) {
+    const diagnostic = (side: 'S' | 'R') => {
+      const scoredSide = selection.scored.filter((candidate) => candidate.side === side);
+      const eligibleSide = selection.eligible.filter((candidate) => candidate.side === side);
+      const detail = scoredSide.slice().sort((a, b) => b.score - a.score).slice(0, 4).map((candidate) => {
+        const h = candidate.history;
+        return candidate.level.toFixed(0) + '(opt=' + (h?.optionSessions ?? 0) +
+          ',oi=' + (h ? Math.round(h.oiPersistence * 100) : 0) +
+          ',writer=' + (h ? Math.round(h.writerCompatibleRate * 100) : 0) +
+          ',touch=' + (h?.priceTouches ?? 0) +
+          ',hold=' + (h ? Math.round(h.priceHoldRate * 100) : 0) + ')';
+      }).join(',');
+      return side + ' eligible=' + eligibleSide.length + '/' + scoredSide.length +
+        ' selected=' + selection.selected.filter((candidate) => candidate.side === side).length +
+        ' top=' + (detail || 'none');
+    };
+    throw new Error('Could not find two distinct levels on each side of the close after evidence validation. ' +
+      diagnostic('S') + '; ' + diagnostic('R') + '.');
   }
 
   const levelReport: LevelReport = {
@@ -192,7 +206,7 @@ export async function analyze(
     levels: [...supports, ...resistances].sort((a, b) => b.level - a.level),
     modelName: storedModel?.hasEdge ? 'Heuristic ranking (ML disabled pending selected-rank validation)' : storedModel ? 'Heuristic ranking (ML disabled; candidate-level scores are informational only)' : 'Heuristic ranking (no recent trained ML model)',
     modelTestAccuracy: null,
-    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} data (${snap.strikes.length} option strikes at ${snap.expiry} expiry). Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis only as a range context proxy; it never creates an option-derived level. PE option-chain evidence feeds support and CE option-chain evidence feeds resistance. Aggregate OI does not identify sellers or position initiators. S1/R1 are the nearest qualifying levels; S2/R2 must be distinct, within the prior-session range cap (with a two-strike grid floor), and score at least 50% of the primary. The next-session open is unknown from EOD bhavcopy; an open beyond a level is a gap-through, not a hold. Scores are not probabilities.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
+    snapshotNote: `Levels estimated for the next known F&O session (${nextWeekday(tradeDateISO)}); the built-in holiday/special-session calendar covers 2026 only. Derived from ${symbol} ${tradeDateISO} and the preceding 9 verified NSE sessions (${snap.strikes.length} option strikes at ${snap.expiry} expiry); CE and PE evidence remain separate. Reference is the UDiFF underlying close: ${snap.close.toFixed(2)}. Futures OHLC is shifted by the same-session closing basis to approximate the underlying's daily range; this is not official index OHLC.${snap.prevFut ? '' : ' Previous-session same-expiry futures OHLC was unavailable, so previous-day range candidates were omitted.'}` ,
     dayRange: { open: snap.fut.open, high: snap.fut.high, low: snap.fut.low, prevClose: snap.prevClose },
   };
 
@@ -240,15 +254,12 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     `  Model                    : ${report.modelName}` +
       (report.modelTestAccuracy !== null ? `  (test accuracy on daily-OHLC proxy labels ${(report.modelTestAccuracy * 100).toFixed(1)}%)` : ''),
     '',
-    '  DERIVED OPTION-CHAIN LEVELS (near previous close, no pivot formulas used)',
+    '  DERIVED LEVELS (near previous close, no pivot formulas used)',
     thin,
     ...report.levels
       .slice()
       .sort((a, b) => b.level - a.level)
       .map(l),
-    ...(['S', 'R'] as const)
-      .filter((side) => !report.levels.some((level) => level.side === side && level.rank === 2))
-      .map((side) => `  ${side}2  NOT PUBLISHED  (secondary ranking score below 50% of the primary score)`),
     thin,
     '',
     '  REASONING',
@@ -260,38 +271,35 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
   }
   lines.push(
     '',
-    '  ALL OPTION-CHAIN CANDIDATES CONSIDERED (model-scored)',
+    '  ALL CANDIDATES CONSIDERED (model-scored)',
     thin,
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
-      .map((c) => {
-        const b = c.scoreBreakdown;
-        const pct = (value?: number) => value === undefined ? '—' : (value * 100).toFixed(0) + '%';
-        return `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  OImax-diagnostic ${pct(b?.oiShareOfMax)}  OIdom-scored ${pct(b?.oiConcentration)}  +OI-scored ${pct(b?.positiveOiAddition)}  Vol-scored ${pct(b?.optionVolume)}  Near-scored ${pct(b?.proximity)}  ${c.source}`;
-      }),
+      .map(
+        (c) =>
+          `  ${c.level.toFixed(2).padStart(10)}  ${c.side === 'S' ? 'SUP' : 'RES'}  ${(c.score * 100).toFixed(0).padStart(3)}/100  ${c.source}`,
+      ),
     '',
     bar,
-    '  Method: selected-expiry OI concentration, positive OI changes, side-specific',
-    '  option volume and proximity. OI/volume cannot identify the trade initiator.',
-    '  Futures OHLC shifted by closing basis is range context only; it never creates a level.',
-    '  EOD data cannot know the next session opening gap. An open beyond a level',
-    '  is a gap-through, even if price later returns across it. Daily proxy labels',
+    '  Method: 5-session same-expiry OI persistence plus 10-session price structure,',
+    '  side-specific volume, historical price interaction and basis-adjusted futures OHLC.',
+    '  OI and premium data do not identify the initiating seller or buyer.',
+    '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
+    '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
     '  are relative ranking scores, not calibrated probabilities. Not advice.',
     bar,
     '',
   );
   const csvRows = [
-    'level,side,rank,oi_share_of_side_max_pct_diagnostic,oi_concentration_pct_scored,positive_oi_addition_pct_scored,option_volume_pct_scored,proximity_pct_scored,ranking_score_0_100,picked,source',
+    'level,side,rank,ranking_score_0_100,picked,source',
     ...all
       .slice()
       .sort((a, b) => b.level - a.level)
       .map((c) => {
         const picked = report.levels.find((p) => p.side === c.side && p.level === c.level);
-        const b = c.scoreBreakdown;
-        const pct = (value?: number) => value === undefined ? '' : (value * 100).toFixed(1);
-        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${pct(b?.oiShareOfMax)},${pct(b?.oiConcentration)},${pct(b?.positiveOiAddition)},${pct(b?.optionVolume)},${pct(b?.proximity)},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
+        return `${c.level.toFixed(2)},${c.side === 'S' ? 'SUPPORT' : 'RESISTANCE'},${picked?.rank ?? ''},${(c.score * 100).toFixed(1)},${picked ? 'YES' : 'no'},"${c.source}"`;
       }),
   ];
   return { text: lines.join('\n'), csv: csvRows.join('\n') };

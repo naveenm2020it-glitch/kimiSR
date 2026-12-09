@@ -174,6 +174,7 @@ export function LibraryPanel(p: Props) {
             >
               <option value={30}>30 trading days</option>
               <option value={60}>60 trading days</option>
+              <option value={65}>3 months (~65 trading sessions)</option>
               <option value={90}>90 trading days</option>
             </select>
           </label>
@@ -190,7 +191,7 @@ export function LibraryPanel(p: Props) {
           {p.btResult && (
             <div className="space-y-2">
               <div className="text-[11px] text-muted-foreground tnum">
-                {p.btResult.rankStats.map((r) => `${r.rank} ${r.selectedSessions}/${r.nearestSessions}`).join(' · ')} selected/nearest rank sessions · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
+                {p.btResult.rankStats[0]?.selectedSessions ?? 0} sessions with all four ranks · {p.btResult.nSamples} touched candidate-levels · validation baseline {p.btResult.validationBaseline === null ? 'not evaluated' : `${(p.btResult.validationBaseline * 100).toFixed(1)}%`} · holdout baseline {p.btResult.testBaseline === null ? 'not evaluated' : `${(p.btResult.testBaseline * 100).toFixed(1)}%`}
               </div>
               {p.btResult.excludedSessions.length > 0 && (
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/[0.06] p-2 space-y-1">
@@ -205,22 +206,23 @@ export function LibraryPanel(p: Props) {
                 </div>
               )}
               <div className="rounded-md border border-border p-2 space-y-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wide">Published rank vs nearest-level baseline</p>
-                <p className="text-[10px] text-muted-foreground">Hold rates are close-side proxies among touched sessions. Paired difference compares only dates where both levels were touched. No-touch, gap-through and exact-close ambiguity are separate outcomes. Labels use basis-adjusted futures daily OHLC, not official index intraday OHLC; they cannot prove touch order or seller identity. S2/R2 may be withheld when they exceed the recent-range cap or fail the 50% relative-score gate. Withheld ranks are reported separately, not counted as failed levels.</p>
-                <table className="w-full text-[10px]">
-                  <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Picked hold %</th><th className="py-1 text-right">Withheld</th><th className="py-1 text-right">Nearest hold %</th><th className="py-1 text-right">Paired diff</th></tr></thead>
-                  <tbody>{p.btResult.rankStats.map((r) => (
-                    <tr key={r.rank} className="border-b border-border/50">
-                      <td className="py-1 font-medium">{r.rank}</td>
-                      <td className="py-1 text-right tnum">{r.touchHoldRate === null ? 'n/a' : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.touched}/{r.selectedSessions} · H {r.holdProxy} · B {r.breakProxy}<br />NT {r.noTouch} · GT {r.gapThrough} · AMB {r.ambiguous} · INV {r.invalid}</div></td>
-                      <td className="py-1 text-right tnum">{r.withheldSessions}</td>
-                      <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? 'n/a' : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.nearestTouched}/{r.nearestSessions} · H {r.nearestHoldProxy} · B {r.nearestBreakProxy}<br />NT {r.nearestNoTouch} · GT {r.nearestGapThrough} · AMB {r.nearestAmbiguous} · INV {r.nearestInvalid}</div></td>
-                      <td className="py-1 text-right tnum">{r.pairedDeltaTouchHoldRate === null ? 'n/a' : `${r.pairedDeltaTouchHoldRate > 0 ? '+' : ''}${(r.pairedDeltaTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedTouched}</div></td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-                
-              </div>
+                <p className="text-[10px] font-semibold uppercase tracking-wide">10-session ranks vs frozen Main baseline</p>
+<p className="text-[10px] text-muted-foreground">Main is replayed using the exact old Main candidate generator and score. New is the persistent OI engine. Hold rates are close-side proxies among touched sessions. Paired differences compare only dates where both algorithms touched the same rank. No-touch, gap-through and exact-close ambiguity remain separate outcomes. Daily OHLC cannot prove intraday rejection.</p>
+<div className="overflow-x-auto">
+  <table className="w-full text-[10px]">
+    <thead><tr className="text-left text-muted-foreground border-b border-border"><th className="py-1">Rank</th><th className="py-1 text-right">Old Main hold</th><th className="py-1 text-right">New hold</th><th className="py-1 text-right">Nearest hold</th><th className="py-1 text-right">Paired Δ vs Main</th><th className="py-1 text-right">Paired Δ vs nearest</th></tr></thead>
+    <tbody>{p.btResult.rankStats.map((r) => (
+      <tr key={r.rank} className="border-b border-border/50">
+        <td className="py-1 font-medium">{r.rank}</td>
+        <td className="py-1 text-right tnum">{r.mainTouchHoldRate === null ? "n/a" : `${(r.mainTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.mainTouched}/{r.mainSelectedSessions} · H {r.mainHoldProxy} · B {r.mainBreakProxy}</div></td>
+        <td className="py-1 text-right tnum">{r.touchHoldRate === null ? "n/a" : `${(r.touchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.touched}/{r.selectedSessions} · H {r.holdProxy} · B {r.breakProxy}</div></td>
+        <td className="py-1 text-right tnum">{r.nearestTouchHoldRate === null ? "n/a" : `${(r.nearestTouchHoldRate * 100).toFixed(1)}%`}<div className="text-[9px] text-muted-foreground">T {r.nearestTouched}/{r.selectedSessions} · H {r.nearestHoldProxy} · B {r.nearestBreakProxy}</div></td>
+        <td className="py-1 text-right tnum">{r.pairedDeltaMainTouchHoldRate === null ? "n/a" : `${r.pairedDeltaMainTouchHoldRate > 0 ? "+" : ""}${(r.pairedDeltaMainTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedMainTouched}</div></td>
+        <td className="py-1 text-right tnum">{r.pairedDeltaTouchHoldRate === null ? "n/a" : `${r.pairedDeltaTouchHoldRate > 0 ? "+" : ""}${(r.pairedDeltaTouchHoldRate * 100).toFixed(1)}pp`}<div className="text-[9px] text-muted-foreground">n={r.pairedTouched}</div></td>
+      </tr>
+    ))}</tbody>
+  </table>
+</div></div>
               {p.btResult.modelEvaluationNote && <p className="text-[10px] text-muted-foreground">{p.btResult.modelEvaluationNote}</p>}
               <table className="w-full text-[11px]">
                 <thead>

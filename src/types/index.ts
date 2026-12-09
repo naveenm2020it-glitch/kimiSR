@@ -37,6 +37,8 @@ export interface StrikeData {
   peVol: number;
   ceClose: number | null;
   peClose: number | null;
+  cePrevClose?: number | null;
+  pePrevClose?: number | null;
 }
 
 export interface FutData {
@@ -67,29 +69,31 @@ export interface MarketSnapshot {
 
 export type Side = 'S' | 'R';
 
+export interface CandidateHistoryEvidence {
+  optionSessions: number;
+  oiPersistence: number;
+  averageOiStrength: number;
+  writerCompatibleRate: number;
+  premiumObservations: number;
+  averageVolumeStrength: number;
+  priceTouches: number;
+  priceHoldSessions: number;
+  priceBreakSessions: number;
+  priceGapThrough: number;
+  priceHoldRate: number;
+}
+
 export interface Candidate {
   level: number;
   side: Side;
   source: string;
-}
-
-export interface ScoreBreakdown {
-  oiShareOfMax: number;
-  oiConcentration: number;
-  oiChangeNormalized: number;
-  positiveOiAddition: number;
-  optionVolume: number;
-  proximity: number;
-  heuristicScore: number;
-  persistenceScore?: number;
-  finalScore: number;
+  history?: CandidateHistoryEvidence;
 }
 
 export interface ScoredLevel extends Candidate {
   score: number; // relative model/heuristic ranking score (not a calibrated probability)
   rank: number;
   reasons: string[];
-  scoreBreakdown?: ScoreBreakdown;
 }
 
 export interface LevelReport {
@@ -122,8 +126,6 @@ export interface ModelComparisonRow {
 export interface SelectedRankMetric {
   rank: 'S1' | 'S2' | 'R1' | 'R2';
   selectedSessions: number;
-  withheldSessions: number;
-  nearestSessions: number;
   touched: number;
   holdProxy: number;
   breakProxy: number;
@@ -146,6 +148,21 @@ export interface SelectedRankMetric {
   pairedSelectedHoldRate: number | null;
   pairedNearestHoldRate: number | null;
   pairedDeltaTouchHoldRate: number | null;
+  mainSelectedSessions: number;
+  mainTouched: number;
+  mainHoldProxy: number;
+  mainBreakProxy: number;
+  mainNoTouch: number;
+  mainGapThrough: number;
+  mainInvalid: number;
+  mainAmbiguous: number;
+  mainTouchHoldRate: number | null;
+  pairedMainTouched: number;
+  pairedSelectedHoldProxyMain: number;
+  pairedMainHoldProxy: number;
+  pairedSelectedMainHoldRate: number | null;
+  pairedMainHoldRate: number | null;
+  pairedDeltaMainTouchHoldRate: number | null;
 }
 
 export interface BacktestResult {

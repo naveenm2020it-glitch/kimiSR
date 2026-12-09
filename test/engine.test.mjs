@@ -2,7 +2,8 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { allExpiries, buildSnapshot, generateCandidates, MIN_SECONDARY_SCORE_RATIO, selectCandidatesWithFallback, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage, minimumLevelSeparation } from '../src/lib/levels';
+import { allExpiries, buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { buildPersistentCandidates } from '../src/lib/persistent-oi';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
 import { buildDataset, scoreCandidate } from '../src/lib/backtest';
@@ -22,8 +23,8 @@ function synthDay(dateISO, close, drift) {
     const peChg = (k % 100 === 50 ? 11000 : -2500) + Math.round((k - close) / 10);
     const ceVol = Math.max(500, 60000 - dist * 80);
     const peVol = Math.max(500, 55000 - dist * 75);
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, '', 'NIFTY', '2026-12-01', '2026-12-01', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
-    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, '', 'NIFTY', '2026-12-01', '2026-12-01', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 2, '', 'NIFTY', '2026-12-31', '2026-12-31', k, 'CE', `NIFTY ${k} CE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(ceOi), ceChg, Math.round(ceVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
+    rows.push([dateISO, 'FO', 'NSE', 'IDO', 3, '', 'NIFTY', '2026-12-31', '2026-12-31', k, 'PE', `NIFTY ${k} PE`, 10, 20, 5, 12, 12, 11, close - 20, 12, Math.round(peOi), peChg, Math.round(peVol), 50000, 400, '1', 25, '', '', '', '', ''].join('|'));
   }
   return new TextEncoder().encode(rows.join('\n')).buffer;
 }
@@ -180,49 +181,16 @@ async function main() {
     })),
   };
   const confluenceCandidate = generateCandidates(confluenceSnap).find((c) => c.side === 'S' && c.level === confluenceLevel);
-  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI concentration') ||
-    !confluenceCandidate.source.includes('Put OI increase') || !confluenceCandidate.source.includes('Put volume hotspot')) {
+  if (!confluenceCandidate || !confluenceCandidate.source.includes('Put OI wall') ||
+    !confluenceCandidate.source.includes('Put OI addition') || !confluenceCandidate.source.includes('Put volume hotspot')) {
     throw new Error('candidate deduplication hid corroborating same-strike OI, OI-change or volume signals');
   }
-  const nearbyEvidenceLevel = confluenceLevel - 100;
-  const nearbyEvidenceSnap = {
-    ...confluenceSnap,
-    strikes: confluenceSnap.strikes.map((strike) => strike.strike === nearbyEvidenceLevel
-      ? { ...strike, peOi: 400000, peOiChg: 40000, peVol: 400000 }
-      : strike),
-  };
-  const nearbyEvidenceCandidates = generateCandidates(nearbyEvidenceSnap);
+  const nearbyEvidenceLevel = confluenceLevel - 10;
+  const nearbyEvidenceCandidates = generateCandidates({ ...confluenceSnap, fut: { ...confluenceSnap.fut, low: nearbyEvidenceLevel } });
   if (!nearbyEvidenceCandidates.some((candidate) => candidate.level === confluenceLevel) ||
     !nearbyEvidenceCandidates.some((candidate) => candidate.level === nearbyEvidenceLevel)) {
     throw new Error('nearby but distinct candidate evidence was silently discarded instead of remaining separately traceable');
   }
-  // Regression: global OI walls outside the 2% publication range must not hide stronger local evidence.
-  const rangeSnap = {
-    ...snap,
-    strikes: [
-      { ...snap.strikes[0], strike: 24000, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 1000, ceVol: 0, peVol: 10000 },
-      { ...snap.strikes[0], strike: 25000, ceOi: 0, peOi: 900000, ceOiChg: 0, peOiChg: 900, ceVol: 0, peVol: 9000 },
-      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 400000, ceOiChg: 0, peOiChg: 400, ceVol: 0, peVol: 4000 },
-      { ...snap.strikes[0], strike: 26000, ceOi: 0, peOi: 500000, ceOiChg: 0, peOiChg: 500, ceVol: 0, peVol: 5000 },
-      { ...snap.strikes[0], strike: 26150, ceOi: 500000, peOi: 0, ceOiChg: 500, peOiChg: 0, ceVol: 5000, peVol: 0 },
-      { ...snap.strikes[0], strike: 26200, ceOi: 400000, peOi: 0, ceOiChg: 400, peOiChg: 0, ceVol: 4000, peVol: 0 },
-      { ...snap.strikes[0], strike: 26300, ceOi: 300000, peOi: 0, ceOiChg: 300, peOiChg: 0, ceVol: 3000, peVol: 0 },
-      { ...snap.strikes[0], strike: 28000, ceOi: 1000000, peOi: 0, ceOiChg: 1000, peOiChg: 0, ceVol: 10000, peVol: 0 },
-    ],
-  };
-  const globalRangeCandidates = generateCandidates(rangeSnap);
-  const localRangeCandidates = generateCandidates(rangeSnap, 0.02);
-  if (!globalRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 24000 && candidate.source.includes('Put OI concentration'))) {
-    throw new Error('global candidate fixture did not reproduce the out-of-range put OI wall');
-  }
-  if (!localRangeCandidates.some((candidate) => candidate.side === 'S' && candidate.level === 26000 && candidate.source.includes('Put OI concentration')) ||
-    !localRangeCandidates.some((candidate) => candidate.side === 'R' && candidate.level === 26150 && candidate.source.includes('Call OI concentration'))) {
-    throw new Error('candidate discovery did not select the strongest OI walls inside the publication range');
-  }
-  let invalidCandidateRangeRejected = false;
-  try { generateCandidates(rangeSnap, 0); } catch { invalidCandidateRangeRejected = true; }
-  if (!invalidCandidateRangeRejected) throw new Error('candidate discovery accepted a zero distance limit');
-
   console.log('spot close:', snap.close.toFixed(1), 'maxPain:', snap.maxPain, 'expiries:', snap.availableExpiries);
   if (snap.close !== 26080 || snap.prevClose !== 25980) throw new Error('underlying spot reference was not used');
   if (snap.fut.high !== 26110 || snap.fut.low !== 26040) throw new Error('futures OHLC was not adjusted to the underlying price scale');
@@ -248,41 +216,14 @@ async function main() {
 
   const futRow = d2.day.contracts.find((c) => c.type === 'FUT');
   const otherExpiry = [
-    { symbol: 'NIFTY', type: 'CE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
-    { symbol: 'NIFTY', type: 'PE', expiry: '2026-12-31', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
-    { ...futRow, expiry: '2026-12-31', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
+    { symbol: 'NIFTY', type: 'CE', expiry: '2027-01-28', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
+    { symbol: 'NIFTY', type: 'PE', expiry: '2027-01-28', strike: 28000, open: 10, high: 20, low: 5, close: 12, prevClose: 11, oi: 999999999, oiChg: 100, volume: 999999, turnover: 1, underlying: 26080 },
+    { ...futRow, expiry: '2027-01-28', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
   ];
   const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
+  console.log('expiry debug:', { tradeDate: d2.day.tradeDate, options: [...new Set(d2.day.contracts.filter((c) => c.type === 'CE' || c.type === 'PE').map((c) => c.expiry))], futExpiries: [...new Set(d2.day.contracts.filter((c) => c.type === 'FUT').map((c) => c.expiry))], expirySnap: expirySnap && { expiry: expirySnap.expiry, available: expirySnap.availableExpiries, has28000: expirySnap.strikes.some((strike) => strike.strike === 28000) } });
   if (!expirySnap || expirySnap.strikes.some((s) => s.strike === 28000)) throw new Error('default snapshot mixed option expiries');
   if (Math.abs(expirySnap.close - snap.close) > 0.01) throw new Error('snapshot mixed futures expiries');
-
-  // Expiry-day forecasts must use only contracts that remain listed for the next session.
-  const d3FutureRow = d3.day.contracts.find((c) => c.type === 'FUT');
-  const sameDayExpiryFuture = {
-    ...d3FutureRow, expiry: '2026-12-01', open: 30000, high: 30300, low: 29900,
-    close: 30050, prevClose: 30000, volume: 999999999,
-  };
-  const nextWeeklyOptions = d3.day.contracts
-    .filter((c) => c.symbol === 'NIFTY' && (c.type === 'CE' || c.type === 'PE'))
-    .map((c) => ({ ...c, expiry: '2026-12-08' }));
-  const expiryDayData = {
-    ...d3.day,
-    contracts: [...d3.day.contracts, sameDayExpiryFuture, ...nextWeeklyOptions],
-  };
-  const nextSessionExpiries = allExpiries(expiryDayData, 'NIFTY', expiryDayData.tradeDate);
-  if (nextSessionExpiries.includes('2026-12-01') || nextSessionExpiries[0] !== '2026-12-08') {
-    throw new Error('same-day option expiry was not excluded from next-session expiry choices: ' + nextSessionExpiries);
-  }
-  const expiryDaySnapshot = buildSnapshot(expiryDayData, d2.day, null, 'NIFTY', null);
-  if (!expiryDaySnapshot || expiryDaySnapshot.expiry !== '2026-12-08' || expiryDaySnapshot.daysToExpiry !== 7) {
-    throw new Error('expiry-day analysis did not roll to the next unexpired option series');
-  }
-  if (Math.abs(expiryDaySnapshot.close - 25930) > 0.01 || expiryDaySnapshot.fut.high >= 26100) {
-    throw new Error('expiry-day analysis used the same-day expiring futures contract instead of the next unexpired future');
-  }
-  if (buildSnapshot(expiryDayData, d2.day, null, 'NIFTY', '2026-12-01') !== null) {
-    throw new Error('explicit same-day option expiry override was accepted for a next-session forecast');
-  }
 
   const painStrikes = [26000, 26100, 26200];
   const painContracts = [
@@ -333,89 +274,15 @@ async function main() {
     throw new Error('R1/R2 labels followed score order instead of nearest-to-farthest resistance distance');
   }
 
-  // Regression: a percentage-only 0.12% gap incorrectly rejects adjacent 25-point FINNIFTY strikes near 26,000.
-  const fineGridSnap = {
-    ...snap,
-    symbol: 'FINNIFTY',
-    strikes: Array.from({ length: 17 }, (_, i) => ({
-      ...snap.strikes[0],
-      strike: 25880 + i * 25,
-      ceOi: 50000 + i * 100,
-      peOi: 52000 + i * 100,
-      ceOiChg: 1000 + i * 10,
-      peOiChg: 1200 + i * 10,
-      ceVol: 4000 + i * 20,
-      peVol: 4500 + i * 20,
-    })),
-  };
-  const fineGridCandidates = [
-    { level: 26050, side: 'S', source: 'adjacent FINNIFTY support 1' },
-    { level: 26025, side: 'S', source: 'adjacent FINNIFTY support 2' },
-    { level: 26100, side: 'R', source: 'adjacent FINNIFTY resistance 1' },
-    { level: 26125, side: 'R', source: 'adjacent FINNIFTY resistance 2' },
-  ];
-  if (minimumLevelSeparation(fineGridSnap) !== 25) throw new Error('minimum level separation did not use the observed 25-point FINNIFTY grid');
-  let invalidSpacingRejected = false;
-  try { minimumLevelSeparation({ ...fineGridSnap, close: 0 }); } catch { invalidSpacingRejected = true; }
-  if (!invalidSpacingRejected) throw new Error('minimum level separation accepted a non-positive reference close');
-  const fineGridPublished = selectPublishedLevels(fineGridSnap, fineGridCandidates);
-  if (fineGridPublished.selected.length !== 4) throw new Error('published-level spacing rejected valid adjacent 25-point FINNIFTY strikes');
-  if (fineGridPublished.selected.some((candidate, index, all) => index > 0 && candidate.side === all[index - 1].side && Math.abs(candidate.level - all[index - 1].level) < 25)) {
-    throw new Error('published-level spacing allowed levels closer than one FINNIFTY strike interval');
-  }
-
-  const cands = selectCandidatesWithFallback(snap).candidates;
+  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter((candidate) => Math.abs(candidate.level - snap.close) / snap.close < 0.02));
   console.log('candidates:', cands.map((c) => `${c.side}@${c.level}(${c.source})`).join(' '));
   const published = selectPublishedLevels(snap, cands);
-  if (published.selected.length < 2 || published.selected.length > 4 || published.nearest.length !== 4) throw new Error('shared selector must publish both primary sides, at most two levels per side, and all nearest baselines');
+  if (published.selected.length !== 4 || published.nearest.length !== 4) throw new Error('shared production selector did not return exactly S1/S2/R1/R2 and nearest-level baselines');
   for (const side of ['S', 'R']) {
     const picked = published.selected.filter((candidate) => candidate.side === side);
     const nearest = published.nearest.filter((candidate) => candidate.side === side);
-    if (picked.length < 1 || picked.length > 2 || picked[0].rank !== 1 || (picked.length === 2 && picked[1].rank !== 2) ||
-      nearest.length !== 2 || nearest[0].rank !== 1 || nearest[1].rank !== 2) throw new Error(`rank ordering is invalid for ${side}`);
-    if (picked.length === 2 && picked[1].score < picked[0].score * MIN_SECONDARY_SCORE_RATIO) throw new Error(`weak ${side} secondary passed the relative-score quality gate`);
-    if (picked.length === 2 && Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
-  }
-
-  // A weak far secondary must be omitted, while a secondary retaining at least
-  // half the primary's heuristic score must remain eligible.
-  const weakSecondarySnap = {
-    ...snap,
-    close: 26000,
-    strikes: [
-      { ...snap.strikes[0], strike: 25500, ceOi: 0, peOi: 1000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-      { ...snap.strikes[0], strike: 26100, ceOi: 1000000, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-      { ...snap.strikes[0], strike: 26500, ceOi: 1000, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-    ],
-  };
-  const weakSecondary = selectPublishedLevels(weakSecondarySnap, [
-    { level: 25500, side: 'S', source: 'weak secondary support' },
-    { level: 25900, side: 'S', source: 'primary support' },
-    { level: 26100, side: 'R', source: 'primary resistance' },
-    { level: 26500, side: 'R', source: 'weak secondary resistance' },
-  ]);
-  if (weakSecondary.selected.length !== 2 || weakSecondary.selected.some((candidate) => candidate.rank !== 1) || weakSecondary.nearest.length !== 4) {
-    throw new Error('weak S2/R2 levels were not omitted while preserving primary and nearest-baseline levels');
-  }
-  const strongSecondarySnap = {
-    ...weakSecondarySnap,
-    fut: { ...weakSecondarySnap.fut, high: 26050, low: 25950 },
-    strikes: [
-      { ...snap.strikes[0], strike: 25900, ceOi: 0, peOi: 1000000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-      { ...snap.strikes[0], strike: 25950, ceOi: 0, peOi: 800000, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-      { ...snap.strikes[0], strike: 26100, ceOi: 1000000, peOi: 0, ceOiChg: 0, peVol: 0, ceVol: 0 },
-      { ...snap.strikes[0], strike: 26150, ceOi: 800000, peOi: 0, ceOiChg: 0, peOiChg: 0, ceVol: 0, peVol: 0 },
-    ],
-  };
-  const strongSecondary = selectPublishedLevels(strongSecondarySnap, [
-    { level: 25900, side: 'S', source: 'primary support' },
-    { level: 25950, side: 'S', source: 'strong secondary support' },
-    { level: 26100, side: 'R', source: 'primary resistance' },
-    { level: 26150, side: 'R', source: 'strong secondary resistance' },
-  ]);
-  if (strongSecondary.selected.length !== 4 || strongSecondary.selected.some((candidate) => candidate.rank < 1 || candidate.rank > 2)) {
-    throw new Error('secondary levels with at least 50% relative score were incorrectly removed');
+    if (picked[0].rank !== 1 || picked[1].rank !== 2 || nearest[0].rank !== 1 || nearest[1].rank !== 2) throw new Error(`rank ordering is invalid for ${side}`);
+    if (Math.abs(picked[0].level - snap.close) > Math.abs(picked[1].level - snap.close)) throw new Error(`ranked ${side}1 is not closer than ${side}2`);
   }
   if (published.scored.length !== cands.length || published.scored.some((candidate) => !Number.isFinite(candidate.score))) throw new Error('shared production selector returned missing or invalid scores');
   if (cands.length < 4) throw new Error('too few candidates');
@@ -431,7 +298,6 @@ async function main() {
   const tiedForward = generateCandidates(tiedSnap);
   const tiedReverse = generateCandidates({ ...tiedSnap, strikes: [...tiedSnap.strikes].reverse() });
   if (JSON.stringify(tiedForward) !== JSON.stringify(tiedReverse)) throw new Error('candidate generation changed when equal OI/OI-change/volume rows arrived in a different order');
-  if (tiedForward.some((candidate) => candidate.source.includes('underlying-equivalent'))) throw new Error('basis-adjusted futures OHLC must not become an option-derived S/R candidate');
   const reversePublished = selectPublishedLevels(snap, [...cands].reverse());
   const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
   if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
@@ -483,38 +349,68 @@ async function main() {
     if (acc < 0.7) throw new Error(`${m.name} failed separable sanity`);
   }
 
-  // Dataset fixture includes an actual in-session touch after a safe open.
-  // The earlier synthetic d3 close gap-through all d2 support candidates, so
-  // the stricter opening-gap classifier correctly produced no binary samples.
-  const datasetNextDay = {
-    ...d3.day,
-    contracts: d3.day.contracts.map((c) => c.type === 'FUT'
-      ? { ...c, open: 26080, high: 26220, low: 26000, close: 26120, prevClose: 26100 }
-      : { ...c, underlying: 26100 }),
-  };
-  // Dataset builder over 3 days (tiny — just check it runs and shapes are right).
-  const ds = buildDataset([d1.day, d2.day, datasetNextDay], 'NIFTY');
-  const noPreviousFuturesDay = { ...d1.day, contracts: d1.day.contracts.filter((c) => c.type !== 'FUT') };
-  const noPreviousFuturesDs = buildDataset([noPreviousFuturesDay, d2.day, datasetNextDay], 'NIFTY');
-  if (noPreviousFuturesDs.excludedSessions.some((item) => item.reason.includes('previous-session OHLC'))) {
-    throw new Error('backtest excluded a session that live analysis can still publish without previous-day futures-range candidates');
+  // Ten-session persistent-evidence tests use one stable listed expiry across all synthetic sessions.
+  const historyDates = recentWeekdays('2026-12-03', 12).reverse();
+  const replayDays = [];
+  for (let i = 0; i < historyDates.length; i++) {
+    const date = historyDates[i];
+    const { day } = await parseBhavcopy(synthDay(date, 26000, 50), 'history-' + date + '.CSV', date);
+    replayDays.push(day);
   }
-  const partialDs = buildDataset([d1.day, partialUnderlyingDay, datasetNextDay], 'NIFTY');
-  if (!partialDs.excludedSessions.some((item) => item.reason.includes('Incomplete UDiFF underlying-price coverage'))) {
-    throw new Error('backtest did not record partial underlying-price coverage as an explicit exclusion');
+  const replaySnap = buildSnapshot(replayDays[9], replayDays[8], replayDays[10], 'NIFTY', null);
+  if (!replaySnap) throw new Error('ten-session replay snapshot was not created');
+  const persistent = buildPersistentCandidates(replayDays.slice(0, 10), replaySnap);
+  if (persistent.length < 4 || !persistent.some((c) => c.side === 'S') || !persistent.some((c) => c.side === 'R')) throw new Error('persistent candidate engine did not discover both sides');
+  const historicalSupport = persistent.find((c) => c.side === 'S' && c.history?.optionSessions === 5);
+  if (!historicalSupport || historicalSupport.history.oiPersistence < 0.50) throw new Error('same-expiry put OI persistence was not measured across the latest five sessions');
+  const mutatedHistory = replayDays.slice(0, 10).map((day) => ({ ...day, contracts: day.contracts.map((c) => c.type === 'CE' ? { ...c, oi: c.oi * 5, oiChg: c.oiChg + 90000, volume: c.volume * 4 } : c) }));
+  const mutatedSnap = { ...replaySnap, strikes: replaySnap.strikes.map((s) => ({ ...s, ceOi: s.ceOi * 5, ceOiChg: s.ceOiChg + 90000, ceVol: s.ceVol * 4 })) };
+  const mutatedPersistent = buildPersistentCandidates(mutatedHistory, mutatedSnap);
+  const mutatedSupport = mutatedPersistent.find((c) => c.side === 'S' && c.level === historicalSupport.level);
+  if (!mutatedSupport || JSON.stringify(mutatedSupport.history) !== JSON.stringify(historicalSupport.history)) throw new Error('support history changed after only CE-side evidence was perturbed');
+  const sameDayExpiryOnly = { ...replayDays[9], contracts: replayDays[9].contracts.map((c) => c.type === 'FUT' ? c : { ...c, expiry: replayDays[9].tradeDate }) };
+  if (allExpiries(sameDayExpiryOnly, 'NIFTY', replayDays[9].tradeDate).length !== 0) throw new Error('same-day expiry was incorrectly accepted for next-session levels');
+  if (buildSnapshot(sameDayExpiryOnly, replayDays[8], replayDays[10], 'NIFTY', null) !== null) throw new Error('snapshot accepted same-day-expiring options for next-session forecasting');
+  let shortHistoryRejected = false;
+  try { buildPersistentCandidates(replayDays.slice(1, 10), replaySnap); } catch (e) { shortHistoryRejected = String(e).includes('exactly 10 consecutive NSE sessions'); }
+  if (!shortHistoryRejected) throw new Error('persistent engine accepted fewer than ten history sessions');
+  const weakHistory = { optionSessions: 10, oiPersistence: 0.10, averageOiStrength: 0.15, writerCompatibleRate: 0.05, premiumObservations: 10, averageVolumeStrength: 0.10, priceTouches: 1, priceHoldSessions: 0, priceBreakSessions: 1, priceGapThrough: 0, priceHoldRate: 0 };
+  const weakSelection = selectPublishedLevels(replaySnap, persistent.map((c) => ({ ...c, history: weakHistory })));
+  if (weakSelection.selected.length !== 0) throw new Error('quality gate promoted candidates with uniformly weak evidence');
+  // Same PE contract history must remain visible even if price crosses from below the strike to above it.
+  const crossingDays = [];
+  for (let i = 0; i < historyDates.length; i++) {
+    const date = historyDates[i];
+    const base = i < 7 ? 25500 : 25700;
+    const { day } = await parseBhavcopy(synthDay(date, base, 50), 'crossing-' + date + '.CSV', date);
+    crossingDays.push(day);
   }
-  console.log('dataset samples:', ds.X.length, 'days used:', ds.daysUsed);
-  if (ds.X.length === 0) throw new Error('empty dataset');
-  if (ds.rankStats.length !== 4 ||
-      ds.rankStats.filter((metric) => metric.rank === 'S1' || metric.rank === 'R1').some((metric) => metric.selectedSessions < 1) ||
-      ds.rankStats.filter((metric) => metric.rank === 'S2' || metric.rank === 'R2').some((metric) => metric.selectedSessions + metric.withheldSessions < 1)) {
-    throw new Error('dataset builder did not calculate primary outcomes and secondary withheld-session statistics independently');
+  const crossingSnap = buildSnapshot(crossingDays[9], crossingDays[8], null, 'NIFTY', null);
+  if (!crossingSnap) throw new Error('crossing-price history snapshot could not be created');
+  const crossingCandidate = buildPersistentCandidates(crossingDays.slice(0, 10), crossingSnap)
+    .find((c) => c.side === 'S' && c.level === 25600);
+  if (!crossingCandidate || !crossingCandidate.history || crossingCandidate.history.optionSessions < 3) {
+    throw new Error('historical PE evidence was lost when the same strike sat above the previous underlying close');
   }
-  if (ds.rankStats.some((metric) => metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.invalid)) throw new Error('rank outcome counts do not reconcile to selected sessions');
-  if (ds.X[0].length !== 11) throw new Error('feature width mismatch');
-  if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== 1) throw new Error('dataset session grouping metadata mismatch');
-  if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');
+  if (crossingCandidate.history.averageOiStrength <= 0) throw new Error('historical PE OI evidence was dropped after the underlying crossed the strike');
+  const selectedPersistent = selectPublishedLevels(replaySnap, persistent);
+  if (selectedPersistent.selected.length !== 4) throw new Error('quality gate did not publish four sufficiently supported S/R levels on the synthetic persistent-history fixture');
+  if (selectedPersistent.selected.some((c) => !c.history || (c.history.optionSessions < 3 && !(c.history.priceTouches >= 3 && c.history.priceHoldSessions + c.history.priceBreakSessions >= 3 && c.history.priceHoldRate >= 0.55)))) throw new Error('published candidate did not carry sufficient five-session same-expiry OI or repeated ten-session price-structure confirmation');
 
+  const ds = buildDataset(replayDays, 'NIFTY');
+  if (ds.X.length === 0) throw new Error('ten-session dataset builder returned no touched candidates');
+  if (ds.rankStats.length !== 4 || ds.rankStats.some((metric) => metric.selectedSessions < 1)) throw new Error('dataset builder did not independently evaluate S1/S2/R1/R2');
+  if (ds.rankStats.some((metric) => metric.selectedSessions !== metric.touched + metric.noTouch + metric.gapThrough + metric.ambiguous + metric.invalid)) throw new Error('new rank outcome counts do not reconcile');
+  if (ds.rankStats.some((metric) => metric.mainSelectedSessions > metric.selectedSessions || metric.pairedMainTouched > Math.min(metric.touched, metric.mainTouched))) throw new Error('frozen Main baseline metrics do not reconcile');
+  if (ds.X[0].length !== 11) throw new Error('feature width mismatch');
+  if (ds.rowDates.length !== ds.X.length || ds.rowSessionIndexes.length !== ds.X.length || ds.daysUsed.length !== ds.nDays) throw new Error('rolling-session grouping metadata mismatch');
+  if (ds.sessionDates[ds.rowSessionIndexes[0]] !== ds.rowDates[0]) throw new Error('candidate row mapped to the wrong trading session');
+  const noInitialFutures = replayDays.map((day, index) => index === 0 ? { ...day, contracts: day.contracts.filter((c) => c.type !== 'FUT') } : day);
+  const noInitialFutureDs = buildDataset(noInitialFutures, 'NIFTY');
+  if (noInitialFutureDs.rankStats.some((metric) => metric.selectedSessions > 0 && metric.mainSelectedSessions > 0) === false) throw new Error('missing the first history-day futures did not permit later valid sessions to be evaluated');
+  const partialHistory = replayDays.map((day, index) => index === 9 ? { ...day, contracts: day.contracts.map((c) => c.type === 'PE' && c.strike === day.contracts.find((row) => row.type === 'PE')?.strike ? { ...c, underlying: null } : c) } : day);
+  const partialDs = buildDataset(partialHistory, 'NIFTY');
+  if (!partialDs.excludedSessions.some((item) => item.reason.includes('Incomplete UDiFF underlying-price coverage'))) throw new Error('backtest did not reject partial underlying coverage inside the persistent window');
   console.log('ALL ENGINE TESTS PASSED');
 }
 

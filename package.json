@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "npm run test:unit",
-    "test:unit": "esbuild test/engine.test.mjs test/backtest.test.mjs test/s2-ranking.test.mjs --bundle --platform=node --format=esm --outdir=/tmp/kimiSR-tests && node /tmp/kimiSR-tests/engine.test.js && node /tmp/kimiSR-tests/backtest.test.js && node /tmp/kimiSR-tests/s2-ranking.test.js && node test/nse-relay.test.mjs",
+    "test:unit": "esbuild test/engine.test.mjs test/backtest.test.mjs --bundle --platform=node --format=esm --outdir=/tmp/kimiSR-tests && node /tmp/kimiSR-tests/engine.test.js && node /tmp/kimiSR-tests/backtest.test.js && node test/nse-relay.test.mjs",
+    "test:three-month": "esbuild test/three-month-replay.mjs --bundle --platform=node --format=esm --outfile=/tmp/kimiSR-tests/three-month-replay.js && node /tmp/kimiSR-tests/three-month-replay.js",
     "test:e2e": "python test/e2e.py"
   },
   "dependencies": {

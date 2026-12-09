@@ -1,0 +1,41 @@
+name: Official NSE three-month S/R replay
+
+on:
+  push:
+    branches: ["improve-persistent-oi-2026-12-09"]
+    paths:
+      - "src/lib/**"
+      - "src/types/**"
+      - "test/three-month-replay.mjs"
+      - "package.json"
+      - ".github/workflows/three-month-replay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NSE_RELAY_URL: https://kimi-sr-nse-relay.onrender.com
+    steps:
+      - name: Check out isolated development branch
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Download and replay 65 official NSE sessions
+        run: npm run test:three-month
+      - name: Upload replay metrics
+        uses: actions/upload-artifact@v7
+        with:
+          name: kimiSR-three-month-official-replay
+          path: three-month-replay.json
+          if-no-files-found: error
+          retention-days: 30
