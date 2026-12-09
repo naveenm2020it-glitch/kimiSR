@@ -55,17 +55,17 @@ export function SellerFootprintPanel(p: Props) {
           <Badge variant="outline">10-session · NSE EOD</Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          Uses the trading date and expiry selected in sections 1 and 2, across the preceding 10 NSE sessions. PE seller-compatible support and CE seller-compatible resistance are evaluated separately.
+          Uses exactly the trading date and expiry selected in sections 1 and 2. First load the selected NSE UDiFF in section 1 (this fills the expiry selector); choose your expiry, then run. The scan downloads the matching Contract Delta and preceding 10 NSE sessions. PE support and CE resistance are calculated separately.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
         <Button className="w-full" onClick={p.onRun} disabled={p.loading || !p.canRun}>
           {p.loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Scanning NSE reports…</> : <><Radar className="mr-2 h-4 w-4" />Find seller footprint zones</>}
         </Button>
-        {!p.canRun && <p className="text-xs text-muted-foreground">First download/import NSE UDiFF for the selected date in section 1, then choose an expiry in section 2. The seller engine uses those selections; it does not substitute today's date or another expiry.</p>}
+        {!p.canRun && <p className="text-xs text-muted-foreground">Step 1: Click “Download NSE report” in section 1 for {p.tradeDate}. Step 2: choose your expiry in section 2. Then run Seller Footprint. The scan uses these exact inputs.</p>}
         {p.loading && <p className="text-xs text-muted-foreground">{p.progress}</p>}
         {p.error && <p className="text-xs text-destructive leading-relaxed">{p.error}</p>}
-        <p className="text-[11px] text-muted-foreground">Input date: {p.tradeDate} · Expiry: {p.expiry ?? 'load NSE data to choose'}</p>
+        <p className="text-[11px] text-muted-foreground">Selected scan inputs · Trading date: {p.tradeDate} · Expiry: {p.expiry ?? 'load NSE data to choose'}</p>
         {p.report && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
