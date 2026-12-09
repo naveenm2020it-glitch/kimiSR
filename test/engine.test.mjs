@@ -2,7 +2,7 @@
 // -> features -> labels -> models -> backtest. Run with node after esbuild bundling.
 import { parseBhavcopy } from '../src/lib/bhavcopy';
 import JSZip from 'jszip';
-import { allExpiries, buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, underlyingPriceCoverage } from '../src/lib/levels';
+import { allExpiries, buildSnapshot, generateCandidates, selectNearestCandidates, rankCandidatesByProximity, selectPublishedLevels, extractFeatures, labelCandidate, classifyCandidateOutcome, underlyingPriceCoverage } from '../src/lib/levels';
 import { buildPersistentCandidates } from '../src/lib/persistent-oi';
 import { foBhavcopyUrls, NSE_BASE, recentWeekdays, nextWeekday, isNseFoCalendarCovered, isNseFoTradingSessionDate, isNseFoHoliday, isNseFoSpecialSession } from '../src/lib/nse';
 import { makeModels, RidgeModel, fitScaler, applyScaler, accuracy } from '../src/lib/models';
@@ -323,6 +323,15 @@ async function main() {
 
   const lab = labelCandidate(cands[0], snap.nextFut);
   console.log('sample label:', lab);
+
+  const outcomeCandidate = { ...supportCandidate, level: 100 };
+  const resistanceOutcomeCandidate = { ...resistanceCandidate, level: 100 };
+  const validOhlc = { open: 100, high: 105, low: 95, close: 102, prevClose: 99, volume: 1, oi: 1, oiChg: 0 };
+  if (classifyCandidateOutcome(resistanceOutcomeCandidate, { ...validOhlc, high: 101, close: 99 }) !== 'INTRADAY_BREACH_CLOSE_BACK') throw new Error('resistance intraday breach followed by close back below was incorrectly counted as a hold');
+  if (classifyCandidateOutcome(outcomeCandidate, { ...validOhlc, low: 99, close: 101 }) !== 'INTRADAY_BREACH_CLOSE_BACK') throw new Error('support intraday breach followed by close back above was incorrectly counted as a hold');
+  if (classifyCandidateOutcome(resistanceOutcomeCandidate, { ...validOhlc, high: 100, close: 99 }) !== 'TOUCH_CLOSE_HOLD_PROXY') throw new Error('clean resistance touch/hold proxy was not preserved');
+  if (classifyCandidateOutcome(outcomeCandidate, { ...validOhlc, low: 100, close: 101 }) !== 'TOUCH_CLOSE_HOLD_PROXY') throw new Error('clean support touch/hold proxy was not preserved');
+  if (classifyCandidateOutcome(resistanceOutcomeCandidate, { ...validOhlc, high: 101, close: 101 }) !== 'TOUCH_CLOSE_BREAK_PROXY') throw new Error('resistance close-through was not classified as a break');
 
   // Ridge threshold calibration must include the all-negative and all-positive classifiers.
   const allNegativeRidge = new RidgeModel();
