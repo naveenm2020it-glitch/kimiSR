@@ -62,7 +62,7 @@ async function loadContractDelta(dateISO: string): Promise<{ rows: ContractDelta
 /** Use the newest valid locally saved official Delta first; only call the relay when none is available. */
 export async function fetchLatestSellerContractDelta(notAfterISO: string): Promise<{ tradeDate: string; rows: ContractDeltaRow[]; status: string }> {
   const localFiles = (await listDownloadedFiles())
-    .filter((file) => file.kind === 'contract-delta' && file.dateISO <= notAfterISO)
+    .filter((file) => file.kind === 'contract-delta' && file.dateISO === notAfterISO)
     .sort((a, b) => b.dateISO.localeCompare(a.dateISO));
   for (const file of localFiles) {
     const blob = await getFileBlob(file.id);
