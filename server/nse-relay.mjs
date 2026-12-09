@@ -55,6 +55,13 @@ function reportDateToISO(value) {
   const raw = String(value || '').trim();
   const match = raw.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
   if (!match) return null;
+  if (!match) {
+    const numeric = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+    if (!numeric) return null;
+    const iso = numeric[3] + '-' + numeric[2].padStart(2, '0') + '-' + numeric[1].padStart(2, '0');
+    const date = new Date(iso + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
+  }
   const month = 'JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC'.indexOf(match[2].toUpperCase()) / 3 + 1;
   if (!Number.isInteger(month)) return null;
   const iso = match[3] + '-' + String(month).padStart(2, '0') + '-' + match[1].padStart(2, '0');
@@ -186,10 +193,32 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch, latestAvail
         'Origin': 'https://www.nseindia.com',
       },
     });
+  } catch (metadataError) {
+    if (!latestAvailable) {
+      try { return await fetchNseHistoricalContractDelta(requestedDate, fetchImpl); }
+      catch (archiveError) {
+        const error = new Error('NSE Daily Reports metadata could not be reached, and the official historical archive could not verify ' + expectedName + '. ' +
+          (archiveError instanceof Error ? archiveError.message : String(archiveError)));
+        error.code = archiveError?.code || 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
+        error.details = Array.isArray(archiveError?.details) ? archiveError.details : [String(metadataError)];
+        throw error;
+      }
+    }
+    throw metadataError;
   } finally {
     clearTimeout(metadataTimeout);
   }
   if (!metadataResponse.ok) {
+    if (!latestAvailable) {
+      try { return await fetchNseHistoricalContractDelta(requestedDate, fetchImpl); }
+      catch (archiveError) {
+        const error = new Error('NSE Daily Reports metadata returned HTTP ' + metadataResponse.status + ', and the official historical archive could not verify ' + expectedName + '. ' +
+          (archiveError instanceof Error ? archiveError.message : String(archiveError)));
+        error.code = archiveError?.code || 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
+        error.details = Array.isArray(archiveError?.details) ? archiveError.details : [metadataUrl + ': HTTP ' + metadataResponse.status];
+        throw error;
+      }
+    }
     const error = new Error('NSE Daily Reports metadata returned HTTP ' + metadataResponse.status + '.');
     error.code = 'NSE_DELTA_METADATA_UNAVAILABLE';
     error.details = [metadataUrl + ': HTTP ' + metadataResponse.status];
@@ -199,7 +228,17 @@ export async function fetchNseContractDelta(date, fetchImpl = fetch, latestAvail
   let metadata;
   try {
     metadata = await metadataResponse.json();
-  } catch {
+  } catch (metadataError) {
+    if (!latestAvailable) {
+      try { return await fetchNseHistoricalContractDelta(requestedDate, fetchImpl); }
+      catch (archiveError) {
+        const error = new Error('NSE Daily Reports metadata was invalid, and the official historical archive could not verify ' + expectedName + '. ' +
+          (archiveError instanceof Error ? archiveError.message : String(archiveError)));
+        error.code = archiveError?.code || 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
+        error.details = Array.isArray(archiveError?.details) ? archiveError.details : [String(metadataError)];
+        throw error;
+      }
+    }
     const error = new Error('NSE Daily Reports metadata was not valid JSON.');
     error.code = 'NSE_DELTA_METADATA_INVALID';
     throw error;
@@ -588,7 +627,13 @@ export function createNseRelayServer(options = {}) {
           if (inFlight.get(date) === pending) inFlight.delete(date);
         }
       }
-      const filename = 'BhavCopy_NSE_FO_0_0_0_' + date.replaceAll('-', '') + '_F_0000.csv.zip';
+      const parsedDate = new Date(date + 'T00:00:00.000Z');
+      const dd = date.slice(8, 10);
+      const yyyy = date.slice(0, 4);
+      const month = parsedDate.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase();
+      const filename = date < '2024-07-08'
+        ? 'fo' + dd + month + yyyy + 'bhav.csv.zip'
+        : 'BhavCopy_NSE_FO_0_0_0_' + date.replaceAll('-', '') + '_F_0000.csv.zip';
       response.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Length': String(archive.bytes.byteLength),
