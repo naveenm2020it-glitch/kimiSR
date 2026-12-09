@@ -30,8 +30,18 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // never cache HTML navigations: always fetch fresh after a new deploy
-        navigateFallback: "index.html",
+        globIgnores: ['**/index.html'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'nse-app-shell-v2',
+              networkTimeoutSeconds: 5,
+              expiration: { maxEntries: 1, maxAgeSeconds: 7 * 24 * 60 * 60 },
+            },
+          },
+        ],
       },
     }),
   ],
