@@ -221,6 +221,7 @@ async function main() {
     { ...futRow, expiry: '2027-01-28', open: 40000, high: 40100, low: 39900, close: 40000, prevClose: 40000, volume: 999999999 },
   ];
   const expirySnap = buildSnapshot({ ...d2.day, contracts: [...d2.day.contracts, ...otherExpiry] }, d1.day, d3.day, 'NIFTY', null);
+  console.log('expiry debug:', { tradeDate: d2.day.tradeDate, options: [...new Set(d2.day.contracts.filter((c) => c.type === 'CE' || c.type === 'PE').map((c) => c.expiry))], futExpiries: [...new Set(d2.day.contracts.filter((c) => c.type === 'FUT').map((c) => c.expiry))], expirySnap: expirySnap && { expiry: expirySnap.expiry, available: expirySnap.availableExpiries, has28000: expirySnap.strikes.some((strike) => strike.strike === 28000) } });
   if (!expirySnap || expirySnap.strikes.some((s) => s.strike === 28000)) throw new Error('default snapshot mixed option expiries');
   if (Math.abs(expirySnap.close - snap.close) > 0.01) throw new Error('snapshot mixed futures expiries');
 
