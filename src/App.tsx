@@ -3,8 +3,10 @@ import { Toaster, toast } from 'sonner';
 import { Activity } from 'lucide-react';
 import { ControlsPanel } from '@/components/ControlsPanel';
 import { ResultsPanel } from '@/components/ResultsPanel';
+import { SellerFootprintPanel } from '@/components/SellerFootprintPanel';
 import { LibraryPanel } from '@/components/LibraryPanel';
 import type { AnalysisOutcome } from '@/lib/pipeline';
+import { buildSellerFootprintReport, type SellerFootprintReport } from '@/lib/sellerFootprint';
 import { analyze, fetchDay, importBhavcopyFile } from '@/lib/pipeline';
 import { allExpiries } from '@/lib/levels';
 import { loadStoredModel, runBacktest } from '@/lib/backtest';
@@ -13,7 +15,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate } from '@/lib/nse';
+import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentWeekdays } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -39,6 +41,10 @@ export default function App() {
   const [expiryTouched, setExpiryTouched] = useState(false);
   const [outcome, setOutcome] = useState<AnalysisOutcome | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [sellerReport, setSellerReport] = useState<SellerFootprintReport | null>(null);
+  const [sellerLoading, setSellerLoading] = useState(false);
+  const [sellerProgress, setSellerProgress] = useState('');
+  const [sellerError, setSellerError] = useState<string | null>(null);
 
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [reports, setReports] = useState<StoredReport[]>([]);
@@ -48,6 +54,7 @@ export default function App() {
   const loadRequestRef = useRef(0);
   const analysisRequestRef = useRef(0);
   const backtestRequestRef = useRef(0);
+  const sellerRequestRef = useRef(0);
   useEffect(() => { symbolRef.current = symbol; setModel(loadStoredModel(symbol, tradeDate)); }, [symbol, tradeDate]);
 
   const [windowDays, setWindowDays] = useState(60);
@@ -87,13 +94,12 @@ export default function App() {
     setStatusError(null);
     setOutcome(null);
     try {
-      const res = await fetchDay(requestedDate, true);
+      const res = await fetchDay(requestedDate);
       if (request !== loadRequestRef.current) return;
       setLoadedDay(res.day);
       setDataInfo(
         `NSE F&O bhavcopy loaded · ${res.day.contracts.length.toLocaleString('en-IN')} contracts · ` +
-        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`) + ` · ${res.day.ignoredNonDerivativeRows ?? 0} unrelated rows ignored` +
-        (res.deltaStatus ? ` · ${res.deltaStatus}` : ''),
+        (res.fromCache ? 'from your local storage' : `downloaded via ${res.proxy} and stored locally`) + ` · ${res.day.ignoredNonDerivativeRows ?? 0} unrelated rows ignored`,
       );
       setOutcome(null);
     } catch (e) {
@@ -148,6 +154,44 @@ export default function App() {
       toast.error('Analysis failed', { description: e instanceof Error ? e.message : String(e) });
     } finally {
       if (request === analysisRequestRef.current) setAnalyzing(false);
+      refreshLibrary();
+    }
+  };
+
+  const handleRunSellerFootprint = async () => {
+    const request = ++sellerRequestRef.current;
+    const runSymbol = symbol;
+    const dates = recentWeekdays(tradeDate, 10);
+    setSellerLoading(true);
+    setSellerError(null);
+    setSellerReport(null);
+    try {
+      const days: DayData[] = [];
+      for (let index = 0; index < dates.length; index++) {
+        if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
+        const date = dates[index];
+        setSellerProgress('Downloading official NSE UDiFF + Contract Delta for ' + date + ' (' + (index + 1) + '/10)');
+        const result = await fetchDay(date, index === 0);
+        if (index === 0 && !result.deltaAvailable) {
+          throw new Error('Latest NSE Contract Delta report is mandatory. ' + (result.deltaStatus || 'The official report was not available.'));
+        }
+        days.push(result.day);
+        setSellerProgress('Validated ' + date + ' · ' + result.day.contracts.length.toLocaleString('en-IN') + ' UDiFF contracts' +
+          (index === 0 ? ' · Contract Delta ' + (result.deltaAvailable ? 'loaded' : 'missing') : ''));
+      }
+      if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
+      const report = buildSellerFootprintReport(days, runSymbol);
+      setSellerReport(report);
+      setSellerProgress('Completed · ' + report.historySessions + ' same-expiry sessions checked');
+      toast.success('Seller footprint scan completed', { description: report.zones.length + ' evidence-qualified zones found.' });
+    } catch (e) {
+      if (request === sellerRequestRef.current) {
+        setSellerError(e instanceof Error ? e.message : String(e));
+        setSellerProgress('');
+        toast.error('Seller footprint scan failed', { description: e instanceof Error ? e.message : String(e) });
+      }
+    } finally {
+      if (request === sellerRequestRef.current) setSellerLoading(false);
       refreshLibrary();
     }
   };
@@ -221,7 +265,7 @@ export default function App() {
       <main className="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-[290px_minmax(0,1fr)_350px] gap-4 items-start">
         <ControlsPanel
           symbol={symbol}
-          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
+          setSymbol={(s) => { setSymbol(s); analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerReport(null); setSellerError(null); setSellerProgress(''); setOutcome(null); setExpiry(null); setExpiryTouched(false); setStatusError(null); setAnalyzing(false); setBtResult(null); setBtError(null); setBtRunning(false); }}
           tradeDate={tradeDate}
           setTradeDate={(d) => {
             if (!isNseFoCalendarCovered(d)) {
@@ -232,7 +276,7 @@ export default function App() {
               setStatusError(`${fmtDate(d)} is not a scheduled NSE F&O trading session. Saturday, Sunday and NSE F&O holidays cannot be downloaded.`);
               return;
             }
-            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
+            setTradeDate(d); loadRequestRef.current++; analysisRequestRef.current++; backtestRequestRef.current++; sellerRequestRef.current++; setSellerReport(null); setSellerError(null); setSellerProgress(''); setLoadingData(false); setImportingData(false); setAnalyzing(false); setBtRunning(false); setLoadedDay(null); setDataInfo(''); setStatusError(null); setOutcome(null); setExpiryTouched(false); setBtResult(null); setBtError(null);
           }}
           loadingData={loadingData}
           importingData={importingData}
@@ -248,7 +292,10 @@ export default function App() {
           onAnalyze={handleAnalyze}
           statusError={statusError}
         />
-        <ResultsPanel outcome={outcome} />
+        <div className="space-y-4">
+          <SellerFootprintPanel symbol={symbol} tradeDate={tradeDate} loading={sellerLoading} progress={sellerProgress} error={sellerError} report={sellerReport} onRun={handleRunSellerFootprint} />
+          <ResultsPanel outcome={outcome} />
+        </div>
         <LibraryPanel
           files={files}
           reports={reports}
@@ -283,7 +330,7 @@ export default function App() {
       </main>
 
       <footer className="max-w-[1600px] mx-auto px-4 pb-6 text-[10px] text-muted-foreground leading-relaxed">
-        Levels are statistical estimates derived from NSE bhavcopy data (option OI concentrations/additions,
+        Seller zones are statistical estimates derived from NSE UDiFF and Contract Delta reports (multi-session OI/premium patterns,
         separate CE/PE volume, max pain and basis-adjusted futures ranges) and are not investment advice. Data source:
         National Stock Exchange of India free archives. Selected trading date: {fmtDate(tradeDate)}.
       </footer>
