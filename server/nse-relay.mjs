@@ -166,8 +166,6 @@ export async function fetchNseHistoricalContractDelta(date, fetchImpl = fetch) {
 
   const hosts = ['nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'archives.nseindia.com'];
   const folders = ['content/nsccl/', 'content/fo/'];
-  const failures = [];
-  let notFound = 0;
   for (const folder of folders) {
     for (const hostname of hosts) {
       const url = 'https://' + hostname + '/' + folder + fileName;
