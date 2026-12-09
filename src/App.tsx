@@ -161,27 +161,44 @@ export default function App() {
   const handleRunSellerFootprint = async () => {
     const request = ++sellerRequestRef.current;
     const runSymbol = symbol;
+    const requestedDate = tradeDate;
+    const requestedExpiry = expiry;
+    const selectedDay = loadedDay?.tradeDate === requestedDate ? loadedDay : null;
     setSellerLoading(true);
     setSellerError(null);
     setSellerReport(null);
     try {
-      setSellerProgress('Checking NSE Daily Reports for the latest published Contract Delta…');
-      const delta = await fetchLatestSellerContractDelta(localDateISO(new Date()));
-      const dates = recentWeekdays(delta.tradeDate, 10);
+      if (!selectedDay) {
+        throw new Error('First download or import the NSE UDiFF report for the selected trading date in section 1. The expiry selector must be populated before running seller footprints.');
+      }
+      if (!expiry) {
+        throw new Error('Select an expiry in section 2 before running seller footprints.');
+      }
+      setSellerProgress('Checking the official NSE Contract Delta report for selected date ' + requestedDate + '…');
+      const delta = await fetchLatestSellerContractDelta(requestedDate);
+      if (delta.tradeDate !== requestedDate) {
+        throw new Error(
+          'No exact NSE Contract Delta report is available for your selected date ' + requestedDate +
+          '. The newest report available on or before that date is ' + delta.tradeDate +
+          '. Select that report date only when its UDiFF data is also the date you want to analyze. A later report will not be used.',
+        );
+      }
+      const dates = recentWeekdays(requestedDate, 10);
       const days: DayData[] = [];
       for (let index = 0; index < dates.length; index++) {
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
         const date = dates[index];
-        setSellerProgress('Downloading official NSE UDiFF for ' + date + ' (' + (index + 1) + '/10) · Contract Delta ' + delta.tradeDate);
-        const result = await fetchDay(date);
-        days.push(index === 0 ? { ...result.day, contractDeltas: delta.rows } : result.day);
-        setSellerProgress('Validated ' + date + ' · ' + result.day.contracts.length.toLocaleString('en-IN') + ' UDiFF contracts' +
-          (index === 0 ? ' · mandatory Contract Delta ' + delta.tradeDate + ' loaded' : ''));
+        const resultDay = index === 0 ? selectedDay : (await fetchDay(date)).day;
+        const day = index === 0 ? { ...resultDay, contractDeltas: delta.rows } : resultDay;
+        days.push(day);
+        setSellerProgress('Using selected date ' + requestedDate + ' · expiry ' + (requestedExpiry ?? expiry) +
+          ' · validated NSE UDiFF ' + date + ' (' + (index + 1) + '/10) · exact-date Contract Delta matched');
       }
       if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
-      const report = buildSellerFootprintReport(days, runSymbol);
+      const report = buildSellerFootprintReport(days, runSymbol, requestedExpiry);
       setSellerReport(report);
-      setSellerProgress('Completed · ' + report.historySessions + ' same-expiry sessions checked · latest Contract Delta ' + delta.tradeDate);
+      setSellerProgress('Completed · selected date ' + report.tradeDate + ' · selected expiry ' + report.expiry +
+        ' · ' + report.historySessions + ' same-expiry sessions checked · exact-date Contract Delta loaded');
       toast.success('Seller footprint scan completed', { description: report.zones.length + ' evidence-qualified zones found.' });
     } catch (e) {
       if (request === sellerRequestRef.current) {
@@ -283,7 +300,7 @@ export default function App() {
           dataInfo={dataInfo}
           expiries={expiries}
           expiry={expiry}
-          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; setAnalyzing(false); setOutcome(null); setStatusError(null); }}
+          setExpiry={(e) => { setExpiry(e); setExpiryTouched(true); analysisRequestRef.current++; sellerRequestRef.current++; setSellerLoading(false); setSellerReport(null); setSellerError(null); setSellerProgress(''); setAnalyzing(false); setOutcome(null); setStatusError(null); }}
           onLoadData={handleLoadData}
           onImportFile={handleImportFile}
           analyzing={analyzing}
@@ -292,7 +309,7 @@ export default function App() {
           statusError={statusError}
         />
         <div className="space-y-4">
-          <SellerFootprintPanel symbol={symbol} tradeDate={tradeDate} loading={sellerLoading} progress={sellerProgress} error={sellerError} report={sellerReport} onRun={handleRunSellerFootprint} />
+          <SellerFootprintPanel symbol={symbol} tradeDate={tradeDate} expiry={expiry} canRun={Boolean(loadedDay && loadedDay.tradeDate === tradeDate && expiry)} loading={sellerLoading} progress={sellerProgress} error={sellerError} report={sellerReport} onRun={handleRunSellerFootprint} />
           <ResultsPanel outcome={outcome} />
         </div>
         <LibraryPanel
