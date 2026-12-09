@@ -107,6 +107,11 @@ function reasonFor(cand: Candidate, score: number): string[] {
   if (cand.source.includes('OI addition')) reasons.push('Open interest increased; bhavcopy does not identify whether buyers or sellers initiated the positions');
   if (cand.source.includes('volume hotspot')) reasons.push('High traded option volume on this side occurred at this strike');
   if (cand.source.includes('underlying-equivalent')) reasons.push('Futures daily OHLC shifted into the underlying price scale using the session closing basis; this is an approximation, not official index OHLC');
+  if (cand.history) {
+    if (cand.history.optionSessions) reasons.push('10-session OI persistence: ' + Math.round(cand.history.oiPersistence * 100) + '%; normalized OI strength ' + Math.round(cand.history.averageOiStrength * 100) + '%.');
+    if (cand.history.premiumObservations) reasons.push('OI addition plus falling option premium with favorable underlying movement: ' + Math.round(cand.history.writerCompatibleRate * 100) + '% of ' + cand.history.premiumObservations + ' observations; this does not prove seller identity.');
+    if (cand.history.priceTouches) reasons.push('Historical daily-range interactions: ' + cand.history.priceTouches + ' touches, ' + cand.history.priceHoldSessions + ' close-side holds, ' + cand.history.priceBreakSessions + ' breaks and ' + cand.history.priceGapThrough + ' gap-throughs.');
+  }
   return reasons;
 }
 
@@ -125,16 +130,21 @@ export async function analyze(
   expiryOverride: string | null,
   isCurrent: () => boolean = () => true,
 ): Promise<AnalysisOutcome> {
-  const main = await fetchDay(tradeDateISO);
-  const prevDay = await fetchNearestTradingDay(tradeDateISO, -1);
+  const historyResults = await fetchRecentTradingDays(tradeDateISO, 10);
+  const historyDays = historyResults.map((result) => result.day);
+  const main = historyResults[historyResults.length - 1];
+  const prevDay = historyDays[historyDays.length - 2] ?? null;
   if (!prevDay) throw new Error('The previous trading session data could not be loaded. Analysis was stopped rather than using incomplete day-to-day features. Retry when NSE data access is available.');
   const mainCoverage = underlyingPriceCoverage(main.day, symbol);
   if (mainCoverage.total && mainCoverage.missing) {
     throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on ${tradeDateISO}: ${mainCoverage.valid} of ${mainCoverage.total} option rows are valid. The app will not calculate the spot reference from a partial chain.`);
   }
-  const previousCoverage = underlyingPriceCoverage(prevDay, symbol);
-  if (previousCoverage.total && previousCoverage.missing) {
-    throw new Error(`Incomplete UDiFF underlying close coverage for ${symbol} on the previous session ${prevDay.tradeDate}: ${previousCoverage.valid} of ${previousCoverage.total} option rows are valid. The app will not calculate day-to-day features from a partial chain.`);
+  for (const historyDay of historyDays) {
+    const coverage = underlyingPriceCoverage(historyDay, symbol);
+    if (coverage.total && coverage.missing) {
+      throw new Error('Incomplete UDiFF underlying close coverage for ' + symbol + ' on history session ' + historyDay.tradeDate +
+        ': ' + coverage.valid + ' of ' + coverage.total + ' option rows are valid. Persistent evidence will not use partial chains.');
+    }
   }
   const snap = buildSnapshot(main.day, prevDay, null, symbol, expiryOverride);
   if (!snap) {
@@ -145,11 +155,10 @@ export async function analyze(
   }
   if (snap.prevClose <= 0) throw new Error('The previous trading session has no valid UDiFF underlying close. Analysis was stopped rather than substituting zero for missing data.');
 
-  // keep candidates near the previous close (requirement), relax if needed
-  const cands = selectNearestCandidates(snap, generateCandidates(snap).filter(
-    (c) => Math.abs(c.level - snap.close) / snap.close < 0.02,
-  ));
-  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) throw new Error('Not enough distinct support and resistance candidates within 2% of the close for this expiry. Try a different expiry or trading date.');
+  const cands = buildPersistentCandidates(historyDays, snap);
+  if (cands.filter((c) => c.side === 'S').length < 2 || cands.filter((c) => c.side === 'R').length < 2) {
+    throw new Error('Not enough 10-session persistent OI / premium / price-confirmed levels on both sides. Weak levels are not fabricated.');
+  }
 
   const storedModel = loadStoredModel(symbol, tradeDateISO);
   // Candidate-level proxy-label accuracy does not validate the published S1/S2/R1/R2 ranks.
