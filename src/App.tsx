@@ -15,7 +15,7 @@ import {
   deleteDownloadedFile, deleteGeneratedReport, downloadBlob, downloadText, getFileBlob,
   listDownloadedFiles, listGeneratedReports, storageUsage,
 } from '@/lib/storage';
-import { fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentArchiveDates, NSE_UDIFF_START_DATE } from '@/lib/nse';
+import { fetchNseFoHolidayCalendar, fmtDate, isNseFoCalendarCovered, isNseFoTradingSessionDate, recentArchiveDates, NSE_UDIFF_START_DATE } from '@/lib/nse';
 
 function localDateISO(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -93,6 +93,13 @@ export default function App() {
     setStatusError(null);
     setOutcome(null);
     try {
+      const calendar = await fetchNseFoHolidayCalendar(Number(requestedDate.slice(0, 4)));
+      if (!isNseFoTradingSessionDate(requestedDate, calendar.holidays)) {
+        throw Object.assign(
+          new Error(requestedDate + ' is not an NSE F&O trading session according to the official holiday calendar. Choose an actual trading date.'),
+          { code: 'NSE_NON_TRADING_SESSION' },
+        );
+      }
       const res = await fetchDay(requestedDate);
       if (request !== loadRequestRef.current) return;
       setLoadedDay(res.day);
@@ -190,10 +197,10 @@ export default function App() {
       for (const date of candidateDates) {
         if (date >= requestedDate) continue;
         if (date < NSE_UDIFF_START_DATE) break;
-        // Use the versioned official F&O calendar where known (including special weekend sessions).
-        // This avoids misclassifying a Sunday archive 404 + alternate-host 403 as an upstream outage.
-        if (!isNseFoTradingSessionDate(date)) continue;
         if (selectedExpirySessions >= 10) break;
+        const calendar = await fetchNseFoHolidayCalendar(Number(date.slice(0, 4)));
+        // NSE's FO holiday-master includes ordinary holidays and special-session descriptions.
+        if (!isNseFoTradingSessionDate(date, calendar.holidays)) continue;
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
         try {
           const result = await fetchDay(date);
