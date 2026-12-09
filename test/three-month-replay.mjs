@@ -53,6 +53,13 @@ async function main() {
   });
   const ranks = result.rankStats;
   if (!ranks || ranks.length !== 4) throw new Error('Backtest did not return independent S1/S2/R1/R2 statistics.');
+  const exclusionCounts = new Map();
+  for (const item of result.excludedSessions) {
+    const reason = item.reason.split(':')[0].trim();
+    exclusionCounts.set(reason, (exclusionCounts.get(reason) || 0) + 1);
+  }
+  const excludedSummary = [...exclusionCounts.entries()].sort((a, b) => b[1] - a[1])
+    .map(([reason, count]) => ({ reason, count }));
   const sum = (key) => ranks.reduce((total, rank) => total + (rank[key] || 0), 0);
   const pairedSessions = sum('pairedMainTouched');
   const pairedNewHolds = sum('pairedSelectedHoldProxyMain');
@@ -94,6 +101,7 @@ async function main() {
     downloadedSessions: cache.size,
     eligibleSessions: result.eligibleSessions,
     excludedSessions: result.excludedSessions,
+    excludedReasonCounts: excludedSummary,
     newTouchRate,
     oldMainTouchRate: mainTouchRate,
     pairedTouchedRankObservations: pairedSessions,
@@ -109,6 +117,8 @@ async function main() {
     '',
     '- Window: ' + report.firstSession + ' to ' + END_DATE + ' (' + cache.size + '/' + SESSION_WINDOW + ' sessions downloaded)',
     '- Eligible sessions: ' + result.eligibleSessions,
+    '- Excluded sessions: ' + result.excludedSessions.length,
+    '- Exclusion reasons: ' + excludedSummary.map((x) => x.reason + ' (' + x.count + ')').join('; '),
     '- New touch rate: ' + (newTouchRate === null ? 'n/a' : (newTouchRate * 100).toFixed(1) + '%'),
     '- Frozen Main touch rate: ' + (mainTouchRate === null ? 'n/a' : (mainTouchRate * 100).toFixed(1) + '%'),
     '- Paired hold proxy: new ' + (pairedNewRate === null ? 'n/a' : (pairedNewRate * 100).toFixed(1) + '%') + ' vs Main ' + (pairedMainRate === null ? 'n/a' : (pairedMainRate * 100).toFixed(1) + '%'),
@@ -122,6 +132,7 @@ async function main() {
   ].join('\n') + '\n';
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
   process.stdout.write(summary);
+  process.stdout.write('Exclusion detail: ' + JSON.stringify(excludedSummary) + '\\n');
   if (cache.size !== SESSION_WINDOW) throw new Error('Three-month replay did not download every required official session.');
   if (pairedSessions < 20) process.stdout.write('WARNING: fewer than 20 paired touch observations; predictive comparison is underpowered.\n');
   if (pairedDelta !== null && pairedDelta <= 0) process.stdout.write('ACCURACY GATE: not improved over frozen Main on paired hold proxy. Do not promote this algorithm.\n');
