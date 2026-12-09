@@ -190,6 +190,9 @@ export default function App() {
       for (const date of candidateDates) {
         if (date >= requestedDate) continue;
         if (date < NSE_UDIFF_START_DATE) break;
+        // Use the versioned official F&O calendar where known (including special weekend sessions).
+        // This avoids misclassifying a Sunday archive 404 + alternate-host 403 as an upstream outage.
+        if (!isNseFoTradingSessionDate(date)) continue;
         if (selectedExpirySessions >= 10) break;
         if (request !== sellerRequestRef.current || symbolRef.current !== runSymbol) return;
         try {
