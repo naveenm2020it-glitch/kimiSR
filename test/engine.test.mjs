@@ -361,8 +361,8 @@ async function main() {
   if (!replaySnap) throw new Error('ten-session replay snapshot was not created');
   const persistent = buildPersistentCandidates(replayDays.slice(0, 10), replaySnap);
   if (persistent.length < 4 || !persistent.some((c) => c.side === 'S') || !persistent.some((c) => c.side === 'R')) throw new Error('persistent candidate engine did not discover both sides');
-  const historicalSupport = persistent.find((c) => c.side === 'S' && c.history?.optionSessions === 10);
-  if (!historicalSupport || historicalSupport.history.oiPersistence < 0.30) throw new Error('same-expiry put OI persistence was not measured across all ten sessions');
+  const historicalSupport = persistent.find((c) => c.side === 'S' && c.history?.optionSessions === 5);
+  if (!historicalSupport || historicalSupport.history.oiPersistence < 0.50) throw new Error('same-expiry put OI persistence was not measured across the latest five sessions');
   const mutatedHistory = replayDays.slice(0, 10).map((day) => ({ ...day, contracts: day.contracts.map((c) => c.type === 'CE' ? { ...c, oi: c.oi * 5, oiChg: c.oiChg + 90000, volume: c.volume * 4 } : c) }));
   const mutatedSnap = { ...replaySnap, strikes: replaySnap.strikes.map((s) => ({ ...s, ceOi: s.ceOi * 5, ceOiChg: s.ceOiChg + 90000, ceVol: s.ceVol * 4 })) };
   const mutatedPersistent = buildPersistentCandidates(mutatedHistory, mutatedSnap);
@@ -389,13 +389,13 @@ async function main() {
   if (!crossingSnap) throw new Error('crossing-price history snapshot could not be created');
   const crossingCandidate = buildPersistentCandidates(crossingDays.slice(0, 10), crossingSnap)
     .find((c) => c.side === 'S' && c.level === 25600);
-  if (!crossingCandidate || !crossingCandidate.history || crossingCandidate.history.optionSessions < 8) {
+  if (!crossingCandidate || !crossingCandidate.history || crossingCandidate.history.optionSessions < 3) {
     throw new Error('historical PE evidence was lost when the same strike sat above the previous underlying close');
   }
-  if (crossingCandidate.history.oiPersistence < 0.30) throw new Error('historical PE OI persistence did not survive the underlying crossing');
+  if (crossingCandidate.history.oiPersistence < 0.50) throw new Error('historical PE OI persistence did not survive the underlying crossing');
   const selectedPersistent = selectPublishedLevels(replaySnap, persistent);
   if (selectedPersistent.selected.length !== 4) throw new Error('quality gate did not publish four sufficiently supported S/R levels on the synthetic persistent-history fixture');
-  if (selectedPersistent.selected.some((c) => !c.history || (c.history.optionSessions < 8 && !(c.history.priceTouches >= 3 && c.history.priceHoldSessions + c.history.priceBreakSessions >= 3 && c.history.priceHoldRate >= 0.55)))) throw new Error('published candidate did not carry sufficient same-expiry OI or repeated price-structure confirmation');
+  if (selectedPersistent.selected.some((c) => !c.history || (c.history.optionSessions < 3 && !(c.history.priceTouches >= 3 && c.history.priceHoldSessions + c.history.priceBreakSessions >= 3 && c.history.priceHoldRate >= 0.55)))) throw new Error('published candidate did not carry sufficient five-session same-expiry OI or repeated ten-session price-structure confirmation');
 
   const ds = buildDataset(replayDays, 'NIFTY');
   if (ds.X.length === 0) throw new Error('ten-session dataset builder returned no touched candidates');
