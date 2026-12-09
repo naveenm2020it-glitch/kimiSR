@@ -22,6 +22,13 @@ function makeDay(date, index, premiumFalls = true) {
       turnover: 1, underlying: close,
     });
   }
+  if (index === 4) {
+    for (const type of ['CE', 'PE']) contracts.push({
+      symbol: 'NIFTY', type, expiry: date, strike: type === 'CE' ? 26100 : 25900,
+      open: 2, high: 3, low: 1, close: 1.5, prevClose: 2,
+      oi: 999999, oiChg: 90000, volume: 900000, turnover: 1, underlying: close,
+    });
+  }
   const contractDeltas = index === 4
     ? [25900, 25800, 26100, 26200].flatMap((strike) => ['CE', 'PE'].map((optionType) => ({
       date, symbol: 'NIFTY', expiry, strike, optionType, deltaFactor: optionType === 'CE' ? 0.45 : -0.42,
@@ -34,6 +41,7 @@ const dates = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-
 const days = dates.map((date, index) => makeDay(date, index));
 const report = buildSellerFootprintReport(days, 'NIFTY');
 assert.equal(report.historySessions, 5);
+assert.equal(report.expiry, '2026-12-31', 'expiry-day contracts must be excluded from next-session analysis');
 assert.equal(report.deltaCoverage.CE, 1);
 assert.equal(report.deltaCoverage.PE, 1);
 assert.ok(report.zones.some((zone) => zone.side === 'S'));
