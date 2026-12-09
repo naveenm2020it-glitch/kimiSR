@@ -100,8 +100,9 @@ def main():
             def handle_route(route):
                 url = route.request.url
                 if "/api/nse/contract-delta" in url:
-                    print("Contract Delta is intentionally unavailable in the legacy S/R browser fixture")
-                    return route.fulfill(status=502, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body='{"error":"fixture: Contract Delta unavailable","code":"NSE_DELTA_UNAVAILABLE"}')
+                    print("stubbed valid Contract Delta fixture for legacy S/R browser test")
+                    csv = "date,symbol,expiry,strike,optionType,deltaFactor\n2026-12-08,NIFTY,2026-12-08,26000,CE,0.50\n2026-12-08,NIFTY,2026-12-08,26000,PE,-0.50\n"
+                    return route.fulfill(status=200, content_type="text/csv", headers={"Access-Control-Allow-Origin": "*"}, body=csv)
                 if "kimi-sr-nse-relay.onrender.com/api/nse/bhavcopy" in url:
                     relay_requests.append(url)
                     m = re.search(r"[?&]date=(\d{4}-\d{2}-\d{2})", url)
