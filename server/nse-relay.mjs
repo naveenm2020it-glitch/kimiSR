@@ -46,6 +46,64 @@ export function nseDailyReportsUrl(segment = 'FO') {
   return 'https://www.nseindia.com/api/daily-reports?key=' + segment;
 }
 
+export function nseHolidayMasterUrl(year) {
+  const numericYear = Number(year);
+  if (!Number.isInteger(numericYear) || numericYear < 2013 || numericYear > 2099) {
+    throw new RangeError('NSE holiday-master year must be between 2013 and 2099.');
+  }
+  return 'https://www.nseindia.com/api/holiday-master?type=trading&year=' + numericYear;
+}
+
+/** Read the official F&O segment holiday calendar; keep special-session descriptions intact. */
+export async function fetchNseFoHolidayMaster(year, fetchImpl = fetch) {
+  const url = nseHolidayMasterUrl(year);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer': 'https://www.nseindia.com/resources/exchange-communication-holidays',
+        'Origin': 'https://www.nseindia.com',
+      },
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    const error = new Error('NSE F&O holiday-master returned HTTP ' + response.status + ' for ' + year + '.');
+    error.code = 'NSE_HOLIDAY_CALENDAR_UNAVAILABLE';
+    error.details = [url + ': HTTP ' + response.status];
+    throw error;
+  }
+  let payload;
+  try { payload = await response.json(); }
+  catch {
+    const error = new Error('NSE F&O holiday-master response was not valid JSON for ' + year + '.');
+    error.code = 'NSE_HOLIDAY_CALENDAR_INVALID';
+    throw error;
+  }
+  if (!Array.isArray(payload?.FO)) {
+    const error = new Error('NSE holiday-master response did not contain an FO segment array for ' + year + '.');
+    error.code = 'NSE_HOLIDAY_CALENDAR_INVALID';
+    error.details = Object.keys(payload || {});
+    throw error;
+  }
+  const holidays = payload.FO.map((item) => ({
+    date: reportDateToISO(item?.tradingDate),
+    description: String(item?.description || ''),
+    weekDay: String(item?.weekDay || ''),
+  })).filter((item) => item.date);
+  return { year: Number(year), segment: 'FO', holidays, source: url, fetchedAt: Date.now() };
+}
+
 export function contractDeltaFileName(date) {
   const iso = parseDate(date);
   return 'Contract_Delta_' + iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(0, 4) + '.csv';
@@ -542,6 +600,7 @@ export function createNseRelayServer(options = {}) {
   const staticRoot = options.staticRoot ? resolve(options.staticRoot) : null;
   const cache = new Map();
   const inFlight = new Map();
+  const holidayCalendarCache = new Map();
   let cacheBytes = 0;
 
   const server = createServer(async (request, response) => {
@@ -568,6 +627,36 @@ export function createNseRelayServer(options = {}) {
     if (request.method === 'GET' && pathname === '/healthz') {
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify({ status: 'ok', service: 'nse-archive-relay' }));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/nse/holiday-master') {
+      const yearValue = new URL(request.url || '/', 'http://localhost').searchParams.get('year');
+      const year = Number(yearValue);
+      if (!/^\\d{4}$/.test(yearValue || '') || !Number.isInteger(year) || year < 2013 || year > 2099) {
+        response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        response.end(JSON.stringify({ error: 'A valid NSE holiday-master year (2013–2099) is required.', code: 'INVALID_YEAR' }));
+        return;
+      }
+      try {
+        const cached = holidayCalendarCache.get(year);
+        const calendar = cached && Date.now() - cached.fetchedAt < 6 * 60 * 60 * 1000
+          ? cached
+          : await fetchNseFoHolidayMaster(year, fetchImpl);
+        holidayCalendarCache.set(year, calendar);
+        response.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'private, max-age=21600',
+        });
+        response.end(JSON.stringify(calendar));
+      } catch (error) {
+        const status = error?.code === 'NSE_HOLIDAY_CALENDAR_UNAVAILABLE' ? 502 : 502;
+        response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        response.end(JSON.stringify({
+          error: error instanceof Error ? error.message : String(error),
+          code: error?.code || 'NSE_HOLIDAY_CALENDAR_UNAVAILABLE',
+          details: Array.isArray(error?.details) ? error.details : [],
+        }));
+      }
       return;
     }
     if (request.method === 'GET' && (pathname === '/api/nse/contract-delta' || pathname === '/api/nse/contract-delta/latest')) {
