@@ -94,10 +94,75 @@ function contractDeltaCsvMatchesTradeDate(bytes, requestedDate) {
   return isoDate === requestedDate;
 }
 
-/** Direct official archive fallback for historical Contract Delta files. */
+/** Official NSE Historical Reports API request for one exact Contract Delta date. */
+export function nseHistoricalContractDeltaUrl(date) {
+  const iso = parseDate(date);
+  const parsed = new Date(iso + 'T00:00:00.000Z');
+  const dateLabel = iso.slice(8, 10) + '-' +
+    parsed.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }) + '-' + iso.slice(0, 4);
+  const archives = [{
+    name: 'F&O-NCL Contract Delta (csv)',
+    type: 'archives',
+    category: 'derivatives',
+    section: 'equity',
+  }];
+  const url = new URL('https://www.nseindia.com/api/reports');
+  url.searchParams.set('archives', JSON.stringify(archives));
+  url.searchParams.set('date', dateLabel);
+  url.searchParams.set('type', 'equity');
+  url.searchParams.set('mode', 'single');
+  return url.href;
+}
+
+/** Historical Reports API first; exact-date archive URL checks are secondary. */
 export async function fetchNseHistoricalContractDelta(date, fetchImpl = fetch) {
   const requestedDate = parseDate(date);
   const fileName = contractDeltaFileName(requestedDate);
+  const historicalUrl = nseHistoricalContractDeltaUrl(requestedDate);
+  const failures = [];
+  let notFound = 0;
+  const requestHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+    'Accept': 'text/csv, application/octet-stream, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Referer': 'https://www.nseindia.com/all-reports-derivatives',
+    'Origin': 'https://www.nseindia.com',
+  };
+  const historicalController = new AbortController();
+  const historicalTimeout = setTimeout(() => historicalController.abort(), 18000);
+  try {
+    const response = await fetchImpl(historicalUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: historicalController.signal,
+      headers: requestHeaders,
+    });
+    if (response.url) {
+      const finalUrl = new URL(response.url);
+      if (finalUrl.protocol !== 'https:' || !isOfficialNseHost(finalUrl.hostname)) {
+        failures.push('NSE Historical Reports API redirected outside the official NSE domain');
+      } else if (response.ok) {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (contractDeltaCsvIsValid(bytes) && contractDeltaCsvMatchesTradeDate(bytes, requestedDate)) {
+          relayLog('nse_delta_historical_api_success', {
+            date: requestedDate, fileName, url: response.url, bytes: bytes.byteLength,
+          });
+          return { bytes, source: 'www.nseindia.com/api/reports', url: response.url, fetchedAt: Date.now(), tradeDate: requestedDate };
+        }
+        failures.push('NSE Historical Reports API returned a non-CSV response or a CSV not dated ' + requestedDate);
+      }
+    }
+    if (!response.ok) {
+      if (response.status === 404 || response.status === 410) notFound++;
+      else failures.push('NSE Historical Reports API returned HTTP ' + response.status);
+    }
+  } catch (error) {
+    failures.push('NSE Historical Reports API ' + (error instanceof Error ? error.message : String(error)));
+  } finally {
+    clearTimeout(historicalTimeout);
+  }
+
   const hosts = ['nsearchives.nseindia.com', 'nsearchives.nseindia.in', 'archives.nseindia.com'];
   const folders = ['content/nsccl/', 'content/fo/'];
   const failures = [];
@@ -158,10 +223,10 @@ export async function fetchNseHistoricalContractDelta(date, fetchImpl = fetch) {
   const error = new Error(failures.length
     ? 'Official historical Contract Delta archive could not be verified: ' + failures.join('; ')
     : fileName + ' was not found in the official NSE historical archive locations.');
-  error.code = notFound === hosts.length * folders.length && failures.length === 0
+  error.code = notFound === hosts.length * folders.length + 1 && failures.length === 0
     ? 'NSE_DELTA_NOT_LISTED'
     : 'NSE_DELTA_ARCHIVE_UNAVAILABLE';
-  error.details = failures.length ? failures : [fileName + ' not found in NSE archive locations'];
+  error.details = failures.length ? failures : [fileName + ' not found in NSE Historical Reports API or official archive locations'];
   throw error;
 }
 
