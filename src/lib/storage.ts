@@ -76,9 +76,9 @@ export async function deleteDownloadedFile(id: string): Promise<void> {
   await writeDownloadedFile(null, id, null);
 }
 
-export async function findFileByDate(dateISO: string): Promise<StoredFile | null> {
+export async function findFileByDate(dateISO: string, kind: StoredFile['kind'] = 'bhavcopy'): Promise<StoredFile | null> {
   const all = (await tx('files', 'readonly', (s) => s.getAll())) as StoredFile[];
-  return all.find((f) => f.dateISO === dateISO) ?? null;
+  return all.find((f) => f.dateISO === dateISO && f.kind === kind) ?? null;
 }
 
 export async function saveGeneratedReport(report: StoredReport): Promise<void> {
