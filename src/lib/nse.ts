@@ -2,6 +2,8 @@
 // The primary source is the allow-listed Render relay; short, concurrent public-proxy fallbacks are secondary.
 
 export const NSE_BASE = 'https://archives.nseindia.com';
+export const NSE_UDIFF_START_DATE = '2024-07-08';
+export const MIN_SELLER_FOOTPRINT_DATE = '2024-07-15';
 const NSE_ARCHIVE_MIRROR = 'https://nsearchives.nseindia.com';
 const NSE_RELAY_BASE = ((import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_NSE_RELAY_URL || 'https://kimi-sr-nse-relay.onrender.com').replace(/\/+$/, '');
 
@@ -22,12 +24,12 @@ function parseISODate(dateISO: string): Date {
   return date;
 }
 
-/** Date picker supports the full NSE F&O archive range; archive availability is verified by NSE itself. */
+/** Seller footprints require the UDiFF era plus at least five preceding UDiFF sessions. */
 export function isNseFoCalendarCovered(dateISO: string): boolean {
   const date = parseISODate(dateISO);
   const today = new Date();
   const todayISO = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
-  return dateISO >= '2000-01-01' && dateISO <= todayISO;
+  return dateISO >= MIN_SELLER_FOOTPRINT_DATE && dateISO <= todayISO;
 }
 
 /** Known 2026 holidays are excluded locally; historical unknown holidays are checked against NSE archives. */
@@ -51,7 +53,7 @@ export function isNseFoSpecialSession(dateISO: string): boolean {
 /** Official F&O bhavcopy archive routes before and after NSE's UDiFF migration. */
 export function foBhavcopyUrls(dateISO: string): string[] {
   const ymd = dateISO.replaceAll('-', '');
-  if (dateISO >= '2024-07-08') {
+  if (dateISO >= NSE_UDIFF_START_DATE) {
     const path = `/content/fo/BhavCopy_NSE_FO_0_0_0_${ymd}_F_0000.csv.zip`;
     return [`${NSE_BASE}${path}`, `${NSE_ARCHIVE_MIRROR}${path}`];
   }
@@ -297,6 +299,20 @@ export async function fetchOfficialLatestContractDelta(
   } catch (error) {
     return { ok: false, text: null, usedProxy: '-', error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Calendar-date candidates; NSE archives confirm which dates were trading sessions.
+ * This includes special weekend sessions and skips holidays only after an official 404.
+ */
+export function recentArchiveDates(fromISO: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 0) throw new RangeError('Archive-date count must be a non-negative integer.');
+  const d = parseISODate(fromISO);
+  const out: string[] = [];
+  while (out.length < count) {
+    out.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  return out;
 }
 
 /** Weekday candidates inclusive of the signal date; NSE archive requests filter historical holidays. */
