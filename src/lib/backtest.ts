@@ -284,7 +284,7 @@ export async function runBacktest(
 ): Promise<BacktestResult> {
   const ensureCurrent = () => { if (!isCurrent()) throw new Error('Backtest cancelled because its selected index or settings changed.'); };
   ensureCurrent();
-  if (![30, 60, 90].includes(windowDays)) throw new RangeError('Backtest history window must be 30, 60 or 90 trading sessions.');
+  if (![30, 60, 65, 90].includes(windowDays)) throw new RangeError('Backtest history window must be 30, 60, 65 or 90 trading sessions.');
   if (!isNseFoTradingSessionDate(endDateISO)) throw new Error(`Backtest end date ${endDateISO} is not a verified NSE F&O trading session. Select an actual trading date; the app will not silently move the window backwards.`);
   const dates = recentWeekdays(endDateISO, windowDays);
   const days: DayData[] = [];

@@ -258,7 +258,7 @@ export function buildReportText(report: LevelReport, all: ScoredLevel[]): { text
     bar,
     '  Method: 10-session same-expiry OI persistence, OI/premium patterns,',
     '  side-specific volume, historical price interaction and basis-adjusted futures OHLC.',
-    '  OI and premium data do not identify the initiating seller or buyer.'
+    '  OI and premium data do not identify the initiating seller or buyer.',
     '  Max pain is a neutral reference only, not directional S/R evidence. Basis-adjusted',
     '  futures OHLC is not official index OHLC. Daily proxy labels',
     '  cannot prove intraday rejection. Model scores',
