@@ -39,7 +39,9 @@ function makeDay(date, index, premiumFalls = true) {
 
 const dates = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'];
 const days = dates.map((date, index) => makeDay(date, index));
-const report = buildSellerFootprintReport(days, 'NIFTY');
+const report = buildSellerFootprintReport(days, 'NIFTY', '2026-12-31');
+assert.equal(report.tradeDate, '2026-12-08', 'the selected signal date must be used');
+assert.throws(() => buildSellerFootprintReport(days, 'NIFTY', '2027-01-28'), /Selected expiry .* is not available/);
 assert.equal(report.historySessions, 5);
 assert.equal(report.expiry, '2026-12-31', 'expiry-day contracts must be excluded from next-session analysis');
 assert.equal(report.deltaCoverage.CE, 1);
@@ -55,7 +57,7 @@ const persistentCe = dates.map((date, index) => makeDay(date, index));
 for (const row of persistentCe[4].contracts) {
   if (row.type === 'CE') row.close = row.prevClose * 1.02;
 }
-const persistentReport = buildSellerFootprintReport(persistentCe, 'NIFTY');
+const persistentReport = buildSellerFootprintReport(persistentCe, 'NIFTY', '2026-12-31');
 assert.ok(persistentReport.zones.some((zone) => zone.side === 'R'), 'persistent CE seller footprint should produce resistance even without a fresh final-day premium decline');
 
 // Rising option premiums are not classified as seller-compatible, even with positive OI change.
