@@ -74,6 +74,8 @@ def synth_csv(ymd: str) -> str:
     # Add a second listed expiry to prove Seller Footprint honours the
     # expiry chosen by the user instead of independently choosing the nearest.
     selected_expiry = "2026-12-15"
+    if option_expiry == selected_expiry:
+        selected_expiry = "2026-12-22"
     trend_index = (trade_day - date(2026, 11, 20)).days
     premium = max(12, 82 - trend_index * 1.1)
     for strike in range(base - 500, base + 501, 50):
