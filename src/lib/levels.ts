@@ -285,10 +285,14 @@ export function selectPublishedLevels(snap: MarketSnapshot, candidates: Candidat
     const features = extractFeatures(candidate, snap, candidates);
     if (features.some((value) => !Number.isFinite(value))) throw new Error(`Candidate feature data is non-computable for ${candidate.side} at ${candidate.level}.`);
     const proximity = Math.max(0, 1 - Math.abs(features[0]) / 1.5);
-    const baseScore = 0.45 * features[3] + 0.35 * features[1] + 0.20 * proximity;
+    // Avoid letting two strongly correlated OI-size measures dominate the rank.
+    // Use positive OI build-up and same-side traded participation as separate evidence.
+    // Negative OI change is not treated as seller accumulation.
+    const positiveOiBuild = Math.max(0, features[2]);
+    const baseScore = 0.25 * features[3] + 0.10 * features[1] +
+      0.20 * positiveOiBuild + 0.15 * features[4] + 0.30 * proximity;
     const deltaShare = contractDeltaOiShare(candidate, snap);
     // A modest 15% secondary blend is used only for call-side resistance ranking.
-    // S1/S2 scores remain byte-for-byte on the existing PE-side heuristic.
     const score = candidate.side === 'R' && deltaShare !== null
       ? 0.85 * baseScore + 0.15 * deltaShare
       : baseScore;
