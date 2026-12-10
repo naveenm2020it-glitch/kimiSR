@@ -2,6 +2,15 @@ import type { ContractRow, DayData, MarketSnapshot, Side } from '@/types';
 import { buildSnapshot } from './levels';
 import { nextWeekday } from './nse';
 
+export interface SellerFootprintObservation {
+  date: string;
+  openInterest: number;
+  oiChange: number;
+  premiumChangePct: number;
+  volume: number;
+  sellerCompatible: boolean;
+}
+
 export interface SellerFootprintZone {
   side: Side;
   rank: number;
@@ -12,6 +21,8 @@ export interface SellerFootprintZone {
   confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   persistence: number;
   observedSessions: number;
+  netOiChange: number;
+  observations: SellerFootprintObservation[];
   oiChange: number;
   premiumChangePct: number;
   volume: number;
@@ -49,6 +60,9 @@ type SideEvidence = {
   reaction: boolean;
   score: number;
   activeToday: boolean;
+  firstObservedOi: number;
+  netOiChange: number;
+  observations: SellerFootprintObservation[];
 };
 
 function nearestExpiry(day: DayData, symbol: string): string | null {
@@ -144,13 +158,17 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
     );
   }
 
-  const usedDays = days.filter((day) => day.contracts.some((row) =>
-    row.symbol === symbol && row.expiry === expiry && (row.type === 'CE' || row.type === 'PE'),
-  ));
+  const hasBothOptionSides = (day: DayData) => {
+    const rows = day.contracts.filter((row) =>
+      row.symbol === symbol && row.expiry === expiry && (row.type === 'CE' || row.type === 'PE'),
+    );
+    return rows.some((row) => row.type === 'CE') && rows.some((row) => row.type === 'PE');
+  };
+  const usedDays = days.filter(hasBothOptionSides);
   const excludedSessions = days
     .filter((day) => !usedDays.includes(day))
-    .map((day) => ({ date: day.tradeDate, reason: 'Selected expiry was not listed; excluded to avoid mixing expiries.' }));
-  if (usedDays.length < 5) throw new Error('Fewer than five sessions contain the same selected expiry. No expiry-mixed footprint will be calculated.');
+    .map((day) => ({ date: day.tradeDate, reason: 'Selected expiry did not contain both CE and PE contracts; excluded to preserve side-complete history.' }));
+  if (usedDays.length < 5) throw new Error('Fewer than five sessions contain both CE and PE contracts for the same selected expiry. No incomplete or expiry-mixed footprint will be calculated.');
 
   const step = strikeStep(snapshot);
   const allEvidence: SideEvidence[] = [];
@@ -183,15 +201,22 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
       let events = 0;
       let observed = 0;
       let firstObservedOi = 0;
+      const observations: SellerFootprintObservation[] = [];
       for (const day of usedDays) {
         const row = optionRow(day, symbol, expiry, current.strike, type);
         if (!row || row.prevClose <= 0 || row.oi <= 0) continue;
         observed++;
         if (firstObservedOi === 0) firstObservedOi = row.oi;
         const changePct = (row.close - row.prevClose) / row.prevClose * 100;
-        if (row.oiChg > 0 && changePct <= -0.25) events++;
+        const sellerCompatible = row.oiChg > 0 && changePct <= -0.25;
+        if (sellerCompatible) events++;
+        observations.push({
+          date: day.tradeDate, openInterest: row.oi, oiChange: row.oiChg,
+          premiumChangePct: changePct, volume: row.volume, sellerCompatible,
+        });
       }
       if (observed < 5 || events < 2 || firstObservedOi <= 0 || current.oi <= firstObservedOi) continue;
+      const netOiChange = current.oi - firstObservedOi;
 
       const deltaFactor = delta.get(current.strike) ?? 0;
       const deltaEquivalentOi = current.oi * deltaFactor;
@@ -210,6 +235,7 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
       allEvidence.push({
         strike: current.strike, side, current, events, observed, deltaFactor,
         deltaEquivalentOi, volumeShare, premiumChangePct, reaction, score, activeToday,
+        firstObservedOi, netOiChange, observations,
       });
     }
   }
@@ -234,13 +260,14 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
         low: Math.round((row.strike - step * 0.5) * 100) / 100,
         high: Math.round((row.strike + step * 0.5) * 100) / 100,
         score: row.score, confidence, persistence: row.events / row.observed,
-        observedSessions: row.observed, oiChange: row.current.oiChg,
+        observedSessions: row.observed, netOiChange: row.netOiChange,
+        observations: row.observations, oiChange: row.current.oiChg,
         premiumChangePct: row.premiumChangePct, volume: row.current.volume,
         deltaFactor: row.deltaFactor, deltaEquivalentOi: row.deltaEquivalentOi,
         dailyReaction: row.reaction ? 'REJECTION_PROXY' : 'NOT_CONFIRMED',
         evidence: [
           row.activeToday ? 'OI increased while option premium fell on the signal session.' : 'Current session did not add a fresh OI-up/premium-down signal; the zone qualifies from persistent multi-session evidence and net OI growth.',
-          row.events + ' seller-compatible sessions out of ' + row.observed + ' observed sessions in the same expiry, with net OI growth across the observed window.',
+          row.events + ' seller-compatible sessions out of ' + row.observed + ' observed sessions in the same expiry; net OI grew by ' + Math.round(row.netOiChange).toLocaleString('en-IN') + ' from the first to the signal session.',
           'NSE delta-equivalent OI: ' + Math.round(row.deltaEquivalentOi).toLocaleString('en-IN') + '.',
           row.reaction ? 'Underlying daily range/close is consistent with a rejection proxy.' : 'No daily rejection proxy at this zone on the signal session.',
           'This is seller-compatible positioning, not proof of seller identity or aggressor side.',
