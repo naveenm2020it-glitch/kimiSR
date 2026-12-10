@@ -49,7 +49,19 @@ assert.ok(report.zones.some((zone) => zone.side === 'S'));
 assert.ok(report.zones.some((zone) => zone.side === 'R'));
 assert.ok(report.zones.every((zone) => zone.low < zone.strike && zone.high > zone.strike));
 assert.ok(report.zones.every((zone) => zone.persistence === 1));
+assert.ok(report.zones.every((zone) => zone.netOiChange > 0));
+assert.ok(report.zones.every((zone) => zone.observations.length === zone.observedSessions));
+assert.ok(report.zones.every((zone) => zone.observations.at(-1).date === report.tradeDate));
 assert.equal(report.forDate, '2026-12-09');
+
+// A date with only one option side must not inflate the same-expiry history window.
+const sixDays = [...dates.map((date, index) => makeDay(date, index)), makeDay('2026-12-09', 5)];
+sixDays[2].contracts = sixDays[2].contracts.filter((row) => row.type !== 'PE');
+sixDays[5].contractDeltas = days[4].contractDeltas.map((row) => ({ ...row, date: '2026-12-09' }));
+const sideCompleteReport = buildSellerFootprintReport(sixDays, 'NIFTY', '2026-12-31');
+assert.equal(sideCompleteReport.historySessions, 5, 'incomplete CE/PE session must be excluded');
+assert.ok(sideCompleteReport.excludedSessions.some((session) => session.date === dates[2]));
+assert.ok(sideCompleteReport.zones.every((zone) => zone.observations.length === 5));
 
 // Persistent CE seller evidence remains eligible when the latest session has no fresh premium decline.
 const persistentCe = dates.map((date, index) => makeDay(date, index));

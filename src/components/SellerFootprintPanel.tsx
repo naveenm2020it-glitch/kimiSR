@@ -38,6 +38,30 @@ function ZoneCard({ zone }: { zone: SellerFootprintZone }) {
         <div>Premium change <span className="tnum text-foreground">{zone.premiumChangePct.toFixed(2)}%</span></div>
         <div>Delta factor <span className="tnum text-foreground">{zone.deltaFactor.toFixed(4)}</span></div>
         <div>Delta-equivalent OI <span className="tnum text-foreground">{Math.round(zone.deltaEquivalentOi).toLocaleString('en-IN')}</span></div>
+        <div>Net OI growth <span className="tnum text-foreground">{zone.netOiChange.toLocaleString('en-IN')}</span></div>
+        <div>Seller-compatible days <span className="tnum text-foreground">{Math.round(zone.persistence * zone.observedSessions)} / {zone.observedSessions}</span></div>
+      </div>
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-semibold text-muted-foreground">Session-by-session evidence · oldest to selected date</div>
+        <div className="overflow-x-auto rounded border border-border">
+          <table className="w-full min-w-[560px] text-[11px]">
+            <thead className="bg-muted/40 text-muted-foreground">
+              <tr><th className="p-2 text-left">Date</th><th className="p-2 text-right">OI</th><th className="p-2 text-right">Δ OI</th><th className="p-2 text-right">Premium</th><th className="p-2 text-right">Volume</th><th className="p-2 text-left">Pattern</th></tr>
+            </thead>
+            <tbody>
+              {zone.observations.map((item) => (
+                <tr key={item.date} className="border-t border-border/70">
+                  <td className="p-2 tnum">{item.date}</td>
+                  <td className="p-2 text-right tnum">{item.openInterest.toLocaleString('en-IN')}</td>
+                  <td className="p-2 text-right tnum">{item.oiChange.toLocaleString('en-IN')}</td>
+                  <td className="p-2 text-right tnum">{item.premiumChangePct.toFixed(2)}%</td>
+                  <td className="p-2 text-right tnum">{item.volume.toLocaleString('en-IN')}</td>
+                  <td className="p-2">{item.sellerCompatible ? <span className="text-emerald-400">OI up · premium down</span> : <span className="text-muted-foreground">No match</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
       <ul className="list-disc pl-4 space-y-1 text-[11px] text-muted-foreground">
         {zone.evidence.map((item, index) => <li key={index}>{item}</li>)}
