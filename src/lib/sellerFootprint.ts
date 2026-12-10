@@ -167,7 +167,7 @@ function selectIndependentSideZones(
     const valley = Math.min(...between.map((row) => row.exposure));
     const weakerPeak = Math.min(primary.deltaEquivalentOi, candidate.deltaEquivalentOi);
     return weakerPeak > 0 && valley / weakerPeak <= 0.70;
-  });
+  }) : undefined;
 
   return (secondary ? [primary, secondary] : [primary]).sort((a, b) =>
     Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike,
