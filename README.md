@@ -84,3 +84,6 @@ Trading in F&O involves substantial risk.
 ## Seller Footprint experimental branch
 
 This isolated Render preview adds a 10-session, same-expiry seller-compatible footprint scan using official NSE UDiFF bhavcopy history plus the latest official NSE Clearing Contract Delta report. It publishes PE-based support zones and CE-based resistance zones only when the evidence gates pass; it does not identify individual sellers or claim intraday defence from daily data. The preview serves the frontend and NSE download relay from the same Render service.
+
+
+The isolated evidence-ranking improvement reduces duplicated OI-size weighting and adds explicit positive same-side OI-change and option-volume participation to the production heuristic. PE evidence ranks supports; CE evidence ranks resistances. This is an unvalidated experimental ranking change until chronological historical backtests show improvement over the prior selector.
