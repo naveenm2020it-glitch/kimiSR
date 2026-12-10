@@ -117,6 +117,57 @@ function dailyReaction(side: Side, strike: number, snapshot: MarketSnapshot, ste
 }
 
 /**
+ * A second zone must be a separate peak in same-side delta-equivalent OI,
+ * not merely another qualifying strike. The valley must fall at least 30%
+ * below the weaker peak, and the peaks must have an intervening strike.
+ */
+function selectIndependentSideZones(
+  candidates: SideEvidence[],
+  sideRows: ContractRow[],
+  delta: Map<number, number>,
+  step: number,
+  close: number,
+): SideEvidence[] {
+  const profile = sideRows
+    .filter((row) => row.oi > 0 && Math.abs(row.strike - close) / close <= 0.02)
+    .flatMap((row) => {
+      const factor = delta.get(row.strike);
+      return factor === undefined ? [] : [{ strike: row.strike, exposure: row.oi * Math.abs(factor) }];
+    })
+    .filter((row) => Number.isFinite(row.exposure) && row.exposure > 0)
+    .sort((a, b) => a.strike - b.strike);
+  const profileIndex = new Map(profile.map((row, index) => [row.strike, index]));
+  const peaks = candidates.filter((candidate) => {
+    const index = profileIndex.get(candidate.strike);
+    if (index === undefined) return false;
+    const exposure = profile[index].exposure;
+    const left = profile[index - 1]?.exposure ?? 0;
+    const right = profile[index + 1]?.exposure ?? 0;
+    return exposure > Math.max(left, right) * 1.10;
+  }).sort((a, b) =>
+    b.score - a.score || b.deltaEquivalentOi - a.deltaEquivalentOi ||
+    Math.abs(a.strike - close) - Math.abs(b.strike - close),
+  );
+  if (!peaks.length) return [];
+
+  const primary = peaks[0];
+  const secondary = peaks.slice(1).find((candidate) => {
+    if (Math.abs(candidate.strike - primary.strike) < step * 2 - 1e-9) return false;
+    const lower = Math.min(primary.strike, candidate.strike);
+    const upper = Math.max(primary.strike, candidate.strike);
+    const between = profile.filter((row) => row.strike > lower && row.strike < upper);
+    if (!between.length) return false;
+    const valley = Math.min(...between.map((row) => row.exposure));
+    const weakerPeak = Math.min(primary.deltaEquivalentOi, candidate.deltaEquivalentOi);
+    return weakerPeak > 0 && valley / weakerPeak <= 0.70;
+  });
+
+  return (secondary ? [primary, secondary] : [primary]).sort((a, b) =>
+    Math.abs(a.strike - close) - Math.abs(b.strike - close) || a.strike - b.strike,
+  );
+}
+
+/**
  * Detect persistent seller-compatible option positioning from the same listed expiry
  * across a chronological set of NSE UDiFF sessions. The latest Contract Delta file is
  * required and joined by symbol/expiry/strike/option type. It is a weighting input only:
@@ -242,16 +293,13 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
 
   const zones: SellerFootprintZone[] = [];
   for (const side of ['S', 'R'] as Side[]) {
-    const selected: SideEvidence[] = [];
-    const candidates = allEvidence.filter((row) => row.side === side).sort((a, b) =>
-      b.score - a.score || Math.abs(a.strike - snapshot.close) - Math.abs(b.strike - snapshot.close),
+    const type = side === 'S' ? 'PE' : 'CE';
+    const delta = type === 'CE' ? ceDelta : peDelta;
+    const sideRows = latestRows.filter((row) =>
+      row.type === type && (side === 'S' ? row.strike < snapshot.close : row.strike > snapshot.close),
     );
-    for (const candidate of candidates) {
-      if (selected.every((row) => Math.abs(row.strike - candidate.strike) >= step)) selected.push(candidate);
-      if (selected.length === 2) break;
-    }
-    // S1/R1 are the nearest qualified zones; S2/R2 are the next zone outward.
-    selected.sort((a, b) => Math.abs(a.strike - snapshot.close) - Math.abs(b.strike - snapshot.close));
+    const candidates = allEvidence.filter((row) => row.side === side);
+    const selected = selectIndependentSideZones(candidates, sideRows, delta, step, snapshot.close);
     selected.forEach((row, index) => {
       const confidence = row.score >= 0.75 && row.events >= 4 ? 'HIGH'
         : row.score >= 0.55 && row.events >= 3 ? 'MEDIUM' : 'LOW';
@@ -282,6 +330,6 @@ export function buildSellerFootprintReport(daysNewestFirst: DayData[], symbol: s
     expiry, close: snapshot.close, historySessions: usedDays.length, usedSessions,
     excludedSessions, deltaRows: latest.contractDeltas?.length ?? 0,
     deltaCoverage, zones,
-    note: 'Zones are based on same-expiry multi-session UDiFF OI/premium patterns plus NSE EOD Contract Delta. The score is a relative evidence rank, not a probability. Daily OHLC can only provide a rejection proxy; it cannot prove intraday defence or identify individual sellers.',
+    note: 'Zones are based on same-expiry multi-session UDiFF OI/premium patterns plus NSE EOD Contract Delta. A second zone is shown only when it forms a separate same-side delta-equivalent OI peak with an intervening valley at least 30% below the weaker peak; otherwise the engine shows one zone. The score is a relative evidence rank, not a probability. Daily OHLC can only provide a rejection proxy; it cannot prove intraday defence or identify individual sellers.',
   };
 }
