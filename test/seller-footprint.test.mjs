@@ -37,6 +37,31 @@ function makeDay(date, index, premiumFalls = true, expiry = '2026-12-31') {
 }
 
 const dates = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'];
+
+function makeMiddleProfileDays(putMiddleOi, callMiddleOi) {
+  return dates.map((date, index) => {
+    const day = makeDay(date, index);
+    const premium = 55 - index * 1.5;
+    for (const [strike, type, baseOi] of [
+      [25850, 'PE', putMiddleOi], [26150, 'CE', callMiddleOi],
+    ]) {
+      day.contracts.push({
+        symbol: 'NIFTY', type, expiry: '2026-12-31', strike,
+        open: premium + 1, high: premium + 2, low: premium - 2,
+        close: premium, prevClose: premium + 1.5,
+        oi: baseOi + index * 5000, oiChg: 5000, volume: 50000 + index * 1000,
+        turnover: 1, underlying: 26050,
+      });
+    }
+    if (day.contractDeltas) {
+      day.contractDeltas.push(
+        { date, symbol: 'NIFTY', expiry: '2026-12-31', strike: 25850, optionType: 'PE', deltaFactor: -0.42 },
+        { date, symbol: 'NIFTY', expiry: '2026-12-31', strike: 26150, optionType: 'CE', deltaFactor: 0.45 },
+      );
+    }
+    return day;
+  });
+}
 const days = dates.map((date, index) => makeDay(date, index));
 const report = buildSellerFootprintReport(days, 'NIFTY', '2026-12-31');
 assert.equal(report.tradeDate, '2026-12-08', 'the selected signal date must be used');
@@ -91,6 +116,22 @@ assert.ok(farExpiryReport.zones.some((zone) => zone.side === 'S'));
 assert.ok(farExpiryReport.zones.some((zone) => zone.side === 'R'));
 assert.equal(farExpiryReport.deltaCoverage.CE, 1);
 assert.equal(farExpiryReport.deltaCoverage.PE, 1);
+
+// A sparse two-strike chain must not be forced into two zones per side.
+assert.equal(report.zones.filter((zone) => zone.side === 'S').length, 1);
+assert.equal(report.zones.filter((zone) => zone.side === 'R').length, 1);
+
+// Two real peaks separated by a deep same-side delta-OI valley may publish two zones.
+const separatedReport = buildSellerFootprintReport(makeMiddleProfileDays(10000, 10000), 'NIFTY', '2026-12-31');
+assert.equal(separatedReport.zones.filter((zone) => zone.side === 'S').length, 2);
+assert.equal(separatedReport.zones.filter((zone) => zone.side === 'R').length, 2);
+assert.ok(separatedReport.zones.some((zone) => zone.side === 'S' && zone.rank === 2));
+assert.ok(separatedReport.zones.some((zone) => zone.side === 'R' && zone.rank === 2));
+
+// A high OI bridge between strikes is one broad cluster, not two independent zones.
+const bridgedReport = buildSellerFootprintReport(makeMiddleProfileDays(65000, 65000), 'NIFTY', '2026-12-31');
+assert.equal(bridgedReport.zones.filter((zone) => zone.side === 'S').length, 1);
+assert.equal(bridgedReport.zones.filter((zone) => zone.side === 'R').length, 1);
 
 // Rising option premiums are not classified as seller-compatible, even with positive OI change.
 const longBuildUp = dates.map((date, index) => makeDay(date, index, false));
