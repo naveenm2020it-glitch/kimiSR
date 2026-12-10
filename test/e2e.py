@@ -250,6 +250,8 @@ def main():
             assert "2026-12-15" in body_text, "seller engine ignored user-selected expiry"
             assert page.get_by_text("SUPPORT S1").count() == 1, "selected-date scan did not render support"
             assert page.get_by_text("RESISTANCE R1").count() == 1, "selected-date scan did not render resistance"
+            assert "Session-by-session evidence" in body_text, "zone evidence timeline was not rendered"
+            assert "OI up · premium down" in body_text, "seller-compatible daily evidence was not rendered"
             session_lines = [line.strip() for line in body_text.splitlines() if line.strip().startswith("Sessions used:")]
             assert session_lines and session_lines[-1].endswith("2026-12-07"), "seller history did not end on selected date: " + repr(session_lines)
             print("Seller Footprint UI used selected date 2026-12-07 and expiry 2026-12-15; S/R zones rendered")
