@@ -299,6 +299,30 @@ async function main() {
   const selectionKey = (result) => JSON.stringify({ selected: result.selected.map(({ side, level, rank, score }) => ({ side, level, rank, score })), nearest: result.nearest.map(({ side, level, rank }) => ({ side, level, rank })) });
   if (selectionKey(published) !== selectionKey(reversePublished)) throw new Error('published S/R selection changed when the same candidate set arrived in a different order');
 
+  // Production ranking must respond to positive same-side OI build-up and volume,
+  // rather than ranking mostly on two correlated OI-size features.
+  const testSupport = cands.find((candidate) => candidate.side === 'S' && snap.strikes.some((row) => row.strike === candidate.level));
+  if (!testSupport) throw new Error('no strike-backed support candidate for evidence-weight test');
+  const baseEvidenceSnap = {
+    ...snap,
+    strikes: snap.strikes.map((row) => row.strike < snap.close ? {
+      ...row,
+      peOiChg: row.strike === testSupport.level ? 100 : 1000,
+      peVol: row.strike === testSupport.level ? 100 : 10000,
+    } : row),
+  };
+  const strongerEvidenceSnap = {
+    ...baseEvidenceSnap,
+    strikes: baseEvidenceSnap.strikes.map((row) => row.strike === testSupport.level
+      ? { ...row, peOiChg: 700, peVol: 3000 }
+      : row),
+  };
+  const baseEvidenceScore = selectPublishedLevels(baseEvidenceSnap, cands).scored.find((row) => row.level === testSupport.level && row.side === 'S')?.score;
+  const strongerEvidenceScore = selectPublishedLevels(strongerEvidenceSnap, cands).scored.find((row) => row.level === testSupport.level && row.side === 'S')?.score;
+  if (!(Number.isFinite(baseEvidenceScore) && Number.isFinite(strongerEvidenceScore) && strongerEvidenceScore > baseEvidenceScore)) {
+    throw new Error('support ranking did not reward stronger positive PE OI build-up and PE volume participation');
+  }
+
   const f = extractFeatures(cands[0], snap, cands);
   if (f.length !== 11 || f.some((v) => !Number.isFinite(v))) throw new Error('bad features: ' + f);
   if (cands.some((candidate) => candidate.source.includes('Max pain'))) throw new Error('combined CE/PE max pain must not be promoted as directional S/R evidence');
