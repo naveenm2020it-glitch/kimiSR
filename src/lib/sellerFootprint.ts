@@ -136,7 +136,7 @@ function selectIndependentSideZones(
     })
     .filter((row) => Number.isFinite(row.exposure) && row.exposure > 0)
     .sort((a, b) => a.strike - b.strike);
-  const profileIndex = new Map(profile.map((row, index) => [row.strike, index]));
+  const profileIndex = new Map(profile.map((row, index) => [row.strike, index] as const));
   const peaks = candidates.filter((candidate) => {
     const index = profileIndex.get(candidate.strike);
     if (index === undefined) return false;
