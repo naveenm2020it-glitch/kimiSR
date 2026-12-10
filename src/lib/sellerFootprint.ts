@@ -148,10 +148,17 @@ function selectIndependentSideZones(
     b.score - a.score || b.deltaEquivalentOi - a.deltaEquivalentOi ||
     Math.abs(a.strike - close) - Math.abs(b.strike - close),
   );
-  if (!peaks.length) return [];
+  const rankedCandidates = candidates.slice().sort((a, b) =>
+    b.score - a.score || b.deltaEquivalentOi - a.deltaEquivalentOi ||
+    Math.abs(a.strike - close) - Math.abs(b.strike - close),
+  );
+  if (!rankedCandidates.length) return [];
 
-  const primary = peaks[0];
-  const secondary = peaks.slice(1).find((candidate) => {
+  // Preserve one best qualified level even when the profile is monotonic or lacks
+  // enough adjacent strikes to prove a local maximum. Never infer a second zone
+  // from that weaker structural evidence.
+  const primary = peaks[0] ?? rankedCandidates[0];
+  const secondary = peaks.length ? peaks.slice(1).find((candidate) => {
     if (Math.abs(candidate.strike - primary.strike) < step * 2 - 1e-9) return false;
     const lower = Math.min(primary.strike, candidate.strike);
     const upper = Math.max(primary.strike, candidate.strike);
