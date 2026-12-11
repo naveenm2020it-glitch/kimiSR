@@ -159,6 +159,9 @@ function selectIndependentSideZones(
   // from that weaker structural evidence.
   const primary = peaks[0] ?? rankedCandidates[0];
   const secondary = peaks.length ? peaks.slice(1).find((candidate) => {
+    // A second zone must independently reach at least MEDIUM evidence.
+    // A local peak with a LOW score is not sufficient to publish S2/R2.
+    if (candidate.score < 0.55) return false;
     if (Math.abs(candidate.strike - primary.strike) < step * 2 - 1e-9) return false;
     const lower = Math.min(primary.strike, candidate.strike);
     const upper = Math.max(primary.strike, candidate.strike);
@@ -166,7 +169,7 @@ function selectIndependentSideZones(
     if (!between.length) return false;
     const valley = Math.min(...between.map((row) => row.exposure));
     const weakerPeak = Math.min(primary.deltaEquivalentOi, candidate.deltaEquivalentOi);
-    return weakerPeak > 0 && valley / weakerPeak <= 0.70;
+    return weakerPeak > 0 && valley / weakerPeak <= 0.50;
   }) : undefined;
 
   return (secondary ? [primary, secondary] : [primary]).sort((a, b) =>
